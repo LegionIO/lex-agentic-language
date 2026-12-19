@@ -2,6 +2,7 @@
 
 ## [0.1.15] - 2026-12-18
 ### Added
+- Configure partner interpretation under `extensions.agentic.language.partner`. The offline parser, extraction prompt, schema, validators and independent review share bounded settings for evidence, confidence and context. A narrower budget cannot turn a rejected competing claim into support. Requires `legion-settings` 1.4.5 or later.
 - Private structured interpretation of multilingual human turns, with grounded work preferences, interests, goals and recurring needs. Context references stay scoped to supplied records. Evidence quotes, prior model replies and arbitrary commands stay out of normalized insights.
 - An independent check now gates model-proposed settings, task signals, changes to prior records and corroboration. A fresh report of an existing problem can support a tentative need across paraphrases without counting a mere mention as evidence.
 - A separate review of an explicit work format distinguishes the desired approach from a rejected alternative. A verified project context restricts durable observations to that project.

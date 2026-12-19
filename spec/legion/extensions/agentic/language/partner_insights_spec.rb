@@ -119,6 +119,119 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
     end
   end
 
+  describe 'configured turn budgets' do
+    let(:limits) { {} }
+
+    before do
+      allow(Legion::Settings).to receive(:[]).and_call_original
+      allow(Legion::Settings).to receive(:[]).with(:extensions).and_return({ agentic: { language: { partner: limits } } })
+    end
+
+    it 'uses the same item and byte limits for the prompt, schema and returned proposals' do
+      limits.merge!(max_items: 1, max_prior: 1, max_cues: 2, max_topic_bytes: 24, max_value_bytes: 50, max_cue_bytes: 8,
+                    max_evidence_bytes: 76, min_assert_confidence: 0.91, min_action_confidence: 0.95, min_approach_confidence: 0.98)
+      built = request(prior: [prior])
+      expect(built[:system]).to include(
+        'preferences, signals and concepts to 1.', '2 cues', '1 relevant_ids', '24 per topic', '50 per concept value',
+        '8 per cue', '76 per evidence span', '0.91 for assert', '0.95 for any other action', '0.98 for an approach'
+      )
+      fields = built.dig(:schema, :properties)
+      expect(fields[:relevant_ids][:maxItems]).to eq(1)
+      expect(fields[:cues][:maxItems]).to eq(2)
+      expect(fields.dig(:concepts, :items, :properties, :cues, :maxItems)).to eq(2)
+      %i[concepts preferences signals].each do |key|
+        expect(fields[key][:maxItems]).to eq(1)
+        expect(interpret(data: result.merge(key => [need, need]))).to eq(neutral)
+      end
+      expect(concepts(item: need)).to contain_exactly(include(cues: ['lino']))
+      expect(concepts(item: need.merge(cues: %w[lino tapas guía]))).to be_empty
+      expect(interpret(data: result.merge(relevant_ids: %w[p1 p2]), prior: [prior])).to eq(neutral)
+      expect(concepts(item: need.merge(confidence: 0.9))).to be_empty
+    end
+
+    it 'checks complete UTF-8 input, request, evidence, topic and value budgets without clipping' do
+      limits[:max_input_bytes] = human.bytesize
+      expect(request.dig(:input, :human)).to eq(human)
+      limits[:max_input_bytes] -= 1
+      expect(request).to be_nil
+      expect(concepts(item: need)).to be_empty
+
+      limits.clear
+      size = Legion::JSON.dump(request).bytesize
+      limits[:max_request_bytes] = size
+      expect(request).not_to be_nil
+      limits[:max_request_bytes] -= 1
+      expect(request).to be_nil
+      expect(concepts(item: need)).to be_empty
+      { max_evidence_bytes: human, max_topic_bytes: need[:topic], max_value_bytes: need[:value] }.each do |key, text|
+        limits.replace(key => text.bytesize)
+        expect(concepts(item: need)).to contain_exactly(include(topic: need[:topic]))
+        limits[key] -= 1
+        expect(concepts(item: need)).to be_empty
+      end
+    end
+
+    it 'never promotes one of two conflicting interpretations when its competitor fails a tighter threshold' do
+      competitor = need.merge(value: 'Encuadernación sin tapas de lino', confidence: 0.82)
+      limits[:min_assert_confidence] = 0.9
+      expect(interpret(data: result.merge(concepts: [need, competitor]))[:concepts]).to be_empty
+      expect(interpret(data: result.merge(concepts: [competitor, need]))[:concepts]).to be_empty
+      expect(interpret(data: result.merge(concepts: [need, competitor.merge(scope: 'turn')]))[:concepts])
+        .to contain_exactly(include(scope: 'standing', value: need[:value]))
+    end
+
+    it 'does not disambiguate an edit by dropping a competing reference or a qualifying reply' do
+      text = 'Actually no, that one.'
+      choice = need.merge(action: 'reject', evidence: text, ref: 'p1', topic: '', value: '', cues: [])
+      paired = [prior.merge(same_thread: true), other.merge(same_thread: true)]
+      expect(concepts(item: choice, content: text, prior: [paired.first])).to contain_exactly(include(ref: prior[:id]))
+      limits[:max_prior] = 1
+      expect(request(prior: paired).dig(:input, :prior).size).to eq(1)
+      expect(concepts(item: choice, content: text, prior: paired)).to be_empty
+      limits[:max_previous_response_bytes] = 0
+      expect(concepts(item: choice, content: text, prior: [paired.first], previous_response: 'Did you mean astronomy?')).to be_empty
+      limits[:max_prior] = 0
+      expect(request(prior: paired, previous_response: text)[:input]).to include(prior: [], previous_response: nil)
+      expect(request.dig(:schema, :properties, :relevant_ids, :maxItems)).to eq(0)
+    end
+
+    it 'keeps the full claim and prior topic when excluding operator stop words' do
+      unsupported = need.merge(value: 'Lino con búhos cornetas espuma calendario pastel')
+      expect(concepts(item: unsupported)).to be_empty
+      limits[:stop_words] = %w[búhos cornetas espuma calendario pastel]
+      expect(concepts(item: unsupported)).to be_empty
+
+      subject = prior.merge(topic: 'Registro de tintas', value: 'Muestras por proveedor')
+      text = 'Olvida el registro de ventas.'
+      change = need.merge(action: 'forget', evidence: text, ref: 'p1', topic: '', value: '', cues: [])
+      expect(concepts(item: change, content: text, prior: [subject])).to be_empty
+      limits.replace(reference_stop_words: %w[tintas ventas])
+      expect(concepts(item: change, content: text, prior: [subject])).to be_empty
+    end
+
+    it 'requires independent evidence even when prior context and review limits change between stages' do
+      reader = described_class.new(content: human)
+      expect(reader.request).not_to be_nil
+      limits[:max_input_bytes] = 5
+      reader.interpret(result: result.merge(concepts: [need]))
+      expect(reader.review_request).to be_nil
+      expect(reader.reviewed(result: nil)).to eq(neutral)
+    end
+
+    it 'applies tighter lexical support and confidence rules without exposing deployment vocabulary to the model' do
+      limits[:min_evidence_words] = 16
+      expect(concepts(item: need)).to be_empty
+      limits.replace(stop_words: %w[ENCUADERNACIÓN ignoredterm])
+      expect(concepts(item: need)).to be_empty
+      expect(Legion::JSON.dump(request)).not_to include('ignoredterm')
+      limits.replace(reference_stop_words: ['encuadernación'])
+      expect(interpret(data: result.merge(relevant_ids: ['p1']), prior: [prior])[:relevant_ids]).to be_empty
+      limits.replace(min_action_confidence: 0.99)
+      text = 'Olvida mi encuadernación.'
+      expect(concepts(item: need.merge(action: 'forget', evidence: text, ref: 'p1'), content: text, prior: [prior])).to be_empty
+    end
+  end
+
   describe 'typed interpretation' do
     it 'grounds an open subject in the whole human turn and each paraphrase in its own evidence' do
       difficulty = 'Al empezar cada curso se mezclan las pruebas de tinta y perdemos la receta del color.'

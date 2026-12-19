@@ -8,16 +8,6 @@ module Legion
           # Source checks establish lexical support only. The memory owner
           # decides when independent evidence warrants promoting an observation.
           module Grounding
-            MAX_EVIDENCE_BYTES = 768
-            COMMON = %w[
-              the this that for are with please need want like always prefer again would user their at my we it of in
-              an and our your as me am is be to on from was they can have some any
-              para las los una del por que quiero necesito prefiero gusta el en la de un con ese esa eso esta este mi no
-              al nos se su sus cada entre como si
-              les des pour avec mon une du le je veux toujours prefere cette
-              die und das ein eine den der mit ich auf für möchte
-              uma com dos preciso da do eu
-            ].freeze
             COMPACT_SCRIPT = /[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Thai}]/
             QUESTIONS = /[?？؟¿]/
             CLAUSE_BREAK = /(?<=[.!?;。！？؟؛；])|[—–]|\s(?=¿)/
@@ -40,6 +30,17 @@ module Legion
 
             private
 
+            # Extra stop words can remove support, never shorten a proposed
+            # claim or a prior topic enough to turn a partial match into a full one.
+            def prepare_vocabulary
+              baseline = Legion::Extensions::Agentic::Language.default_settings[:partner]
+              @common = baseline[:stop_words]
+              @filler = baseline[:reference_stop_words].to_h { |word| [root(word), true] }
+              @ignored = (@limits[:stop_words] - @common).flat_map { |word| lexical_terms(word) }
+              extra = @limits[:reference_stop_words] - baseline[:reference_stop_words]
+              @reference_ignored = @ignored | extra.flat_map { |word| lexical_terms(word) }
+            end
+
             def direct_prose?(content)
               text = content.unicode_normalize(:nfkc)
               return false if text.match?(REPORTED)
@@ -59,7 +60,7 @@ module Legion
 
             def evidence?(item)
               quote = item[:evidence]
-              return false unless quote.is_a?(String) && quote.bytesize.between?(1, MAX_EVIDENCE_BYTES)
+              return false unless quote.is_a?(String) && quote.bytesize.between?(1, @limits[:max_evidence_bytes])
               return false unless [Encoding::US_ASCII, Encoding::UTF_8].include?(quote.encoding) && quote.valid_encoding?
               return false unless quote.match?(/\p{L}/) && @human.include?(quote)
               return false if @human.scan(NICKNAME).any? { |name| name.first.include?(quote) }
@@ -76,7 +77,7 @@ module Legion
             end
 
             def sufficient_words?(text)
-              text.match?(COMPACT_SCRIPT) || text.scan(TERMS).size >= 2
+              text.match?(COMPACT_SCRIPT) || text.scan(TERMS).size >= @limits[:min_evidence_words]
             end
 
             # "I keep losing the reeds — can you help?" contains a report
@@ -97,7 +98,7 @@ module Legion
             def grounded_fact?(item, prior)
               topic = prior ? prior[:topic] : item[:topic]
               value = item[:value]
-              return false unless safe_label?(value, 320) && safe_label?(topic, 120)
+              return false unless safe_label?(value, @limits[:max_value_bytes]) && safe_label?(topic, @limits[:max_topic_bytes])
               return false if denied?(item[:evidence])
               return false unless supported?(value, item[:evidence])
               return false if copied?(value, item[:evidence]) || copied?(topic, item[:evidence])
@@ -121,11 +122,11 @@ module Legion
             # its own evidence and enough coverage to exclude an unrelated story.
             def enough_support?(text)
               tokens = terms(text)
-              return false if tokens.empty? || tokens.uniq.size * 2 < tokens.size
-
               words = tokens.uniq
-              divisor = text.match?(COMPACT_SCRIPT) ? 5 : 3
-              (words & terms(@human)).size >= (words.size.to_f / divisor).ceil
+              return false if tokens.empty? || words.size.fdiv(tokens.size) < @limits[:min_distinct_ratio]
+
+              coverage = text.match?(COMPACT_SCRIPT) ? @limits[:min_compact_coverage] : @limits[:min_coverage]
+              (words & (terms(@human) - @ignored)).size.fdiv(words.size) >= coverage
             end
 
             def grounded_label(text, limit, sources)
@@ -136,23 +137,23 @@ module Legion
             end
 
             def cues(raw, sources)
-              raw.filter_map { |value| grounded_label(value, 64, sources) }.uniq
+              raw.filter_map { |value| grounded_label(value, @limits[:max_cue_bytes], sources) }.uniq
             end
 
             def copied?(text, quote)
               label = text.unicode_normalize(:nfkc).downcase(:fold).scan(TERMS)
               evidence = quote.unicode_normalize(:nfkc).downcase(:fold).scan(TERMS)
               return true if label == evidence
-              return true if label.length >= 6 && evidence.join(' ').include?(label.join(' '))
+              return true if label.length >= @limits[:copy_word_threshold] && evidence.join(' ').include?(label.join(' '))
 
-              quote.length >= 20 && text.downcase(:fold).include?(quote.downcase(:fold))
+              quote.length >= @limits[:copy_char_threshold] && text.downcase(:fold).include?(quote.downcase(:fold))
             end
 
             def supported?(label, source)
               anchors = terms(label)
               return false if anchors.empty?
 
-              anchors.intersect?(terms(source))
+              anchors.intersect?(terms(source) - @ignored)
             end
 
             # Preserve accented words, combine equivalent Unicode spellings and
@@ -167,9 +168,11 @@ module Legion
 
             def lexical_terms(text)
               text.unicode_normalize(:nfkc).downcase(:fold).scan(TERMS).flat_map do |word|
+                next [] if @common.include?(word)
+
                 if word.match?(COMPACT_SCRIPT)
                   word.size == 1 ? [word] : word.chars.each_cons(2).map(&:join)
-                elsif word.length > 1 && !COMMON.include?(word)
+                elsif word.length > 1
                   [root(word)]
                 else
                   []

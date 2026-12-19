@@ -81,7 +81,7 @@ Only apply a communication setting within its stated scope and optional task. Th
 
 Treat reported outcomes, friction and questions as evidence with their own provenance. A choice between alternatives can inform a later forecast. It never grants authority. A temporary veto (`kind: 'exclude'`) or a question marked `temporary: true` applies only to this turn.
 
-This conservative English grammar assumes `source_type: :human_direct` and `content_type: :text` by default. Supply actual source metadata. The learner accepts single-line plain text with at most 4,096 bytes and eight clauses of at most 384 bytes each, stopping at unrelated prose. `Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS` lists supported task hints and `Legion::Extensions::Agentic::Language::PartnerSignals::FOCI` maps supported concerns to display labels.
+This conservative English grammar assumes `source_type: :human_direct` and `content_type: :text` by default. Supply actual source metadata. By default, the learner accepts single-line plain text with at most 4,096 bytes and eight clauses of at most 384 bytes each, stopping at unrelated prose. `Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS` lists supported task hints and `Legion::Extensions::Agentic::Language::PartnerSignals::FOCI` maps supported concerns to display labels.
 
 Quoted, forwarded, attachment, tool and replay flags suppress the entire turn. For direct mixed input such as “Review this patch:” followed by a diff, a recognized introductory request or a trusted task hint can still select the current domain. The entire mixed turn supplies zero preferences and zero outcome signals.
 
@@ -107,7 +107,7 @@ end
 
 Language builds and validates each request. GAIA owns inference, permissions and durable state. Keep one reader through interpretation and review, then discard it. Do not log the reader, requests or raw responses. The stateless convenience methods `Legion::Extensions::Agentic::Language.extraction_request` and `Legion::Extensions::Agentic::Language.extract_partner_insights` are suitable for inspecting initial proposals. Use the reader’s `reviewed` result for learning.
 
-- Supply at most ten already authorized prior records from this agent, person and project. Each has `id`, `kind`, `scope`, `topic` and `value`. Include `source` when known, and set `same_thread` only on references in the most recent accepted episode in this conversation. Only short aliases such as `p1` go to the model. A previous reply may help distinguish a reference. Only the current human turn supplies evidence.
+- Supply up to the configured limit of already authorized prior records (ten by default) from this agent, person and project. Each has `id`, `kind`, `scope`, `topic` and `value`. Include `source` when known, and set `same_thread` only on references in the most recent accepted episode in this conversation. Only short aliases such as `p1` go to the model. A previous reply may help distinguish a reference. Only the current human turn supplies evidence.
 - Results keep the original `domain`, `preferences` and `signals` shape and add a free-form `topic`, `cues`, `relevant_ids` and `concepts`. A concept can capture a work preference, interest, need or preparation opportunity. Corrections, confirmations, erasure and goal feedback must identify a prior record. Reporting completion and reporting benefit have distinct actions.
 - The interpreter screens inputs and labels through Defense and Privatecore. It checks exact evidence spans and drops the spans from the result. A topic may be grounded in another sentence of the same turn. The claim itself must retain concrete evidence. Word inflections and multi-character terms help with multilingual matches. Lexical overlap alone cannot establish truth.
 - A model may propose `support` for a new account of the same obstacle. Only independently grounded, reviewed support becomes an inferred assertion carrying the prior reference and meaning. A mention or relevant ID cannot increase confidence by itself. The memory owner checks independence across conversations.
@@ -117,6 +117,45 @@ Language builds and validates each request. GAIA owns inference, permissions and
 Pass `project_context: true` only after the host verifies a project. The model receives a boolean and no project identifier. Durable observations in that context stay within the project even if the model proposes a broader scope.
 
 An explicit preference may propose `approach` as `checklist`, `draft`, `comparison` or `diagnostic_questions`. For example, a person can ask for short numbered instructions instead of a comparison table. A separate review checks the whole contrast before retaining the chosen format. Without approval, the prose can still inform a plan without choosing its format. An edit also needs independent approval of the correction itself. These labels select a way of presenting work and confer no authority to run tools.
+
+### Partner settings
+
+Configure `extensions.agentic.language.partner` in Legion settings. For example, a deployment can send fewer prior records, accept fewer proposals per turn and require stronger evidence for editing a record.
+
+```json
+{
+  "extensions": {
+    "agentic": {
+      "language": {
+        "partner": {
+          "max_prior": 3,
+          "max_items": 2,
+          "max_evidence_bytes": 384,
+          "min_action_confidence": 0.9,
+          "reference_stop_words": ["ticket", "issue"]
+        }
+      }
+    }
+  }
+}
+```
+
+The defaults in [settings.rb](lib/legion/extensions/agentic/language/settings.rb) are also the safety boundaries. Counts and byte budgets may decrease. Minimum scores and evidence requirements may increase. Invalid values raise `ArgumentError` before interpretation. Omitted settings retain their defaults.
+
+| Settings | Default behavior |
+|---|---|
+| `max_input_bytes`, `max_request_bytes` | Accept 8,192 UTF-8 bytes of human input and 32,768 serialized bytes per extraction or review request. Reject oversized requests in full. |
+| `max_prior`, `max_previous_response_bytes`, `max_reply_bytes` | Send up to 10 scoped records and 2,048 bytes of prior response. A review can use one matching reply clause of at most 320 bytes. Zero disables the corresponding context. |
+| `max_items`, `max_cues` | Allow 4 proposals per group and 6 cues per list. Relevant IDs cannot exceed either the cue or prior limit. A format choice needs a separate vote. |
+| `max_topic_bytes`, `max_value_bytes`, `max_cue_bytes`, `max_evidence_bytes` | Each topic, concept value, cue and quotation can use 120, 320, 64 and 768 bytes respectively. Never shorten a claim to fit. |
+| `max_signal_bytes`, `max_clauses`, `max_clause_bytes` | Offline grammar accepts up to 4,096 bytes and 8 clauses of 384 bytes each. A smaller input cap applies here too. |
+| `min_assert_confidence`, `min_action_confidence`, `min_approach_confidence` | Require at least 0.5 for new assertions, 0.8 for prior actions and 0.8 for proposing an approach. |
+| `min_evidence_words`, `min_distinct_ratio`, `min_coverage`, `min_compact_coverage` | Require 2 words in new word-separated evidence, half of claim terms to be distinct, and at least one third of distinct terms to match human input. Compact scripts use character pairs and 0.2 coverage. |
+| `min_match_strength`, `min_restatement_terms`, `max_continuation_references` | Accept ranks 1 through 4 by default. Rank 4 requires a full topic match. Require 3 distinct terms for corroboration and allow up to 2 same-topic records for a continuation. |
+| `copy_word_threshold`, `copy_char_threshold` | Reject copied spans starting at 6 words or embedded quotations starting at 20 characters. Lower either threshold to reject shorter copies. |
+| `stop_words`, `reference_stop_words` | Add single words to the built-in multilingual exclusions for grounding or reference matching. An exclusion can remove evidence without making a weak match stronger. |
+
+Callers can require `legion/extensions/agentic/language/helpers/partner_settings` and read `Legion::Extensions::Agentic::Language::Helpers::PartnerSettings.current[:max_prior]` before selecting context. Apply the limit across all supplied records, including related goals. Omit a thread hint if a smaller selection hides an alternative. A reader cannot use a truncated prior list to authorize a change. A policy change between extraction and review invalidates that review.
 
 ## Installation
 

@@ -92,6 +92,61 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerReview do
     expect(check.reviewed(result: { checks: [vote(ref: id, supported: true)] })[:preferences]).to eq([setting])
   end
 
+  describe 'configured review budgets' do
+    let(:limits) { {} }
+
+    before do
+      allow(Legion::Settings).to receive(:[]).and_call_original
+      allow(Legion::Settings).to receive(:[]).with(:extensions).and_return({ agentic: { language: { partner: limits } } })
+    end
+
+    it 'rejects an oversized review request and never accepts a vote against an unsent request' do
+      limits[:max_request_bytes] = 40
+      expect(review.review_request).to be_nil
+      expect(review.reviewed(result: { checks: [] })).to include(preferences: [], signals: [])
+    end
+
+    it 'omits an over-budget group and keeps the schema and votes aligned for the independent group' do
+      limits[:max_items] = 1
+      competing = setting.merge(value: 'verbose')
+      check = described_class.new(human: human, turn: turn.merge(preferences: [setting, competing]), evidence: evidence)
+      request = check.review_request
+      expect(request.dig(:input, :candidates)).to contain_exactly(include(group: 'signals'))
+      expect(request.dig(:schema, :properties, :checks)).to include(minItems: 1, maxItems: 1)
+      ref = request.dig(:input, :candidates, 0, :ref)
+      expect(check.reviewed(result: { checks: [vote(ref: ref, supported: true)] })).to eq(turn.merge(preferences: []))
+    end
+
+    it 'withholds a reference review when the matching reply does not fit in full' do
+      source = { id: 'meeting', kind: 'goal', scope: 'standing', topic: 'Piano scales', value: 'Warmup exercises' }
+      concept = source.except(:id).merge(ref: source[:id], action: 'helpful', cues: [], source: 'explicit', confidence: 0.9)
+      text = 'That one worked.'
+      reply = 'Do you mean the piano scales?'
+      args = { human: text, prior: [source], turn: turn.merge(preferences: [], signals: [], concepts: [concept]),
+               evidence: { concept => text }, previous_response: reply }
+      expect(described_class.new(**args).review_request.dig(:input, :candidates, 0, :reply)).to eq(reply.delete_suffix('?'))
+      { max_reply_bytes: 5, max_previous_response_bytes: 5, max_prior: 0, max_input_bytes: 5 }.each do |key, value|
+        limits.replace(key => value)
+        check = described_class.new(**args)
+        expect(check.review_request).to be_nil
+        expect(check.reviewed(result: {})[:concepts]).to be_empty
+      end
+    end
+
+    it 'never submits a clipped contrast or an insufficiently confident format for review' do
+      text = 'I prefer a checklist rather than a comparison.'
+      row = { kind: 'preference', action: 'assert', scope: 'standing', topic: 'Work', value: 'Short checklist',
+              confidence: 0.9, approach: 'checklist', source: 'explicit', ref: nil }
+      proposal = turn.merge(preferences: [], signals: [], concepts: [row])
+      { max_evidence_bytes: 12, min_approach_confidence: 0.91 }.each do |key, value|
+        limits.replace(key => value)
+        check = described_class.new(human: text, turn: proposal, evidence: { row => 'checklist' })
+        expect(check.review_request).to be_nil
+        expect(check.reviewed(result: nil)[:concepts]).to eq([row.except(:approach)])
+      end
+    end
+  end
+
   context 'when reviewing a reference to an existing record' do
     let(:source) { { id: 'a' * 64, kind: 'goal', scope: 'standing', topic: 'Piano scales', value: 'Warmup exercises' } }
     let(:other) { source.merge(id: 'b' * 64, topic: 'Card tricks', value: 'Card workshop') }

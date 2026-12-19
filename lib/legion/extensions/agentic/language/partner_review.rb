@@ -42,22 +42,23 @@ module Legion
             signals:     %i[kind domain focus alternative scope veto].freeze,
             concepts:    %i[kind action scope topic value source].freeze
           }.freeze
-          MAX_ROWS = 4
-          MAX_BYTES = 32_768
           NEGATION = /\b(?:no|not|never|don't|don’t|didn't|didn’t|nunca|jamás|não|pas|jamais|nicht|kein|keine|нет|не)\b|(?:不想|不要|不喜欢|興味がない|必要ない|싫어)/i
           CLAUSE = /[.!?,;。！？،，；؟]|\b(?:but|instead|pero|sino|mais|aber|mas)\b/i
 
-          def initialize(human:, turn:, evidence:, prior: [], previous_response: nil, project_context: false, **)
-            @base = copy(turn.slice(:domain, :topic, :cues, :relevant_ids)).merge(preferences: [], signals: [], concepts: [])
+          def initialize(human:, turn:, evidence:, prior: [], previous_response: nil, project_context: false, expected_limits: nil, **)
+            @base = { domain: 'general', topic: nil, cues: [], relevant_ids: [], preferences: [], signals: [], concepts: [] }
             @candidates = {}
-            return unless human.is_a?(String) && human.bytesize.between?(1, 8192) && human.valid_encoding?
+            @limits = Legion::Extensions::Agentic::Language::Helpers::PartnerSettings.current
+            return if expected_limits && expected_limits != @limits
+            return unless human.is_a?(String) && human.bytesize.between?(1, @limits[:max_input_bytes]) && human.valid_encoding?
 
+            @base.merge!(copy(turn.slice(:domain, :topic, :cues, :relevant_ids)))
             @human = human.dup.freeze
             @project_context = project_context == true
             @nonce = SecureRandom.hex(4)
             FIELDS.each_key do |group|
               rows = turn[group]
-              next unless rows.is_a?(Array) && rows.size <= MAX_ROWS
+              next unless rows.is_a?(Array) && rows.size <= @limits[:max_items]
 
               rows.each do |row|
                 next unless row.is_a?(Hash)
@@ -76,7 +77,7 @@ module Legion
 
             input = { human: @human, project_context: @project_context, candidates: @candidates.values.map { |item| item[:request] } }
             request = { system: SYSTEM, input: input, schema: schema }
-            return if json_dump(request).bytesize > MAX_BYTES
+            return if json_dump(request).bytesize > @limits[:max_request_bytes]
 
             @requested = true
             copy(request)
@@ -106,15 +107,30 @@ module Legion
           def collect(group, row, evidence, prior, previous)
             return nominate(group, row, evidence, prior, previous) unless group == :concepts
 
+            return unless bounded_concept?(row)
+            return if row.key?(:cues) && !bounded_cues?(row[:cues])
+            return unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.valid_confidence?(item: row, limits: @limits)
+            return if evidence.is_a?(String) && evidence.bytesize > @limits[:max_evidence_bytes]
+
             claim = row.except(:approach)
             if row[:ref].nil? && row[:action] == 'assert'
               @base[:concepts] << copy(claim)
             else
               nominate(group, claim, evidence, prior, previous)
             end
-            return unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.approach_candidate?(item: row)
+            return unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.approach_candidate?(item: row, limits: @limits)
 
             nominate(:approach, row, evidence, prior, previous)
+          end
+
+          def bounded_concept?(row)
+            row[:topic].is_a?(String) && row[:topic].bytesize <= @limits[:max_topic_bytes] &&
+              row[:value].is_a?(String) && row[:value].bytesize <= @limits[:max_value_bytes]
+          end
+
+          def bounded_cues?(cues)
+            cues.is_a?(Array) && cues.size <= @limits[:max_cues] &&
+              cues.all? { |cue| cue.is_a?(String) && cue.bytesize <= @limits[:max_cue_bytes] }
           end
 
           def apply_approach(output, row)
@@ -153,26 +169,34 @@ module Legion
           end
 
           def cited_text(group, evidence)
-            return unless evidence.is_a?(String) && evidence.bytesize.between?(1, 768) && evidence.valid_encoding?
+            return unless evidence.is_a?(String) && evidence.bytesize.between?(1, @limits[:max_evidence_bytes]) && evidence.valid_encoding?
             return unless @human.include?(evidence) && !evidence.strip.empty?
 
             group == :approach ? full_contrast(evidence) : evidence
           end
 
           def prior_context(row, prior, previous)
+            return unless prior.is_a?(Array) && prior.size <= @limits[:max_prior]
+
             target = prior.select { |candidate| candidate[:id] == row[:ref] }
             return unless target.one? && target.first[:kind] == row[:kind] && target.first[:scope] == row[:scope]
 
-            { prior: target.first.slice(:kind, :topic, :value, :scope), reply: matching_reply(previous, target.first) }.compact
+            return unless bounded_concept?(target.first)
+            return if previous.is_a?(String) && previous.bytesize > @limits[:max_previous_response_bytes]
+
+            reply = matching_reply(previous, target.first)
+            return if reply && reply.bytesize > @limits[:max_reply_bytes]
+
+            { prior: target.first.slice(:kind, :topic, :value, :scope), reply: reply }.compact
           end
 
           # A clipped mention may describe the format the person rejected.
           # Never split a comparison at a comma or at the contrast itself.
           def full_contrast(evidence)
-            return @human if @human.bytesize <= 768
+            return @human if @human.bytesize <= @limits[:max_evidence_bytes]
 
             sentences = @human.split(/(?<=[.!?。！？؟\n])/, 64).select { |part| part.include?(evidence) }
-            sentences.first if sentences.one? && sentences.first.bytesize <= 768
+            sentences.first if sentences.one? && sentences.first.bytesize <= @limits[:max_evidence_bytes]
           end
 
           def affirmative?(group, row)
@@ -196,13 +220,13 @@ module Legion
           end
 
           def matching_reply(reply, target)
-            return unless reply.is_a?(String) && reply.bytesize <= 2048 && reply.valid_encoding?
+            return unless reply.is_a?(String) && reply.bytesize <= @limits[:max_previous_response_bytes] && reply.valid_encoding?
 
             topic = target.fetch(:topic).downcase(:fold)
             return if @human.downcase(:fold).include?(topic)
 
             matches = reply.split(/[.!?。！？؛؟\n]/).select { |part| part.downcase(:fold).include?(topic) }
-            matches.first.strip if matches.one? && matches.first.bytesize <= 320
+            matches.first.strip if matches.one?
           end
 
           def schema

@@ -9,17 +9,6 @@ module Legion
           # supply its own record ID or make unrelated information relevant.
           module ReferenceLinks
             NEEDS = %w[need opportunity].freeze
-            FILLER = %w[
-              about actually again already are as at can could do did for from have help how if in is it like me might more now
-              of on one or our please should show some still tell than that their them there these this those us was what when
-              which why will with would you your yes yesterday
-              algo ayuda ayudame ayudarme ayudar cada como cual cuando donde es esta está esto hacer hay me mejor nada otra otro para por puede puedes
-              que qué quiero realidad si sobre tan te tener tengo tiempo una vez ya podemos preparar preparamos preparaste
-              prepare preparation day week weekly today tomorrow monday tuesday wednesday thursday friday saturday sunday
-              dia día semana semanal hoy manana mañana lunes martes miércoles jueves viernes sabado sábado domingo
-              au avec ca ce cela celui celle cette dans est et il la le les lui mais me mieux moi nous ou pas plus pour quel
-              quelle sur tu une vous
-            ].freeze
             CONTINUATION = /
               \b(?:this[ ]one|that[ ]one|that|those|the[ ](?:first|other|same|second)[ ]one|it|instead|again|continue|more|
                 ese|esa|eso|esto|aquel|aquella|otra[ ]vez|celui|celle|cela|ça|encore|das|dieses|wieder)\b
@@ -34,7 +23,6 @@ module Legion
             private
 
             def reference_terms(text)
-              @filler ||= FILLER.to_h { |word| [root(word), true] }.freeze
               terms(text).uniq.reject do |word|
                 @filler.key?(word) || (word.length < 3 && !word.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMPACT_SCRIPT))
               end
@@ -42,8 +30,7 @@ module Legion
 
             def relevant_references(aliases)
               rows = @references.values
-              ranked = best_matches(rows, @human, allow_cues: true)
-              ranked = conversational_matches(rows, @human) if ranked.empty?
+              ranked = best_matches(rows, @human, allow_cues: true) { conversational_matches(rows, @human) }
               aliases.filter_map { |ref| reference(ref) }.uniq & ranked
             end
 
@@ -51,22 +38,23 @@ module Legion
             # return to a subject. Only use scoped historical cues locally,
             # never to authorize a correction or in the model's prior text.
             def remember_cues(id, labels)
-              return unless labels.is_a?(Array) && labels.size <= Legion::Extensions::Agentic::Language::PartnerInsights::MAX_CUES
+              return unless labels.is_a?(Array) && labels.size <= @limits[:max_cues]
 
               @reference_cues[id] = labels.flat_map do |label|
-                safe_label?(label, 64) ? reference_terms(label) : []
+                safe_label?(label, @limits[:max_cue_bytes]) ? reference_terms(label) : []
               end.uniq.freeze
             end
 
             def grounded_reference?(prior, quote)
               peers = @references.values.select { |row| row[:kind] == prior[:kind] }
-              candidates = best_matches(peers, quote, review: true)
-              candidates = best_matches(peers, @previous) if candidates.empty? && @previous
-              candidates = conversational_matches(peers, quote) if candidates.empty? && !@previous
+              candidates = best_matches(peers, quote, review: true) do
+                @previous ? best_matches(peers, @previous) : conversational_matches(peers, quote)
+              end
               candidates.one? && candidates.first == prior
             end
 
             def conversational_matches(rows, text)
+              return [] if @reply_omitted
               return [] unless reference_terms(text.gsub(CONTINUATION, '')).empty?
 
               current = rows.select { |row| row[:same_thread] }
@@ -76,20 +64,24 @@ module Legion
               end
               return [] unless text.match?(CONTINUATION)
 
-              current.size <= 2 && current.map { |item| item[:topic] }.uniq.one? ? current : []
+              current.size <= @limits[:max_continuation_references] && current.map { |item| item[:topic] }.uniq.one? ? current : []
             end
 
             def best_matches(rows, text, review: false, allow_cues: false)
               return [] if rows.empty?
 
               query = reference_terms(text)
-              return [] if query.empty?
-
               scores = rows.group_by { |row| match_strength(row, query, review, allow_cues) }
               best = scores.keys.max
-              return [] if best.zero?
+              # Never fall back to a different record when policy rejects a
+              # match or the original wording left multiple candidates tied.
+              return yield if best.zero? && block_given?
+              return [] if best < @limits[:min_match_strength]
 
               matches = scores.fetch(best)
+              filtered = query - @reference_ignored
+              return [] if filtered != query && matches.any? { |row| match_strength(row, filtered, review, allow_cues) < best }
+
               return [] if best < 4 && matches.map { |row| row[:topic] }.uniq.size > 1
               return specific_topics(matches) if best == 4 && matches.size > 1
 
@@ -129,7 +121,7 @@ module Legion
             # a novel search term to a word from the human.
             def supported_query?(label, anchors)
               words = reference_terms(label)
-              supported = anchors.flat_map { |source| reference_terms(source) }
+              supported = anchors.flat_map { |source| reference_terms(source) } - @reference_ignored
               return false unless words.intersect?(supported)
 
               missing = words - supported
@@ -162,10 +154,10 @@ module Legion
               quote = item[:evidence]
               return false unless best_matches(peers, quote) == [prior]
 
-              seen = reference_terms(quote)
+              seen = reference_terms(quote) - @reference_ignored
               subject = reference_terms(prior[:topic])
               detail = reference_terms(prior[:value]) - subject
-              subject.intersect?(seen) && detail.intersect?(seen) && seen.size > 2
+              subject.intersect?(seen) && detail.intersect?(seen) && seen.size >= @limits[:min_restatement_terms]
             end
           end
         end

@@ -11,6 +11,7 @@ require_relative 'language/narrator'
 require_relative 'language/narrative_reasoning'
 require_relative 'language/frame_semantics'
 require_relative 'language/pragmatic_inference'
+require 'legion/extensions/agentic/language/settings'
 require 'legion/extensions/agentic/language/partner_signals'
 
 module Legion

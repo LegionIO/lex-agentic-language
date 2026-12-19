@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/language/helpers/partner_settings'
+
 module Legion
   module Extensions
     module Agentic
@@ -102,9 +104,6 @@ module Legion
             }.freeze
           }.freeze
 
-          MAX_BYTES = 4096
-          MAX_CLAUSES = 8
-          MAX_CLAUSE_BYTES = 384
           TEMPORARY = /\b(?:
             just[ ](?:for[ ])?this[ ]once
             |(?:just[ ])?(?:for[ ]|in[ ])?this[ ](?:time|turn|review|release|answer|reply|request|question|task|one)(?:[ ]only)?
@@ -160,13 +159,15 @@ module Legion
           def extract(content:, source_type: :human_direct, content_type: :text, domain: nil, **context)
             empty = { domain: 'general', preferences: [], signals: [] }
             return empty unless direct_turn?(content: content, source_type: source_type, content_type: content_type, **context)
-            return empty.merge(domain: routing_only(content: content, hint: domain)) unless plain_text?(content: content)
+
+            limits = Legion::Extensions::Agentic::Language::Helpers::PartnerSettings.current
+            return empty.merge(domain: routing_only(content: content, hint: domain, limits: limits)) unless plain_text?(content: content, limits: limits)
 
             text = content.downcase.tr('’', "'").squeeze(' ').strip
             return empty if text.match?(REPORTED) || text.match?(RETRACTED)
 
-            clauses = text.split(/(?<=[.!?;]) /, MAX_CLAUSES + 1)
-            return empty if clauses.size > MAX_CLAUSES || clauses.any? { |c| c.bytesize > MAX_CLAUSE_BYTES }
+            clauses = text.split(/(?<=[.!?;]) /, limits[:max_clauses] + 1)
+            return empty if clauses.size > limits[:max_clauses] || clauses.any? { |c| c.bytesize > limits[:max_clause_bytes] }
             return empty if clauses.any? { |clause| clause.match?(QUALIFIER) }
 
             topic = topic_for(text: text, hint: domain)
@@ -205,13 +206,14 @@ module Legion
                               :replay, :incognito, :sensitive, :internal, :generated).none?
           end
 
-          def plain_text?(content:, **)
-            content.bytesize <= MAX_BYTES && content.valid_encoding? &&
+          def plain_text?(content:, limits:, **)
+            content.bytesize <= [limits[:max_input_bytes], limits[:max_signal_bytes]].min && content.valid_encoding? &&
               content.match?(/\A[a-zA-Z0-9 ,.!?;’'-]+\z/) && !content.match?(/(?<![a-zA-Z])['’]|['’](?![a-zA-Z])/)
           end
 
-          def routing_only(content:, hint:, **)
-            intro, separator, = content.byteslice(0, MAX_CLAUSE_BYTES).b.partition(/:|\r?\n/)
+          def routing_only(content:, hint:, limits:, **)
+            bytes = [limits[:max_clause_bytes], limits[:max_signal_bytes], limits[:max_input_bytes]].min
+            intro, separator, = content.byteslice(0, bytes).b.partition(/:|\r?\n/)
             return 'general' if separator.empty?
 
             heading = intro.strip.downcase.squeeze(' ')
