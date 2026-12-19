@@ -28,7 +28,7 @@ module Legion
               def available?
                 !!(defined?(Legion::LLM) && Legion::LLM.respond_to?(:started?) && Legion::LLM.started?)
               rescue StandardError => e
-                log.debug("[narrator:llm] available? check failed: #{e.class}: #{e.message}")
+                log.warn("[narrator:llm] available? check failed: #{e.class}: #{e.message}")
                 false
               end
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.15] - 2026-12-18
+### Added
+- Private structured interpretation of multilingual human turns, with grounded work preferences, interests, goals and recurring needs. Context references stay scoped to supplied records. Evidence quotes, prior model replies and arbitrary commands stay out of normalized insights.
+- An independent check now gates model-proposed settings, task signals, changes to prior records and corroboration. A fresh report of an existing problem can support a tentative need across paraphrases without counting a mere mention as evidence.
+- A separate review of an explicit work format distinguishes the desired approach from a rejected alternative. A verified project context restricts durable observations to that project.
+- Evaluate corroboration against the continuing obstacle. Keep dates and counts specific to one incident in the evidence.
+- Use scoped, locally matched cues to recover topics whose short summary omits a relevant term. Cues cannot authorize a change or accompany the prior text sent to the model.
+
+## [0.1.14] - 2026-12-18
+### Added
+- `Legion::Extensions::Agentic::Language.partner_signals` extracts typed communication preferences, explicit comparisons, task priorities and repeated difficulties from direct human text. It distinguishes task and project restrictions, one-turn overrides and revocations. The bounded parser keeps no history and invokes no model.
+- Explicit standing stops carry `veto: true`. Historical reports of an unhelpful check remain ordinary feedback. The person can renew a priority explicitly.
+
 ## [0.1.13] - 2026-10-29
 ### Fixed
 - Only invoke narrator LLM enhancement for observations actually consumed by the narrative prompt, not dream provenance or phase bookkeeping.

@@ -9,12 +9,18 @@ on:
 jobs:
   ci:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
+    with:
+      companion-gems: >-
+        ${{ github.event_name == 'pull_request' && '{"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"3f62b1efd36a5dde32e4b56f39f7837364faa9d3"},"lex-privatecore":{"repository":"LegionIO/lex-privatecore","ref":"c258b878d1d16b53a2572733a0547498226e47ce"}}' || '{}' }}
 
   excluded-files:
     uses: LegionIO/.github/.github/workflows/excluded-files.yml@main
 
   security:
     uses: LegionIO/.github/.github/workflows/security-scan.yml@main
+    with:
+      companion-gems: >-
+        ${{ github.event_name == 'pull_request' && '{"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"3f62b1efd36a5dde32e4b56f39f7837364faa9d3"},"lex-privatecore":{"repository":"LegionIO/lex-privatecore","ref":"c258b878d1d16b53a2572733a0547498226e47ce"}}' || '{}' }}
 
   version-changelog:
     uses: LegionIO/.github/.github/workflows/version-changelog.yml@main
