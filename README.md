@@ -22,6 +22,33 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 | `Language::ConceptualBlending` | Fauconnier & Turner — emergent blended structure from two input spaces |
 | `Language::ConceptualMetaphor` | Lakoff & Johnson — structural mappings between conceptual domains |
 
+Narration uses the completed assistant message from one service request.
+Provider errors retain the original exception at warning level. If the model
+is unavailable, a dream can use the available question and proposed check.
+
+## Dream narration
+
+A dream tick with `cognitive_state[:source] == :dream` and an `:evidence`
+projection uses current observations,
+goals, outcomes, checks, memory summaries, agenda questions and conflicts.
+A separate part of the request carries previous journal entries in chronological
+order. The narrator can challenge an earlier idea and see which parts of the
+evidence have changed. Numeric counters alone never trigger a dream request.
+
+Configure these keys under `extensions.agentic.language.narrator`.
+
+| Key | Default | Meaning |
+| --- | ---: | --- |
+| `dream_history_limit` | 3 | Recent dreams from this person and project. Zero excludes earlier prose. |
+| `dream_item_limit` | 4 | Maximum statements per evidence category. |
+| `dream_item_bytes` | 768 | Maximum bytes in one statement. |
+| `dream_narrative_bytes` | 1536 | Maximum bytes in a journal entry used for a dream. |
+| `dream_prompt_bytes` | 8192 | Budget for the encoded user message. Whole current statements take priority. |
+
+Only a completed entry enters the in-memory journal. Repeated answers are
+compared after normalizing Unicode, case and punctuation. With no fresh
+fallback, the cycle returns `repeated_dream` and leaves the journal unchanged.
+
 ## Actors
 
 - `Language::InnerSpeech::Actor::DecayInnerSpeech` — every 60s, decays utterance salience in the inner voice stream via `update_inner_speech`

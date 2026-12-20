@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/language/helpers/dream'
+
 module Legion
   module Extensions
     module Agentic
@@ -10,12 +12,22 @@ module Legion
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
-              def narrate(tick_results: {}, cognitive_state: {}, **)
-                entry = Helpers::Synthesizer.narrate(tick_results: tick_results, cognitive_state: cognitive_state)
+              def narrate(tick_results: {}, cognitive_state: {}, identity: nil, dream_scope: nil, **, &)
+                if cognitive_state[:source] == :dream && cognitive_state.key?(:evidence)
+                  return Legion::Extensions::Agentic::Language::Helpers::Dream.narrate(
+                    journal: journal, scope: [identity, dream_scope], tick_results: tick_results,
+                    evidence: cognitive_state[:evidence], &
+                  )
+                end
 
-                sections_data = build_llm_sections_data(tick_results, cognitive_state) if Helpers::LlmEnhancer.available?
+                entry = Legion::Extensions::Agentic::Language::Narrator::Helpers::Synthesizer.narrate(tick_results:    tick_results,
+                                                                                                      cognitive_state: cognitive_state)
+
+                if Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.available?
+                  sections_data = build_llm_sections_data(tick_results, cognitive_state)
+                end
                 if sections_data && meaningful_hash?(sections_data)
-                  llm_result = Helpers::LlmEnhancer.narrate(sections_data: sections_data)
+                  llm_result = Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.narrate(sections_data: sections_data)
                   if llm_result
                     entry = entry.merge(narrative: llm_result, source: :llm)
                     journal.append(entry)
@@ -89,7 +101,7 @@ module Legion
 
                 {
                   journal_size:  journal.size,
-                  capacity:      Helpers::Constants::MAX_JOURNAL_SIZE,
+                  capacity:      Legion::Extensions::Agentic::Language::Narrator::Helpers::Constants::MAX_JOURNAL_SIZE,
                   dominant_mood: dominant_mood,
                   mood_counts:   mood_summary,
                   oldest:        stats[:oldest],
@@ -100,7 +112,7 @@ module Legion
               private
 
               def journal
-                @journal ||= Helpers::Journal.new
+                @journal ||= Legion::Extensions::Agentic::Language::Narrator::Helpers::Journal.new
               end
 
               def meaningful_hash?(value)

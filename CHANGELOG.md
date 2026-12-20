@@ -1,6 +1,10 @@
 # Changelog
 
 ## [0.1.15] - 2026-12-18
+### Fixed
+- Ground dream narration in current observations, questions and checks. Use recent dream entries from the same journal and scope to notice changes and filter repeats.
+- Read narration from the completed inference message and attribute the request to the language service. Report provider errors with the existing exception and preserve the mechanical fallback. Report each inference failure at warning level.
+
 ### Added
 - Configure partner interpretation under `extensions.agentic.language.partner`. The offline parser, extraction prompt, schema, validators and independent review share bounded settings for evidence, confidence and context. A narrower budget cannot turn a rejected competing claim into support. Requires `legion-settings` 1.4.5 or later.
 - Private structured interpretation of multilingual human turns, with grounded work preferences, interests, goals and recurring needs. Context references stay scoped to supplied records. Evidence quotes, prior model replies and arbitrary commands stay out of normalized insights.

@@ -26,11 +26,10 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
     end
 
     context 'when Legion::LLM raises an error' do
-      it 'returns false' do
-        llm_double = double('Legion::LLM')
-        allow(llm_double).to receive(:respond_to?).and_raise(StandardError)
-        stub_const('Legion::LLM', llm_double)
-        expect(described_class.available?).to be false
+      it 'does not hide a broken readiness implementation' do
+        stub_const('Legion::LLM', Module.new)
+        allow(Legion::LLM).to receive(:started?).and_raise(NoMethodError, 'broken readiness')
+        expect { described_class.available? }.to raise_error(NoMethodError, 'broken readiness')
       end
     end
   end
@@ -58,16 +57,19 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
         expect(result).to eq('I feel alert and curious about what lies ahead.')
       end
 
-      it 'sends system instructions and user prompt in the native chat message payload' do
+      it 'sends instructions with the prompt in one native request' do
         llm_double = double('Legion::LLM', started?: true)
         allow(llm_double).to receive(:chat).and_return(content: 'native narrative')
         stub_const('Legion::LLM', llm_double)
 
         described_class.narrate(sections_data: sections_data)
 
-        expect(llm_double).to have_received(:chat)
-          .with(hash_including(message: array_including(hash_including(role: 'system'),
-                                                        hash_including(role: 'user'))))
+        expected_caller = hash_including(class: described_class.name, requested_by: hash_including(type: :service, credential: :internal))
+        expect(llm_double).to have_received(:chat).once.with(hash_including(
+                                                               message: a_string_including('Valence'), system: described_class::SYSTEM_PROMPT, tools: [],
+                                                               tool_choice: { mode: :none }, debate: false,
+                                                               caller: expected_caller
+                                                             ))
       end
     end
 
@@ -83,27 +85,22 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
     end
 
     context 'when an error occurs' do
-      before { described_class::FAILURE_LOGGED_AT.set(nil) }
-
-      it 'returns nil and logs a concise warning with debug backtrace' do
-        llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_raise(StandardError, 'connection failed')
-        stub_const('Legion::LLM', llm_double)
-
-        expect(Legion::Logging).to receive(:warn).with(/narrator:llm.*StandardError: connection failed/)
-        expect(Legion::Logging).to receive(:debug).with(instance_of(Array))
-        result = described_class.narrate(sections_data: sections_data)
-        expect(result).to be_nil
+      before do
+        stub_const('Legion::LLM', Module.new)
+        stub_const('Legion::LLM::LLMError', Class.new(StandardError))
+        allow(Legion::LLM).to receive(:chat).and_raise(IOError, 'connection failed')
+        allow(described_class).to receive(:handle_exception)
       end
 
-      it 'throttles repeated failure warnings' do
-        llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_raise(StandardError, 'connection failed')
-        stub_const('Legion::LLM', llm_double)
-        allow(Legion::Logging).to receive(:debug)
+      it 'reports each original provider failure at warning level' do
+        2.times { expect(described_class.narrate(sections_data: sections_data)).to be_nil }
+        expect(described_class).to have_received(:handle_exception)
+          .with(an_instance_of(IOError), level: :warn, operation: 'language.narrator.narrate').twice
+      end
 
-        expect(Legion::Logging).to receive(:warn).once
-        2.times { described_class.narrate(sections_data: sections_data) }
+      it 'surfaces a programming error instead of choosing mechanical narration' do
+        allow(Legion::LLM).to receive(:chat).and_raise(NoMethodError, 'unexpected chat API')
+        expect { described_class.narrate(sections_data: sections_data) }.to raise_error(NoMethodError)
       end
     end
 

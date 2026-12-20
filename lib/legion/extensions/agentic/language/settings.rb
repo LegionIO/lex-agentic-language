@@ -1,12 +1,20 @@
 # frozen_string_literal: true
 
+require 'legion/settings'
+
 module Legion
   module Extensions
     module Agentic
       module Language
+        extend Legion::Settings::Helper
+
         def self.default_settings(**)
           {
-            partner: {
+            narrator: {
+              dream_history_limit: 3, dream_item_limit: 4,
+              dream_item_bytes: 768, dream_narrative_bytes: 1536, dream_prompt_bytes: 8192
+            },
+            partner:  {
               max_input_bytes: 8192, max_request_bytes: 32_768, max_prior: 10,
               max_previous_response_bytes: 2048, max_reply_bytes: 320,
               max_items: 4, max_cues: 6, max_topic_bytes: 120, max_value_bytes: 320,

@@ -23,6 +23,12 @@ module Legion
                 @entries.last(limit)
               end
 
+              def recent_dreams(scope:, limit:, **)
+                @entries.reverse_each.lazy.select do |entry|
+                  entry.key?(:dream_scope) && entry[:dream_scope] == scope
+                end.take(limit).to_a.reverse
+              end
+
               def since(timestamp)
                 @entries.select { |e| e[:timestamp] >= timestamp }
               end
@@ -48,16 +54,16 @@ module Legion
                   moods:    mood_counts,
                   oldest:   @entries.first[:timestamp],
                   newest:   @entries.last[:timestamp],
-                  capacity: Constants::MAX_JOURNAL_SIZE
+                  capacity: Legion::Extensions::Agentic::Language::Narrator::Helpers::Constants::MAX_JOURNAL_SIZE
                 }
               end
 
               private
 
               def trim_to_capacity
-                return unless @entries.size > Constants::MAX_JOURNAL_SIZE
+                return unless @entries.size > Legion::Extensions::Agentic::Language::Narrator::Helpers::Constants::MAX_JOURNAL_SIZE
 
-                @entries.shift(@entries.size - Constants::MAX_JOURNAL_SIZE)
+                @entries.shift(@entries.size - Legion::Extensions::Agentic::Language::Narrator::Helpers::Constants::MAX_JOURNAL_SIZE)
               end
             end
           end

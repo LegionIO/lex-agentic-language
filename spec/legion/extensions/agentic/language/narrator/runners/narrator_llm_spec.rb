@@ -3,15 +3,24 @@
 RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrator, 'LLM integration' do
   let(:client) { Legion::Extensions::Agentic::Language::Narrator::Client.new }
 
-  describe '#narrate with LLM available' do
-    let(:chat_double) { double('chat') }
+  it 'reads a completed inference response and makes one service call' do
+    llm = Module.new
+    stub_const('Legion::LLM', llm)
+    allow(llm).to receive(:started?).and_return(true)
+    completed = Data.define(:message).new(message: { content: 'I see a pattern.' })
+    expect(llm).to receive(:chat).once.with(hash_including(
+                                              message: a_string_including('Valence'), system: a_string_including('narrator'),
+                                              caller: hash_including(requested_by: hash_including(type: :service)), debate: false
+                                            )).and_return(completed)
+    result = client.narrate(tick_results: { emotional_evaluation: { valence: 0.6 } }, cognitive_state: {})
+    expect(result).to include(narrative: 'I see a pattern.', source: :llm)
+  end
 
+  describe '#narrate with LLM available' do
     before do
-      response_double = double('response', content: 'I feel a deep sense of focus and possibility.')
-      allow(chat_double).to receive(:with_instructions)
-      allow(chat_double).to receive(:ask).and_return(response_double)
+      response_double = double('response', message: { content: 'I feel a deep sense of focus and possibility.' })
       llm_double = double('Legion::LLM', started?: true)
-      allow(llm_double).to receive(:chat).and_return(chat_double)
+      allow(llm_double).to receive(:chat).and_return(response_double)
       stub_const('Legion::LLM', llm_double)
     end
 
@@ -40,7 +49,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     end
 
     it 'uses the mechanical pipeline for empty idle narration' do
-      expect(chat_double).not_to receive(:ask)
+      expect(Legion::LLM).not_to receive(:chat)
 
       result = client.narrate(tick_results: {}, cognitive_state: {})
 
@@ -49,7 +58,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     end
 
     it 'does not invoke an LLM for dream provenance and phase bookkeeping alone' do
-      expect(chat_double).not_to receive(:ask)
+      expect(Legion::LLM).not_to receive(:chat)
 
       result = client.narrate(
         tick_results:    { tick_seq: 42, memory_consolidation: { success: true },
@@ -62,7 +71,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     end
 
     it 'narrates an explicitly observed zero rather than treating it as missing input' do
-      expect(chat_double).to receive(:ask).with(include('Valence: 0.0'))
+      expect(Legion::LLM).to receive(:chat).with(hash_including(message: include('Valence: 0.0'))).and_return(message: { content: 'A quiet moment.' })
 
       result = client.narrate(
         tick_results:    { emotional_evaluation: { valence: 0.0 } },
@@ -75,11 +84,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
 
   describe '#narrate with LLM available but narrate returns nil' do
     before do
-      chat_double = double('chat')
-      allow(chat_double).to receive(:with_instructions)
-      allow(chat_double).to receive(:ask).and_return(nil)
       llm_double = double('Legion::LLM', started?: true)
-      allow(llm_double).to receive(:chat).and_return(chat_double)
+      allow(llm_double).to receive(:chat).and_return(nil)
       stub_const('Legion::LLM', llm_double)
     end
 
