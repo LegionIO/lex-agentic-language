@@ -2,6 +2,8 @@
 
 ## [0.1.15] - 2026-12-18
 ### Fixed
+- Apply `extensions.agentic.language.narrator.max_journal_size` to retained entries, journal statistics and dream prompts. Zero disables history and recording. The journal still holds at most 500 entries across all scopes.
+- Use configured recent-entry and mood-history limits, missing metrics and mood and prose thresholds. Preserve measured zeros and require observed input for model narration.
 - Register Language defaults once through Legion settings. Standalone readers, hosted readers and GAIA use the same partner limits. Discard pending interpretations and review votes when those limits change.
 - Scope journal history and statistics by identity and project. A deferred dream keeps its original owner and screened prose until the host records it.
 - Let the standalone narrator log through the native helper and propagate invalid inference requests and routing errors. Require `legion-logging` 1.5.0 for structured exception handling.

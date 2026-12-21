@@ -6,7 +6,6 @@ require 'legion/json/helper'
 require 'legion/settings/helper'
 require 'legion/extensions/agentic/defense/epistemic_vigilance'
 require 'legion/extensions/agentic/language/settings'
-require 'legion/extensions/agentic/language/narrator/helpers/constants'
 require 'legion/extensions/agentic/language/narrator/helpers/llm_enhancer'
 
 module Legion
@@ -25,7 +24,7 @@ module Legion
             class << self
               def collect(tick_results:, evidence:, **)
                 limits = settings[:narrator]
-                validate!(limits: limits)
+                Legion::Extensions::Agentic::Language.validate_narrator!(narrator: limits)
                 return {} unless evidence.is_a?(Hash)
 
                 agenda = completed(result: tick_results[:agenda_formation])
@@ -50,7 +49,8 @@ module Legion
                 return { success: false, status: :skipped, reason: :no_dream_content } if current.empty?
 
                 limits = settings[:narrator]
-                recent = journal.recent_dreams(scope: scope, limit: limits[:dream_history_limit])
+                capacity = limits[:max_journal_size]
+                recent = journal.recent_dreams(scope: scope, limit: [limits[:dream_history_limit], capacity].min)
                 history = recent.filter_map { |entry| prose(text: entry[:narrative]) }
                 reflection = completed(result: tick_results[:dream_reflection])
                 thought = prose(text: reflection[:reflection] || reflection[:insight]) unless reflection[:source] == :mechanical
@@ -68,24 +68,12 @@ module Legion
                           narrative: (text || fallback).freeze, source: text ? :llm : :mechanical }
                 # The host commits only after rechecking the owner and evidence.
                 stored = entry.merge(scope: scope, fingerprints: fingerprints.freeze).freeze
-                record = -> { journal.append(stored) }
+                record = -> { journal.append(stored) if capacity.positive? }
                 block_given? ? yield(record) : record.call
                 entry
               end
 
               private
-
-              def validate!(limits:, **)
-                raise ArgumentError, 'narrator must be a hash' unless limits.is_a?(Hash)
-
-                history = limits[:dream_history_limit]
-                capacity = Legion::Extensions::Agentic::Language::Narrator::Helpers::Constants::MAX_JOURNAL_SIZE
-                raise ArgumentError, "dream_history_limit must be in 0..#{capacity}" unless history.is_a?(Integer) && history.between?(0, capacity)
-
-                %i[dream_item_limit dream_item_bytes dream_narrative_bytes dream_prompt_bytes].each do |key|
-                  raise ArgumentError, "#{key} must be a positive integer" unless limits[key].is_a?(Integer) && limits[key].positive?
-                end
-              end
 
               def completed(result:, **)
                 return {} unless result.is_a?(Hash) && !result[:error] && result[:meaningful] != false && result[:success] != false

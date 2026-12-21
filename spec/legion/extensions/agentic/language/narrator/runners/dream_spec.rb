@@ -117,6 +117,41 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     expect(prompts.last[:previous_narrations]).to be_empty
   end
 
+  it 'limits actual dream prompts and retained records to the current scope capacity' do
+    replies.push('First.', 'Different person.', 'Second.', 'Third.')
+    with_narrator_settings(max_journal_size: 1) do
+      dream
+      dream(owner: 'two')
+      dream
+      dream
+      expect(prompts.map { |prompt| prompt[:previous_narrations] }).to eq([[], [], ['First.'], ['Second.']])
+      expect(client.narrator_stats(identity: 'one', dream_scope: 'project-a')).to include(capacity: 1, journal_size: 1)
+      expect(client.current_narrative(identity: 'two', dream_scope: 'project-a')[:narrative]).to eq('Different person.')
+    end
+    expect(client.recent_entries(identity: 'one', dream_scope: 'project-a')[:total]).to eq(1)
+  end
+
+  it 'supports zero retention during request or deferred recording without skipping current evidence' do
+    replies.push('First.', 'Ephemeral.', 'Second.', 'Deferred.')
+    dream
+    callbacks = []
+    with_narrator_settings(max_journal_size: 0) do
+      expect(dream).to include(narrative: 'Ephemeral.', success: true)
+      client.narrate(identity: 'one', dream_scope: 'project-a', cognitive_state: { source: :dream, evidence: { questions: [question] } }) do |record|
+        callbacks << record
+      end
+      expect(prompts.last(2)).to all(include(previous_narrations: []))
+      expect(client.narrator_stats(identity: 'one', dream_scope: 'project-a')).to include(capacity: 0, journal_size: 0)
+    end
+    callbacks.shift.call
+    client.narrate(identity: 'one', dream_scope: 'project-a', cognitive_state: { source: :dream, evidence: { questions: [question] } }) do |record|
+      callbacks << record
+    end
+    with_narrator_settings(max_journal_size: 0) { callbacks.shift.call }
+    expect(prompts.last[:previous_narrations]).to eq(['First.'])
+    expect(client.journal.size).to eq(1)
+  end
+
   it 'skips idle noise, failed phases, private data and unsupported fields even with a prior narrative' do
     replies << 'Earlier note.'
     dream
@@ -190,6 +225,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
   end
 
   it 'rejects invalid history and prompt settings before inference' do
+    with_narrator_settings(max_journal_size: 501) { expect { dream }.to raise_error(ArgumentError, /max_journal_size/) }
+    with_narrator_settings(dream_history_limit: 501) { expect { dream }.to raise_error(ArgumentError, /dream_history_limit/) }
     with_narrator_settings(dream_history_limit: -1) { expect { dream }.to raise_error(ArgumentError, /dream_history_limit/) }
     with_narrator_settings(dream_prompt_bytes: 'huge') { expect { dream }.to raise_error(ArgumentError, /dream_prompt_bytes/) }
     expect(prompts).to be_empty

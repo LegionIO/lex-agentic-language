@@ -28,7 +28,7 @@ from a single `Legion::LLM.chat` request. The host supplies the gateway
 Provider failures are reported at warning level. Offline, a dream can use
 the current question and proposed check.
 
-## Dream narration
+## Narration and journal settings
 
 A dream tick with `cognitive_state[:source] == :dream` and an `:evidence`
 projection uses current observations, goals, outcomes, checks, memory
@@ -41,11 +41,35 @@ Configure these keys under `extensions.agentic.language.narrator`.
 
 | Key | Default | Meaning |
 | --- | ---: | --- |
-| `dream_history_limit` | 3 | Recent dreams from this person and project. Zero excludes earlier prose. |
+| `max_journal_size` | 500 | Retain this many entries per person and project. Zero disables recording and history while active. |
+| `recent_entries_limit` | 10 | Default number of entries for `recent_entries` and `Journal#recent`. |
+| `mood_history_limit` | 20 | Default number of entries for `mood_history`. |
+| `dream_history_limit` | 3 | Recent dreams within the retained entries for this person and project. Zero excludes earlier prose. |
 | `dream_item_limit` | 4 | Maximum statements per evidence category. |
 | `dream_item_bytes` | 768 | Maximum bytes in one statement. |
 | `dream_narrative_bytes` | 1536 | Maximum bytes in a journal entry used for a dream. |
 | `dream_prompt_bytes` | 8192 | Budget for the encoded user message. Whole current statements take priority. |
+
+The four history limits accept integers from 0 through 500. The in-memory
+journal also has a fixed ceiling of 500 entries across all scopes. Lowering
+the limit for one project trims that project's oldest entries on append.
+An explicit `limit:` changes the number returned, within the retained history.
+
+Ordinary narration uses the following nested settings. Both mechanical prose
+and the optional model prompt fill in missing metrics only after checking
+which observations were supplied. A configured value alone never triggers a
+model request. Observed zeros are preserved.
+
+| Key | Defaults |
+| --- | --- |
+| `missing_metrics` | `valence` 0, `arousal` 0.5, `curiosity` 0, `confidence` 0, `memory_health` 1, `reflection_health` 1 |
+| `mood_thresholds` | `valence` 0.3, `active` 0.5, `alert` 0.7, `dormant` 0.2 |
+| `prose_thresholds` | `gut` 0.3, `high_valence` 0.5, `low_valence` 0.1 |
+| `prose_thresholds.intensity` | `high` 0.7, `medium` 0.4, `low` 0.1 for arousal, curiosity and prediction confidence |
+| `prose_thresholds.health` | `excellent` 0.9, `good` 0.7, `fair` 0.5, `poor` 0.3 |
+
+Scores range from 0 to 1. The missing valence can range from −1 to 1.
+Keep thresholds in descending order from the highest band to the lowest.
 
 Only a completed entry enters the in-memory journal. Repeated answers are
 compared after normalizing Unicode, case and punctuation. With no fresh

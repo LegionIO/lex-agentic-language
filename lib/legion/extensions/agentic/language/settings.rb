@@ -8,6 +8,9 @@ module Legion
       module Language
         extend Legion::Settings::Helper
 
+        # No journal may retain more than 500 entries across all scopes.
+        JOURNAL_SIZE_RANGE = (0..500)
+
         # Safety bounds do not change across deployments. Budgets may only
         # shrink and evidence requirements may only become stricter.
         PARTNER_MAXIMUMS = {
@@ -49,8 +52,18 @@ module Legion
         def self.default_settings(**)
           {
             narrator: {
+              max_journal_size: JOURNAL_SIZE_RANGE.end, recent_entries_limit: 10, mood_history_limit: 20,
               dream_history_limit: 3, dream_item_limit: 4,
-              dream_item_bytes: 768, dream_narrative_bytes: 1536, dream_prompt_bytes: 8192
+              dream_item_bytes: 768, dream_narrative_bytes: 1536, dream_prompt_bytes: 8192,
+              missing_metrics: {
+                valence: 0.0, arousal: 0.5, curiosity: 0.0, confidence: 0.0, memory_health: 1.0, reflection_health: 1.0
+              },
+              mood_thresholds: { valence: 0.3, active: 0.5, alert: 0.7, dormant: 0.2 },
+              prose_thresholds: {
+                gut: 0.3, high_valence: 0.5, low_valence: 0.1,
+                intensity: { high: 0.7, medium: 0.4, low: 0.1 },
+                health: { excellent: 0.9, good: 0.7, fair: 0.5, poor: 0.3 }
+              }
             },
             partner:  PARTNER_MAXIMUMS.transform_values(&:end).merge(
               PARTNER_MINIMUMS.transform_values(&:begin),
@@ -58,6 +71,50 @@ module Legion
             )
           }
         end
+
+        def self.validate_narrator!(narrator:, **)
+          raise ArgumentError, 'narrator must be a hash' unless narrator.is_a?(Hash)
+
+          %i[max_journal_size recent_entries_limit mood_history_limit dream_history_limit].each do |key|
+            value = narrator[key]
+            next if value.is_a?(Integer) && JOURNAL_SIZE_RANGE.cover?(value)
+
+            raise ArgumentError, "#{key} must be an integer in #{JOURNAL_SIZE_RANGE}"
+          end
+          %i[dream_item_limit dream_item_bytes dream_narrative_bytes dream_prompt_bytes].each do |key|
+            raise ArgumentError, "#{key} must be a positive integer" unless narrator[key].is_a?(Integer) && narrator[key].positive?
+          end
+
+          prose = narrator[:prose_thresholds]
+          raise ArgumentError, 'prose_thresholds must be a hash' unless prose.is_a?(Hash)
+
+          validate_scores!(name: :missing_metrics, scores: narrator[:missing_metrics],
+                           keys: %i[valence arousal curiosity confidence memory_health reflection_health])
+          validate_scores!(name: :mood_thresholds, scores: narrator[:mood_thresholds], keys: %i[valence active alert dormant])
+          validate_scores!(name: :prose_thresholds, scores: prose, keys: %i[gut high_valence low_valence])
+          validate_scores!(name: :intensity, scores: prose[:intensity], keys: %i[high medium low], ordered: true)
+          validate_scores!(name: :health, scores: prose[:health], keys: %i[excellent good fair poor], ordered: true)
+          raise ArgumentError, 'high_valence must be at least low_valence' if prose[:high_valence] < prose[:low_valence]
+          raise ArgumentError, 'alert must be at least dormant' if narrator[:mood_thresholds][:alert] < narrator[:mood_thresholds][:dormant]
+
+          true
+        end
+
+        def self.validate_scores!(name:, scores:, keys:, ordered: false, **)
+          raise ArgumentError, "#{name} must be a hash" unless scores.is_a?(Hash)
+
+          keys.each do |key|
+            minimum = name == :missing_metrics && key == :valence ? -1 : 0
+            score = scores[key]
+            next if (score.is_a?(Integer) || score.is_a?(Float)) && score.between?(minimum, 1)
+
+            raise ArgumentError, "#{name}.#{key} must be in #{minimum}..1"
+          end
+          return unless ordered && scores.values_at(*keys).each_cons(2).any? { |higher, lower| higher < lower }
+
+          raise ArgumentError, "#{name} thresholds must be in descending order"
+        end
+        private_class_method :validate_scores!
 
         def self.validate_partner!(partner:, **)
           raise ArgumentError, 'partner must be a hash' unless partner.is_a?(Hash)

@@ -24,6 +24,7 @@ module Legion
                   )
                 end
 
+                Legion::Extensions::Agentic::Language.validate_narrator!(narrator: Legion::Extensions::Agentic::Language.settings[:narrator])
                 entry = Legion::Extensions::Agentic::Language::Narrator::Helpers::Synthesizer.narrate(
                   tick_results: tick_results, cognitive_state: cognitive_state
                 )
@@ -38,7 +39,8 @@ module Legion
                 entry.slice(:narrative, :mood, :timestamp, :sections, :source).merge(success: true)
               end
 
-              def recent_entries(limit: 10, identity: nil, dream_scope: nil, **)
+              def recent_entries(identity: nil, dream_scope: nil,
+                                 limit: Legion::Extensions::Agentic::Language.settings[:narrator][:recent_entries_limit], **)
                 history = journal.entries(scope: journal_scope(identity: identity, dream_scope: dream_scope))
                 entries = history.last(limit)
                 {
@@ -60,7 +62,8 @@ module Legion
                 }
               end
 
-              def mood_history(mood: nil, limit: 20, identity: nil, dream_scope: nil, **)
+              def mood_history(mood: nil, identity: nil, dream_scope: nil,
+                               limit: Legion::Extensions::Agentic::Language.settings[:narrator][:mood_history_limit], **)
                 scope = journal_scope(identity: identity, dream_scope: dream_scope)
                 recent = journal.entries(scope: scope, mood: mood&.to_sym).last(limit)
                 {
@@ -86,13 +89,13 @@ module Legion
 
               def narrator_stats(identity: nil, dream_scope: nil, **)
                 stats = journal.stats(scope: journal_scope(identity: identity, dream_scope: dream_scope))
-                mood_summary = stats[:moods] || {}
+                mood_summary = stats[:moods]
                 dominant_mood = mood_summary.max_by { |_, count| count }&.first
 
                 {
                   success:       true,
                   journal_size:  stats[:total],
-                  capacity:      Legion::Extensions::Agentic::Language::Narrator::Helpers::Constants::MAX_JOURNAL_SIZE,
+                  capacity:      stats[:capacity],
                   dominant_mood: dominant_mood,
                   mood_counts:   mood_summary,
                   oldest:        stats[:oldest],

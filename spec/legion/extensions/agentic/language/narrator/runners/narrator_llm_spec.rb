@@ -24,6 +24,23 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
       stub_const('Legion::LLM', llm_double)
     end
 
+    it 'uses the same configured missing values as mechanical narration without inventing an observation' do
+      missing = { valence: -0.7, arousal: 0, confidence: 0.8, memory_health: 0, reflection_health: 0.25, curiosity: 0.6 }
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { narrator: { missing_metrics: missing } } } }) do
+        idle = client.narrate
+        expect(idle).to include(mood: :subdued)
+        expect(idle[:sections][:emotion]).to include('distressed', 'low-activity')
+        expect(idle[:sections][:memory]).to include('in cognitive distress')
+        expect(Legion::LLM).not_to have_received(:chat)
+
+        client.narrate(tick_results: { emotional_evaluation: { valence: 0.0 } })
+        expect(Legion::LLM).to have_received(:chat).once.with(hash_including(
+                                                                message: a_string_including('Valence: 0.0', 'Arousal: 0', 'Intensity: 0.6', 'Confidence: 0.8',
+                                                                                            'Health: 0', 'Cognitive health: 0.25')
+                                                              ))
+      end
+    end
+
     it 'returns source: :llm when LLM narrate succeeds' do
       result = client.narrate(
         tick_results:    { emotional_evaluation: { valence: 0.6, arousal: 0.7 } },

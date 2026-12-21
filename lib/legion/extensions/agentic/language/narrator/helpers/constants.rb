@@ -7,9 +7,6 @@ module Legion
         module Narrator
           module Helpers
             module Constants
-              # Maximum entries in the narrative journal
-              MAX_JOURNAL_SIZE = 500
-
               # Narrative generation modes
               MODES = %i[mechanical enhanced].freeze
 

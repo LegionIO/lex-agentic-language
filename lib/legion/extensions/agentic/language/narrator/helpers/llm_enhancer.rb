@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/language/settings'
 require 'legion/extensions/agentic/language/version'
 require 'legion/logging/helper'
 require 'timeout'
@@ -85,20 +86,26 @@ module Legion
               end
 
               def emotion_section(emo)
-                "EMOTION:\n- Valence: #{emo[:valence] || 0.0}\n- Arousal: #{emo[:arousal] || 0.5}\n- Gut signal: #{emo[:gut] || 'none'}"
+                missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
+                "EMOTION:\n- Valence: #{emo[:valence] || missing[:valence]}\n- Arousal: #{emo[:arousal] || missing[:arousal]}\n" \
+                  "- Gut signal: #{emo[:gut] || 'none'}"
               end
 
               def curiosity_section(cur)
-                "CURIOSITY:\n- Intensity: #{cur[:intensity] || 0.0}\n" \
+                missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
+                "CURIOSITY:\n- Intensity: #{cur[:intensity] || missing[:curiosity]}\n" \
                   "- Active questions: #{cur[:wonder_count] || 0}\n- Top question: #{cur[:top_wonder] || 'none'}"
               end
 
               def prediction_section(pred)
-                "PREDICTION:\n- Confidence: #{pred[:confidence] || 0.0}\n- Pending: #{pred[:pending] || 0}\n- Mode: #{pred[:mode] || 'unknown'}"
+                missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
+                "PREDICTION:\n- Confidence: #{pred[:confidence] || missing[:confidence]}\n" \
+                  "- Pending: #{pred[:pending] || 0}\n- Mode: #{pred[:mode] || 'unknown'}"
               end
 
               def memory_section(mem)
-                "MEMORY:\n- Active traces: #{mem[:trace_count] || 0}\n- Health: #{mem[:health] || 1.0}"
+                missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
+                "MEMORY:\n- Active traces: #{mem[:trace_count] || 0}\n- Health: #{mem[:health] || missing[:memory_health]}"
               end
 
               def attention_section(att)
@@ -108,7 +115,8 @@ module Legion
               end
 
               def reflection_section(ref)
-                "REFLECTION:\n- Cognitive health: #{ref[:health] || 1.0}\n- Pending adaptations: #{ref[:pending_adaptations] || 0}"
+                missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
+                "REFLECTION:\n- Cognitive health: #{ref[:health] || missing[:reflection_health]}\n- Pending adaptations: #{ref[:pending_adaptations] || 0}"
               end
 
               private_class_method :build_narrate_prompt
