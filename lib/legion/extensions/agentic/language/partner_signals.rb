@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/language/helpers/partner_settings'
+require 'legion/extensions/agentic/language/settings'
 
 module Legion
   module Extensions
@@ -160,8 +160,12 @@ module Legion
             empty = { domain: 'general', preferences: [], signals: [] }
             return empty unless direct_turn?(content: content, source_type: source_type, content_type: content_type, **context)
 
-            limits = Legion::Extensions::Agentic::Language::Helpers::PartnerSettings.current
-            return empty.merge(domain: routing_only(content: content, hint: domain, limits: limits)) unless plain_text?(content: content, limits: limits)
+            limits = Legion::Extensions::Agentic::Language.settings[:partner]
+            Legion::Extensions::Agentic::Language.validate_partner!(partner: limits)
+            max_bytes = [limits[:max_input_bytes], limits[:max_signal_bytes]].min
+            unless plain_text?(content: content, max_bytes: max_bytes)
+              return empty.merge(domain: routing_only(content: content, hint: domain, max_bytes: [limits[:max_clause_bytes], max_bytes].min))
+            end
 
             text = content.downcase.tr('’', "'").squeeze(' ').strip
             return empty if text.match?(REPORTED) || text.match?(RETRACTED)
@@ -206,14 +210,13 @@ module Legion
                               :replay, :incognito, :sensitive, :internal, :generated).none?
           end
 
-          def plain_text?(content:, limits:, **)
-            content.bytesize <= [limits[:max_input_bytes], limits[:max_signal_bytes]].min && content.valid_encoding? &&
+          def plain_text?(content:, max_bytes:, **)
+            content.bytesize <= max_bytes && content.valid_encoding? &&
               content.match?(/\A[a-zA-Z0-9 ,.!?;’'-]+\z/) && !content.match?(/(?<![a-zA-Z])['’]|['’](?![a-zA-Z])/)
           end
 
-          def routing_only(content:, hint:, limits:, **)
-            bytes = [limits[:max_clause_bytes], limits[:max_signal_bytes], limits[:max_input_bytes]].min
-            intro, separator, = content.byteslice(0, bytes).b.partition(/:|\r?\n/)
+          def routing_only(content:, hint:, max_bytes:, **)
+            intro, separator, = content.byteslice(0, max_bytes).b.partition(/:|\r?\n/)
             return 'general' if separator.empty?
 
             heading = intro.strip.downcase.squeeze(' ')

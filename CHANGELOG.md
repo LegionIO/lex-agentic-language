@@ -2,6 +2,9 @@
 
 ## [0.1.15] - 2026-12-18
 ### Fixed
+- Register Language defaults once through Legion settings. Standalone readers, hosted readers and GAIA use the same partner limits. Discard pending interpretations and review votes when those limits change.
+- Scope journal history and statistics by identity and project. A deferred dream keeps its original owner and screened prose until the host records it.
+- Let the standalone narrator log through the native helper and propagate invalid inference requests and routing errors. Require `legion-logging` 1.5.0 for structured exception handling.
 - Ground dream narration in current observations, questions and checks. Use recent dream entries from the same journal and scope to notice changes and filter repeats.
 - Read narration from the completed inference message and attribute the request to the language service. Report provider errors with the existing exception and preserve the mechanical fallback. Report each inference failure at warning level.
 

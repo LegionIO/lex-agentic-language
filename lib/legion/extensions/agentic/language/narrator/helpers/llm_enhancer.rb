@@ -1,9 +1,7 @@
 # frozen_string_literal: true
 
-require 'legion/extensions/agentic/language/settings'
 require 'legion/extensions/agentic/language/version'
 require 'legion/logging/helper'
-require 'legion/settings'
 require 'timeout'
 
 module Legion
@@ -35,11 +33,15 @@ module Legion
 
               module_function
 
-              def available?
+              # The offline parser and journal run without legion-llm. A host
+              # can load only its helper namespace before starting inference.
+              def available?(**)
                 !!(defined?(Legion::LLM) && Legion::LLM.respond_to?(:started?) && Legion::LLM.started?)
               end
 
               def narrate(sections_data: {}, dream_prompt: nil, **)
+                return unless available?
+
                 prompt = dream_prompt || build_narrate_prompt(sections_data)
                 system = dream_prompt ? DREAM_PROMPT : SYSTEM_PROMPT
                 client = "lex-agentic-language/#{Legion::Extensions::Agentic::Language::VERSION}"
@@ -48,28 +50,23 @@ module Legion
                   class: name, client: client, user_agent: client,
                   requested_by: { type: :service, identity: 'gaia:mind', credential: :internal }
                 }
+                # The session helper cannot forward debate or tool_choice.
+                # Submit one governed request with both explicitly disabled.
                 response = Legion::LLM.chat( # rubocop:disable Legion/HelperMigration/DirectLlm
                   message: prompt, system: system, caller: caller, debate: false,
                   tools: [], tool_choice: { mode: :none }
                 )
-                text = extract_response_content(response)
-                text.strip if text.is_a?(String) && !text.strip.empty?
+                text = response&.message&.dig(:content)
+                return unless text.is_a?(String) && text.valid_encoding?
+
+                text = text.strip
+                text unless text.empty?
+              rescue Legion::LLM::Errors::InvalidRequest, Legion::LLM::Errors::InvalidRoutingContext, Legion::LLM::Errors::CapabilityUnsupported => e
+                raise e
               rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
                 handle_exception(e, level: :warn, operation: 'language.narrator.narrate')
                 nil
               end
-
-              def extract_response_content(response)
-                return response if response.is_a?(String)
-                return response.message&.dig(:content) if response.respond_to?(:message)
-                return response.content if response.respond_to?(:content)
-                return unless response.is_a?(Hash)
-
-                response[:content] || response['content'] ||
-                  response.dig(:message, :content) || response.dig('message', 'content') ||
-                  response[:response] || response['response']
-              end
-              private_class_method :extract_response_content
 
               def build_narrate_prompt(sections_data)
                 parts = [

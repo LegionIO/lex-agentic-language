@@ -38,10 +38,11 @@ module Legion
             # return to a subject. Only use scoped historical cues locally,
             # never to authorize a correction or in the model's prior text.
             def remember_cues(id, labels)
-              return unless labels.is_a?(Array) && labels.size <= @limits[:max_cues]
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
+              return unless labels.is_a?(Array) && labels.size <= limits[:max_cues]
 
               @reference_cues[id] = labels.flat_map do |label|
-                safe_label?(label, @limits[:max_cue_bytes]) ? reference_terms(label) : []
+                safe_label?(label, limits[:max_cue_bytes]) ? reference_terms(label) : []
               end.uniq.freeze
             end
 
@@ -54,6 +55,7 @@ module Legion
             end
 
             def conversational_matches(rows, text)
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
               return [] if @reply_omitted
               return [] unless reference_terms(text.gsub(CONTINUATION, '')).empty?
 
@@ -64,7 +66,7 @@ module Legion
               end
               return [] unless text.match?(CONTINUATION)
 
-              current.size <= @limits[:max_continuation_references] && current.map { |item| item[:topic] }.uniq.one? ? current : []
+              current.size <= limits[:max_continuation_references] && current.map { |item| item[:topic] }.uniq.one? ? current : []
             end
 
             def best_matches(rows, text, review: false, allow_cues: false)
@@ -76,7 +78,7 @@ module Legion
               # Never fall back to a different record when policy rejects a
               # match or the original wording left multiple candidates tied.
               return yield if best.zero? && block_given?
-              return [] if best < @limits[:min_match_strength]
+              return [] if best < Legion::Extensions::Agentic::Language.settings[:partner][:min_match_strength]
 
               matches = scores.fetch(best)
               filtered = query - @reference_ignored
@@ -150,6 +152,7 @@ module Legion
             end
 
             def grounded_restatement?(item, prior)
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
               peers = @references.values.select { |row| same_meaning_group?(item, row) }
               quote = item[:evidence]
               return false unless best_matches(peers, quote) == [prior]
@@ -157,7 +160,7 @@ module Legion
               seen = reference_terms(quote) - @reference_ignored
               subject = reference_terms(prior[:topic])
               detail = reference_terms(prior[:value]) - subject
-              subject.intersect?(seen) && detail.intersect?(seen) && seen.size >= @limits[:min_restatement_terms]
+              subject.intersect?(seen) && detail.intersect?(seen) && seen.size >= limits[:min_restatement_terms]
             end
           end
         end

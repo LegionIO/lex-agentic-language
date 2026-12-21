@@ -71,7 +71,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     end
 
     it 'narrates an explicitly observed zero rather than treating it as missing input' do
-      expect(Legion::LLM).to receive(:chat).with(hash_including(message: include('Valence: 0.0'))).and_return(message: { content: 'A quiet moment.' })
+      answer = double(message: { content: 'A quiet moment.' })
+      expect(Legion::LLM).to receive(:chat).with(hash_including(message: include('Valence: 0.0'))).and_return(answer)
 
       result = client.narrate(
         tick_results:    { emotional_evaluation: { valence: 0.0 } },

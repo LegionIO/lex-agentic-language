@@ -22,15 +22,17 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 | `Language::ConceptualBlending` | Fauconnier & Turner — emergent blended structure from two input spaces |
 | `Language::ConceptualMetaphor` | Lakoff & Johnson — structural mappings between conceptual domains |
 
-Narration uses the completed assistant message from one service request.
-Provider errors retain the original exception at warning level. If the model
-is unavailable, a dream can use the available question and proposed check.
+The optional narration integration uses the completed assistant message
+from a single `Legion::LLM.chat` request. The host supplies the gateway
+(GAIA uses `legion-llm` 0.16.41 or later). Tool calls and debate are disabled.
+Provider failures are reported at warning level. Offline, a dream can use
+the current question and proposed check.
 
 ## Dream narration
 
 A dream tick with `cognitive_state[:source] == :dream` and an `:evidence`
-projection uses current observations,
-goals, outcomes, checks, memory summaries, agenda questions and conflicts.
+projection uses current observations, goals, outcomes, checks, memory
+summaries, agenda questions and conflicts.
 A separate part of the request carries previous journal entries in chronological
 order. The narrator can challenge an earlier idea and see which parts of the
 evidence have changed. Numeric counters alone never trigger a dream request.
@@ -48,6 +50,13 @@ Configure these keys under `extensions.agentic.language.narrator`.
 Only a completed entry enters the in-memory journal. Repeated answers are
 compared after normalizing Unicode, case and punctuation. With no fresh
 fallback, the cycle returns `repeated_dream` and leaves the journal unchanged.
+
+Pass the same verified `identity:` and `dream_scope:` to `narrate`,
+`recent_entries`, `entries_since`, `mood_history`, `current_narrative` and
+`narrator_stats`. Unscoped reads show only public entries. The caller
+authenticates the person and supplies the scope for their active project.
+A host that needs to recheck this context before recording a dream can pass
+a block to `narrate` and invoke the yielded callback only after the check.
 
 ## Actors
 
@@ -182,7 +191,15 @@ The defaults in [settings.rb](lib/legion/extensions/agentic/language/settings.rb
 | `copy_word_threshold`, `copy_char_threshold` | Reject copied spans starting at 6 words or embedded quotations starting at 20 characters. Lower either threshold to reject shorter copies. |
 | `stop_words`, `reference_stop_words` | Add single words to the built-in multilingual exclusions for grounding or reference matching. An exclusion can remove evidence without making a weak match stronger. |
 
-Callers can require `legion/extensions/agentic/language/helpers/partner_settings` and read `Legion::Extensions::Agentic::Language::Helpers::PartnerSettings.current[:max_prior]` before selecting context. Apply the limit across all supplied records, including related goals. Omit a thread hint if a smaller selection hides an alternative. A reader cannot use a truncated prior list to authorize a change. A policy change between extraction and review invalidates that review.
+Requiring `legion/extensions/agentic/language/settings` registers the extension defaults with Legion. Standalone readers and hosted readers share the same configuration. A core caller selecting context can read the configured bound directly.
+
+```ruby
+require 'legion/extensions/agentic/language/settings'
+
+limit = Legion::Settings[:extensions][:agentic][:language][:partner][:max_prior]
+```
+
+Apply the limit across all supplied records, including related goals. Omit a thread hint if a smaller selection hides an alternative. A reader cannot use a truncated prior list to authorize a change. If partner settings change before interpretation or review finishes, discard the reader and start a new turn.
 
 ## Installation
 
@@ -194,8 +211,9 @@ gem 'lex-agentic-language'
 
 ```bash
 bundle install
-bundle exec rspec
-bundle exec rubocop
+mkdir -p tmp
+bundle exec rspec --format json --out tmp/rspec_results.json --format progress --out tmp/rspec_progress.txt
+bundle exec rubocop -A
 ```
 
 ## License

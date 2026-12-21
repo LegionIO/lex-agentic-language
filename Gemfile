@@ -7,9 +7,13 @@ gemspec
 # Pull request checks use the same sibling gems at pinned revisions.
 companions = File.expand_path('.ci-dependencies', __dir__)
 
-defense = File.directory?(companions) ? File.join(companions, 'lex-agentic-defense') : '../lex-agentic-defense'
-privatecore = File.directory?(companions) ? File.join(companions, 'lex-privatecore') : '../../extensions/lex-privatecore'
-gem 'lex-agentic-defense', path: defense if File.directory?(File.expand_path(defense, __dir__))
-gem 'lex-privatecore', path: privatecore if File.directory?(File.expand_path(privatecore, __dir__))
+{
+  'legion-data'         => '../../legion-data',
+  'lex-agentic-defense' => '../lex-agentic-defense',
+  'lex-privatecore'     => '../../extensions/lex-privatecore'
+}.each do |name, sibling|
+  path = File.directory?(companions) ? File.join(companions, name) : File.expand_path(sibling, __dir__)
+  gem name, path: path, require: false if File.directory?(path) && File.file?(File.join(path, "#{name}.gemspec"))
+end
 
 gem 'rubocop-legion'

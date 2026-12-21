@@ -72,36 +72,41 @@ module Legion
 
             module_function
 
-            def system(limits:, **)
-              format(SYSTEM_TEMPLATE, limits.merge(max_relevant_ids: list_limits(limits: limits)[:relevant_ids]))
+            def system(**)
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
+              format(SYSTEM_TEMPLATE, limits.merge(max_relevant_ids: list_limits[:relevant_ids]))
             end
 
-            def list_limits(limits:, **)
+            def list_limits(**)
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
               { cues: limits[:max_cues], relevant_ids: [limits[:max_cues], limits[:max_prior]].min,
                 preferences: limits[:max_items], signals: limits[:max_items], concepts: limits[:max_items] }
             end
 
-            def valid_confidence?(item:, limits:, **)
+            def valid_confidence?(item:, **)
               score = item[:confidence]
               return false unless (score.is_a?(Float) || score.is_a?(Integer)) && score.finite?
 
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
               fresh = item[:action] == 'assert' && [nil, ''].include?(item[:ref])
               score.between?(fresh ? limits[:min_assert_confidence] : limits[:min_action_confidence], 1.0)
             end
 
-            def approach_candidate?(item:, limits: Legion::Extensions::Agentic::Language::Helpers::PartnerSettings.current, **)
+            def approach_candidate?(item:, **)
               score = item[:confidence]
               item[:kind] == 'preference' && item[:source] == 'explicit' && %w[assert correct].include?(item[:action]) &&
                 %w[project standing].include?(item[:scope]) && APPROACHES.include?(item[:approach]) &&
-                (score.is_a?(Float) || score.is_a?(Integer)) && score.between?(limits[:min_approach_confidence], 1.0)
+                (score.is_a?(Float) || score.is_a?(Integer)) && score.between?(
+                  Legion::Extensions::Agentic::Language.settings[:partner][:min_approach_confidence], 1.0
+                )
             end
 
-            def schema(limits: Legion::Extensions::Agentic::Language::Helpers::PartnerSettings.current, **)
-              counts = list_limits(limits: limits)
+            def schema(**)
+              counts = list_limits
               fields(domain: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS), topic: string,
                      cues: list(items: string, limit: counts[:cues]), relevant_ids: list(items: string, limit: counts[:relevant_ids]),
                      preferences: list(items: preference, limit: counts[:preferences]), signals: list(items: signal, limit: counts[:signals]),
-                     concepts: list(items: concept(limits: limits), limit: counts[:concepts]))
+                     concepts: list(items: concept, limit: counts[:concepts]))
             end
 
             def preference(**)
@@ -118,7 +123,8 @@ module Legion
                      scope: string(values: SCOPES), evidence: string)
             end
 
-            def concept(limits: Legion::Extensions::Agentic::Language::Helpers::PartnerSettings.current, **)
+            def concept(**)
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
               shape = fields(kind: string(values: KINDS), action: string(values: FACT_ACTIONS | GOAL_ACTIONS), scope: string(values: SCOPES),
                              topic: string, value: string, ref: string, cues: list(items: string, limit: limits[:max_cues]),
                              source: string(values: %w[explicit inferred]), confidence: { type: 'number' }, evidence: string)

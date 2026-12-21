@@ -26,6 +26,8 @@ module Legion
               def collect(tick_results:, evidence:, **)
                 limits = settings[:narrator]
                 validate!(limits: limits)
+                return {} unless evidence.is_a?(Hash)
+
                 agenda = completed(result: tick_results[:agenda_formation])
                 conflict = completed(result: tick_results[:contradiction_resolution])
                 questions = Array(agenda[:agenda]).grep(Hash).filter_map { |row| row[:summary] || row[:question] || row[:topic] }
@@ -45,27 +47,28 @@ module Legion
 
               def narrate(tick_results:, evidence:, journal:, scope:, **)
                 current = collect(tick_results: tick_results, evidence: evidence)
-                return { status: :skipped, reason: :no_dream_content } if current.empty?
+                return { success: false, status: :skipped, reason: :no_dream_content } if current.empty?
 
                 limits = settings[:narrator]
                 recent = journal.recent_dreams(scope: scope, limit: limits[:dream_history_limit])
-                history = recent.filter_map { |entry| prose(text: entry[:narrative], limits: limits) }
+                history = recent.filter_map { |entry| prose(text: entry[:narrative]) }
                 reflection = completed(result: tick_results[:dream_reflection])
-                thought = prose(text: reflection[:reflection] || reflection[:insight], limits: limits) unless reflection[:source] == :mechanical
+                thought = prose(text: reflection[:reflection] || reflection[:insight]) unless reflection[:source] == :mechanical
                 data = pack(current: current, budget: limits[:dream_prompt_bytes])
-                return { status: :skipped, reason: :dream_budget } if data[:current].empty?
+                return { success: false, status: :skipped, reason: :dream_budget } if data[:current].empty?
 
                 fingerprints = data[:current].transform_values { |items| Digest::SHA256.hexdigest(json_dump(items)) }
                 prompt = compose(data: data, thought: thought, recent: recent.last, fingerprints: fingerprints, history: history,
                                  budget: limits[:dream_prompt_bytes])
-                text = generate(prompt: prompt, history: history, limits: limits)
-                fallback = fallback_text(current: data[:current], history: history, limits: limits) unless text
-                return { status: :skipped, reason: :repeated_dream } unless text || fallback
+                text = generate(prompt: prompt, history: history)
+                fallback = fallback_text(current: data[:current], history: history) unless text
+                return { success: false, status: :skipped, reason: :repeated_dream } unless text || fallback
 
-                entry = { timestamp: Time.now.utc, mood: :reflective, sections: { dream: data[:current].keys },
+                entry = { success: true, timestamp: Time.now.utc, mood: :reflective, sections: { dream: data[:current].keys.freeze }.freeze,
                           narrative: (text || fallback).freeze, source: text ? :llm : :mechanical }
                 # The host commits only after rechecking the owner and evidence.
-                record = -> { journal.append(entry.merge(dream_scope: scope, fingerprints: fingerprints)) }
+                stored = entry.merge(scope: scope, fingerprints: fingerprints.freeze).freeze
+                record = -> { journal.append(stored) }
                 block_given? ? yield(record) : record.call
                 entry
               end
@@ -121,28 +124,26 @@ module Legion
                 json_dump(data)
               end
 
-              def generate(prompt:, history:, limits:, **)
-                return unless Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.available?
-
+              def generate(prompt:, history:, **)
                 reply = Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.narrate(dream_prompt: prompt)
-                text = prose(text: reply, limits: limits)
+                text = prose(text: reply)
                 text if text && !repeat?(text: text, history: history)
               end
 
-              def prose(text:, limits:, **)
+              def prose(text:, **)
                 return unless text.is_a?(String) && Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_result?(
-                  text: text, max_bytes: limits[:dream_narrative_bytes]
+                  text: text, max_bytes: settings[:narrator][:dream_narrative_bytes]
                 )
 
                 text.strip if text.match?(/\p{L}/)
               end
 
-              def fallback_text(current:, history:, limits:, **)
+              def fallback_text(current:, history:, **)
                 question = current[:questions]&.first
                 check = current[:next_checks]&.first
                 anchor = current.values.first.first
                 [[question, check].compact.join(' '), anchor].find do |text|
-                  !text.empty? && prose(text: text, limits: limits) && !repeat?(text: text, history: history)
+                  !text.empty? && prose(text: text) && !repeat?(text: text, history: history)
                 end
               end
 

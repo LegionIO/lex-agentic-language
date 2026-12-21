@@ -122,9 +122,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
   describe 'configured turn budgets' do
     let(:limits) { {} }
 
-    before do
-      allow(Legion::Settings).to receive(:[]).and_call_original
-      allow(Legion::Settings).to receive(:[]).with(:extensions).and_return({ agentic: { language: { partner: limits } } })
+    around do |example|
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: limits } } }) { example.run }
     end
 
     it 'uses the same item and byte limits for the prompt, schema and returned proposals' do

@@ -9,6 +9,13 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
       end
     end
 
+    context 'when only the optional helper namespace has loaded' do
+      it 'stays offline until the inference gateway loads' do
+        stub_const('Legion::LLM', Module.new)
+        expect(described_class.available?).to be(false)
+      end
+    end
+
     context 'when Legion::LLM is defined but not started' do
       it 'returns false' do
         llm_double = double('Legion::LLM', started?: false)
@@ -49,7 +56,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
     context 'when LLM returns a response' do
       it 'returns the response content as a string' do
         llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(content: 'I feel alert and curious about what lies ahead.')
+        allow(llm_double).to receive(:chat).and_return(double(message: { content: 'I feel alert and curious about what lies ahead.' }))
         stub_const('Legion::LLM', llm_double)
 
         result = described_class.narrate(sections_data: sections_data)
@@ -59,7 +66,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
 
       it 'sends instructions with the prompt in one native request' do
         llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(content: 'native narrative')
+        allow(llm_double).to receive(:chat).and_return(double(message: { content: 'native narrative' }))
         stub_const('Legion::LLM', llm_double)
 
         described_class.narrate(sections_data: sections_data)
@@ -71,6 +78,20 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
                                                                caller: expected_caller
                                                              ))
       end
+    end
+
+    it 'accepts only textual content from a completed message' do
+      stub_const('Legion::LLM', Module.new)
+      allow(Legion::LLM).to receive(:started?).and_return(true)
+      [nil, {}, { content: [] }, { content: '   ' }, { content: "\xFF" }].each do |message|
+        allow(Legion::LLM).to receive(:chat).and_return(double(message: message))
+        expect(described_class.narrate(sections_data: sections_data)).to be_nil
+      end
+    end
+
+    it 'can be called directly without a host gateway' do
+      hide_const('Legion::LLM')
+      expect(described_class.narrate(sections_data: sections_data)).to be_nil
     end
 
     context 'when LLM returns nil response' do
@@ -88,6 +109,11 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
       before do
         stub_const('Legion::LLM', Module.new)
         stub_const('Legion::LLM::LLMError', Class.new(StandardError))
+        stub_const('Legion::LLM::Errors', Module.new)
+        stub_const('Legion::LLM::Errors::InvalidRequest', Class.new(Legion::LLM::LLMError))
+        stub_const('Legion::LLM::Errors::InvalidRoutingContext', Class.new(Legion::LLM::LLMError))
+        stub_const('Legion::LLM::Errors::CapabilityUnsupported', Class.new(Legion::LLM::LLMError))
+        allow(Legion::LLM).to receive(:started?).and_return(true)
         allow(Legion::LLM).to receive(:chat).and_raise(IOError, 'connection failed')
         allow(described_class).to receive(:handle_exception)
       end
@@ -96,6 +122,15 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
         2.times { expect(described_class.narrate(sections_data: sections_data)).to be_nil }
         expect(described_class).to have_received(:handle_exception)
           .with(an_instance_of(IOError), level: :warn, operation: 'language.narrator.narrate').twice
+      end
+
+      it 'propagates invalid request, routing and capability contracts' do
+        [Legion::LLM::Errors::InvalidRequest, Legion::LLM::Errors::InvalidRoutingContext,
+         Legion::LLM::Errors::CapabilityUnsupported].each do |error|
+          allow(Legion::LLM).to receive(:chat).and_raise(error)
+          expect { described_class.narrate(sections_data: sections_data) }.to raise_error(error)
+        end
+        expect(described_class).not_to have_received(:handle_exception)
       end
 
       it 'surfaces a programming error instead of choosing mechanical narration' do
@@ -107,7 +142,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
     context 'with empty sections_data' do
       it 'does not raise and returns a string when LLM responds' do
         llm_double = double('Legion::LLM', started?: true)
-        allow(llm_double).to receive(:chat).and_return(content: 'Everything seems quiet.')
+        allow(llm_double).to receive(:chat).and_return(double(message: { content: 'Everything seems quiet.' }))
         stub_const('Legion::LLM', llm_double)
 
         result = described_class.narrate(sections_data: {})

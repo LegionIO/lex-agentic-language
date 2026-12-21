@@ -95,15 +95,22 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerReview do
   describe 'configured review budgets' do
     let(:limits) { {} }
 
-    before do
-      allow(Legion::Settings).to receive(:[]).and_call_original
-      allow(Legion::Settings).to receive(:[]).with(:extensions).and_return({ agentic: { language: { partner: limits } } })
+    around do |example|
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: limits } } }) { example.run }
     end
 
     it 'rejects an oversized review request and never accepts a vote against an unsent request' do
       limits[:max_request_bytes] = 40
       expect(review.review_request).to be_nil
       expect(review.reviewed(result: { checks: [] })).to include(preferences: [], signals: [])
+    end
+
+    it 'invalidates candidates and earlier votes if settings change while review is pending' do
+      proof = { checks: refs.map { |ref| vote(ref: ref, supported: true) } }
+      expect(review.reviewed(result: proof)).to eq(turn)
+      limits[:max_input_bytes] = 8
+      expect(review.review_request).to be_nil
+      expect(review.reviewed(result: proof)).to include(domain: 'general', preferences: [], signals: [], concepts: [])
     end
 
     it 'omits an over-budget group and keeps the schema and votes aligned for the independent group' do

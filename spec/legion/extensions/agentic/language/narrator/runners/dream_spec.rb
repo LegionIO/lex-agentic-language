@@ -6,11 +6,6 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
   let(:replies) { [] }
   let(:question) { 'Which reader can still open the new record?' }
 
-  around do |example|
-    language = Legion::Extensions::Agentic::Language.default_settings
-    Legion::Settings.with_overlay(extensions: { agentic: { language: language } }) { example.run }
-  end
-
   before do
     stub_const('Legion::LLM', Module.new)
     stub_const('Legion::LLM::LLMError', Class.new(StandardError))
@@ -31,7 +26,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     runner.narrate(tick_results: results, identity: owner, dream_scope: scope, cognitive_state: { source: :dream, evidence: evidence })
   end
 
-  def with_policy(**values, &)
+  def with_narrator_settings(**values, &)
     Legion::Settings.with_overlay({ extensions: { agentic: { language: { narrator: values } } } }, &)
   end
 
@@ -51,12 +46,12 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
                  next_checks: ['Replay a fresh fixture against the older reader.'] },
       reflection: 'A green write test says nothing about reading.', previous_narrations: []
     )
-    expect(entry.keys).not_to include(:dream_scope, :fingerprints)
+    expect(entry.keys).not_to include(:scope, :dream_scope, :fingerprints)
   end
 
   it 'uses recent dreams in time order within the same agent, person, project and learning epoch' do
     replies.push('First round.', 'Another owner.', 'Another scope.', 'Another agent.', 'Second round.', 'Third round.', 'Fourth round.')
-    with_policy(dream_history_limit: 2) do
+    with_narrator_settings(dream_history_limit: 2) do
       dream
       dream(owner: 'two')
       dream(scope: 'project-b')
@@ -71,9 +66,55 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     expect(prompts[4][:changed_since_last_dream]).to be_empty
     expect(prompts.last).to include(previous_narrations: ['Second round.', 'Third round.'], changed_since_last_dream: ['questions'])
     expect(prompts.last[:current]).to eq(questions: ['¿Y las cañas del oboe?'])
-    with_policy(dream_history_limit: 0) { dream }
+    with_narrator_settings(dream_history_limit: 0) { dream }
     expect(prompts.last[:previous_narrations]).to be_empty
     expect(prompts.last).not_to have_key(:changed_since_last_dream)
+  end
+
+  it 'filters all journal reads, including totals, by the same person and project as the prompt' do
+    replies.push('My record.', 'Their record.', 'My other project.')
+    dream
+    dream(owner: 'two')
+    dream(scope: 'project-b')
+    expect(client.recent_entries(identity: 'one', dream_scope: 'project-a')).to include(total: 1, entries: [include(narrative: 'My record.')])
+    expect(client.entries_since(since: Time.at(0), identity: 'one', dream_scope: 'project-a')).to include(count: 1, entries: [include(narrative: 'My record.')])
+    expect(client.mood_history(mood: :reflective, identity: 'one', dream_scope: 'project-a')).to include(count: 1, entries: [include(narrative: 'My record.')])
+    expect(client.current_narrative(identity: 'one', dream_scope: 'project-a')).to include(narrative: 'My record.')
+    expect(client.narrator_stats(identity: 'one', dream_scope: 'project-a')).to include(journal_size: 1, mood_counts: { reflective: 1 })
+    expect(client.recent_entries).to include(total: 0, entries: [])
+    expect(client.mood_history).to include(count: 0)
+    expect(client.current_narrative[:mood]).to eq(:dormant)
+    expect(client.narrator_stats[:journal_size]).to eq(0)
+    expect(client.journal.entries).to be_empty
+  end
+
+  it 'keeps a deferred entry bound to the screened prose and original scope' do
+    owner = 'one'.dup
+    project = 'project-a'.dup
+    replies << 'Original idea.'
+    commit = nil
+    entry = client.narrate(identity: owner, dream_scope: project, cognitive_state: { source: :dream, evidence: { questions: [question] } }) do |record|
+      commit = record
+    end
+    expect(client.journal.size).to eq(0)
+    owner.replace('two')
+    project.replace('project-b')
+    entry[:narrative] = 'Unscreened text.'
+    commit.call
+    expect(client.current_narrative(identity: owner, dream_scope: project)[:mood]).to eq(:dormant)
+    expect(client.current_narrative(identity: 'one', dream_scope: 'project-a')).to include(narrative: 'Original idea.')
+    dream
+    expect(prompts.last[:previous_narrations]).to eq(['Original idea.'])
+  end
+
+  it 'keeps public and private entries separate when both use an explicit dream projection' do
+    replies.push('Shared idea.', 'Private idea.')
+    dream(owner: nil, scope: nil)
+    dream
+    expect(client.current_narrative).to include(narrative: 'Shared idea.')
+    expect(client.recent_entries[:total]).to eq(1)
+    expect(client.journal.recent).to contain_exactly(include(narrative: 'Shared idea.'))
+    expect(prompts.last[:previous_narrations]).to be_empty
   end
 
   it 'skips idle noise, failed phases, private data and unsupported fields even with a prior narrative' do
@@ -87,6 +128,14 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     expect(result).to include(status: :skipped, reason: :no_dream_content)
     expect(prompts.size).to eq(1)
     expect(client.journal.size).to eq(1)
+  end
+
+  it 'does not generate prose from malformed dream projections' do
+    [nil, [], 'unverified'].each do |projection|
+      expect(dream(evidence: projection)).to include(success: false, status: :skipped, reason: :no_dream_content)
+    end
+    expect(prompts).to be_empty
+    expect(client.journal.size).to eq(0)
   end
 
   it 'skips metric-only cycles when the dream projection contains no evidence' do
@@ -107,14 +156,14 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
   it 'keeps the current question when the byte limit rules out prior prose' do
     replies << ('Long idea. ' * 30)
     dream
-    with_policy(dream_prompt_bytes: 150) { dream }
+    with_narrator_settings(dream_prompt_bytes: 150) { dream }
     expect(prompts.last).to include(previous_narrations: [], current: { questions: [question] })
-    with_policy(dream_item_bytes: 10) { expect(dream).to include(status: :skipped) }
+    with_narrator_settings(dream_item_bytes: 10) { expect(dream).to include(status: :skipped) }
     expect(prompts.size).to eq(2)
   end
 
   it 'preserves a complete question and a proposed check when extra Unicode observations exceed the prompt budget' do
-    with_policy(dream_prompt_bytes: 205) do
+    with_narrator_settings(dream_prompt_bytes: 205) do
       dream(evidence: { observations: ['先' * 175, 'Una pista.', 'otra pista'], questions: [question],
                         next_checks: ['Try a new record.'] })
     end
@@ -141,8 +190,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
   end
 
   it 'rejects invalid history and prompt settings before inference' do
-    with_policy(dream_history_limit: -1) { expect { dream }.to raise_error(ArgumentError, /dream_history_limit/) }
-    with_policy(dream_prompt_bytes: 'huge') { expect { dream }.to raise_error(ArgumentError, /dream_prompt_bytes/) }
+    with_narrator_settings(dream_history_limit: -1) { expect { dream }.to raise_error(ArgumentError, /dream_history_limit/) }
+    with_narrator_settings(dream_prompt_bytes: 'huge') { expect { dream }.to raise_error(ArgumentError, /dream_prompt_bytes/) }
     expect(prompts).to be_empty
   end
 end

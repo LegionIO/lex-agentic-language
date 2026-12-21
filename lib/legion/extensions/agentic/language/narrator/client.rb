@@ -12,12 +12,12 @@ module Legion
       module Language
         module Narrator
           class Client
-            include Runners::Narrator
+            include Legion::Extensions::Agentic::Language::Narrator::Runners::Narrator
 
             attr_reader :journal
 
             def initialize(journal: nil, **)
-              @journal = journal || Helpers::Journal.new
+              @journal = journal || Legion::Extensions::Agentic::Language::Narrator::Helpers::Journal.new
             end
           end
         end

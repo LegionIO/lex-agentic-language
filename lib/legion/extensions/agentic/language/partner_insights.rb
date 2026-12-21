@@ -26,8 +26,11 @@ module Legion
           def initialize(content:, prior: [], previous_response: nil, domain: nil, project_context: false, **provenance)
             return unless Legion::Extensions::Agentic::Language::PartnerSignals.direct_turn?(content: content, **provenance)
 
-            @limits = Legion::Extensions::Agentic::Language::Helpers::PartnerSettings.current
-            return unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: content, max_bytes: @limits[:max_input_bytes])
+            limits = Legion::Extensions::Agentic::Language.settings[:partner]
+            Legion::Extensions::Agentic::Language.validate_partner!(partner: limits)
+            # Track changes through review without keeping a second configuration.
+            @settings_revision = limits.hash
+            return unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: content, max_bytes: limits[:max_input_bytes])
             return unless direct_prose?(content)
             return unless [true, false].include?(project_context)
 
@@ -37,28 +40,29 @@ module Legion
             prepare_vocabulary
             @hint = Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS.find { |id| id != 'general' && (id == domain || id.to_sym == domain) }
             @references = references(prior)
-            if previous_response.is_a?(String) && previous_response.bytesize > @limits[:max_previous_response_bytes]
+            if previous_response.is_a?(String) && previous_response.bytesize > limits[:max_previous_response_bytes]
               @reply_omitted = true
               return
             end
             return unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_result?(
-              text: previous_response, max_bytes: @limits[:max_previous_response_bytes]
+              text: previous_response, max_bytes: limits[:max_previous_response_bytes]
             )
 
             @previous = previous_response.dup.freeze
           end
 
           def request(**)
-            return unless @human
+            limits = Legion::Extensions::Agentic::Language.settings[:partner]
+            return unless @human && @settings_revision == limits.hash
 
             prior = @references.map { |ref, row| row.except(:id).merge(ref: ref) }
             input = { human: @human, domain: @hint || 'general', prior: prior, previous_response: @previous, project_context: @project_context }
             arguments = {
-              system: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.system(limits: @limits),
+              system: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.system,
               input:  input,
-              schema: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.schema(limits: @limits)
+              schema: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.schema
             }
-            @request_fits = json_dump(arguments).bytesize <= @limits[:max_request_bytes]
+            @request_fits = json_dump(arguments).bytesize <= limits[:max_request_bytes]
             arguments if @request_fits
           end
 
@@ -70,6 +74,8 @@ module Legion
           def interpret(result:, **)
             @reviewer = nil
             @evidence = {}
+            limits = Legion::Extensions::Agentic::Language.settings[:partner]
+            return neutral unless @human && @settings_revision == limits.hash
             return neutral unless @request_fits || request
 
             data = record(unwrap(result), SCHEMA_FIELDS)
@@ -80,18 +86,21 @@ module Legion
             anchors = [@human, *relevant.flat_map { |row| row.values_at(:topic, :value) }]
             turn = {
               domain:       @hint || data[:domain],
-              topic:        grounded_label(data[:topic], @limits[:max_topic_bytes], anchors),
+              topic:        grounded_label(data[:topic], limits[:max_topic_bytes], anchors),
               cues:         cues(data[:cues], anchors),
               relevant_ids: relevant.map { |row| row[:id] },
               preferences:  consistent(data[:preferences], :domain) { |item| preference(item) },
               signals:      consistent(data[:signals], :kind) { |item| signal(item) },
               concepts:     consistent(data[:concepts], :topic) { |item| concept(item) }
             }
-            @reviewer = Legion::Extensions::Agentic::Language::PartnerReview.new(
+            reviewer = Legion::Extensions::Agentic::Language::PartnerReview.new(
               human: @human, turn: turn, evidence: @evidence, prior: @references.values, previous_response: @previous,
-              project_context: @project_context, expected_limits: @limits
+              project_context: @project_context
             )
             @evidence.clear
+            return neutral unless @settings_revision == Legion::Extensions::Agentic::Language.settings[:partner].hash
+
+            @reviewer = reviewer
             # Reserve the actionable annotation for a successful second check.
             turn[:concepts].each { |row| row.delete(:approach) }
             turn
@@ -127,7 +136,7 @@ module Legion
           end
 
           def bounded_lists?(data)
-            Legion::Extensions::Agentic::Language::PartnerInsights::Contract.list_limits(limits: @limits).all? do |name, limit|
+            Legion::Extensions::Agentic::Language::PartnerInsights::Contract.list_limits.all? do |name, limit|
               data[name].is_a?(Array) && data[name].size <= limit
             end
           end
@@ -171,10 +180,11 @@ module Legion
           end
 
           def references(prior)
+            limits = Legion::Extensions::Agentic::Language.settings[:partner]
             return {} unless prior.is_a?(Array)
 
-            @incomplete_prior = prior.size > @limits[:max_prior]
-            candidates = prior.first(@limits[:max_prior]).map do |row|
+            @incomplete_prior = prior.size > limits[:max_prior]
+            candidates = prior.first(limits[:max_prior]).map do |row|
               next unless row.is_a?(Hash)
 
               item = PRIOR_FIELDS.to_h { |key| [key, field(row, key)] }
@@ -196,10 +206,11 @@ module Legion
           end
 
           def valid_reference?(item)
+            limits = Legion::Extensions::Agentic::Language.settings[:partner]
             return false if @project_context && item[:scope] != 'project'
 
-            if (item[:topic].is_a?(String) && item[:topic].bytesize > @limits[:max_topic_bytes]) ||
-               (item[:value].is_a?(String) && item[:value].bytesize > @limits[:max_value_bytes])
+            if (item[:topic].is_a?(String) && item[:topic].bytesize > limits[:max_topic_bytes]) ||
+               (item[:value].is_a?(String) && item[:value].bytesize > limits[:max_value_bytes])
               @incomplete_prior = true
               return false
             end
@@ -207,7 +218,7 @@ module Legion
             id = item[:id]
             id.is_a?(String) && id.bytesize <= 128 && id.ascii_only? && id.match?(/\A[a-zA-Z0-9][a-zA-Z0-9_.:-]*\z/) &&
               Legion::Extensions::Agentic::Language::PartnerInsights::Contract::KINDS.include?(item[:kind]) && %w[standing project].include?(item[:scope]) &&
-              safe_label?(item[:topic], @limits[:max_topic_bytes]) && safe_label?(item[:value], @limits[:max_value_bytes])
+              safe_label?(item[:topic], limits[:max_topic_bytes]) && safe_label?(item[:value], limits[:max_value_bytes])
           end
 
           def reference(ref)
@@ -311,17 +322,18 @@ module Legion
               return
             end
 
-            item.delete(:approach) unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.approach_candidate?(item: item, limits: @limits)
+            item.delete(:approach) unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.approach_candidate?(item: item)
             item[:scope] = 'project' if @project_context && item[:scope] == 'standing'
             item
           end
 
           def valid_claim?(item)
+            limits = Legion::Extensions::Agentic::Language.settings[:partner]
             return false unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract::KINDS.include?(item[:kind])
             return false unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract::SCOPES.include?(item[:scope])
             return false unless %w[explicit inferred].include?(item[:source]) && evidence?(item)
-            return false unless item[:cues].is_a?(Array) && item[:cues].size <= @limits[:max_cues]
-            return false unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.valid_confidence?(item: item, limits: @limits)
+            return false unless item[:cues].is_a?(Array) && item[:cues].size <= limits[:max_cues]
+            return false unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.valid_confidence?(item: item)
             return Legion::Extensions::Agentic::Language::PartnerInsights::Contract::GOAL_ACTIONS.include?(item[:action]) if item[:kind] == 'goal'
             return false if item[:action] == 'resolved' && !%w[need opportunity].include?(item[:kind])
 
