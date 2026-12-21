@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.16] - 2026-12-21
+### Changed
+- Send up to 16 screened statements per category and 12 prior narrations from the same scope. Use Defense screening and the standard Legion LLM context checks by default. Explicit narrator byte limits still apply.
+- Let the evidence determine the length of a personal dream and keep the existing journal retention settings for each person and project.
+
 ## [0.1.15] - 2026-12-18
 ### Fixed
 - Apply `extensions.agentic.language.narrator.max_journal_size` to retained entries, journal statistics and dream prompts. Zero disables history and recording. The journal still holds at most 500 entries across all scopes.

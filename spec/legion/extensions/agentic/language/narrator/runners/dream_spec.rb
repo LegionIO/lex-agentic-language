@@ -208,12 +208,35 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     expect(Legion::JSON.dump(prompts.first)).not_to include('先')
   end
 
-  it 'uses three recent dream cycles by default and compares them with the new observations' do
-    replies.push('First.', 'Second.', 'Third.', 'Fourth.', 'Fifth.')
-    4.times { dream }
+  it 'keeps twelve recent scoped dreams by default and compares them with new observations' do
+    history = Array.new(13) { |i| "Reading #{i}. #{'Evidence changed. ' * 160}end #{i}." }
+    replies.push(*history, 'A different result.')
+    history.size.times { dream }
     dream(evidence: { questions: [question], outcomes: ['A new record failed on read.'] })
-    expect(prompts.last[:previous_narrations]).to eq(['Second.', 'Third.', 'Fourth.'])
+    expect(prompts.last[:previous_narrations]).to eq(history.last(12))
     expect(prompts.last[:changed_since_last_dream]).to eq(['outcomes'])
+    expect(Legion::JSON.dump(prompts.last).bytesize).to be > 30_000
+  end
+
+  it 'keeps the full screened statements and long reflection with no aggregate byte cap' do
+    rows = Array.new(19) { |i| "Finding #{i}. #{'論点と結果 ' * 320}end #{i}." }
+    past = 'Prior evidence. ' * 250
+    thought = 'Compare the two outcomes. ' * 160
+    replies.push(past, 'The earlier interpretation is incomplete.')
+    dream
+    dream(evidence: { observations: rows, questions: [question] }, results: { dream_reflection: { reflection: thought } })
+    expect(prompts.last).to include(current: { observations: rows.first(16), questions: [question] },
+                                    previous_narrations: [past.strip], reflection: thought.strip)
+    expect(Legion::JSON.dump(prompts.last).bytesize).to be > 65_536
+  end
+
+  it 'retains the defense screening boundary when optional narrator budgets are unset' do
+    limits = { text_bytes: 40, result_bytes: 80 }
+    Legion::Settings.with_overlay(extensions: { agentic: { defense: { conversation_boundary: limits } } }) do
+      replies << ('Inadmissible. ' * 10)
+      expect(dream(evidence: { questions: ['A valid check?', 'Oversized statement. ' * 5] })).to include(source: :mechanical)
+      expect(prompts.last[:current]).to eq(questions: ['A valid check?'])
+    end
   end
 
   it 'uses an actual question and check when inference is offline' do
@@ -228,6 +251,9 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     with_narrator_settings(max_journal_size: 501) { expect { dream }.to raise_error(ArgumentError, /max_journal_size/) }
     with_narrator_settings(dream_history_limit: 501) { expect { dream }.to raise_error(ArgumentError, /dream_history_limit/) }
     with_narrator_settings(dream_history_limit: -1) { expect { dream }.to raise_error(ArgumentError, /dream_history_limit/) }
+    with_narrator_settings(dream_item_limit: nil) { expect { dream }.to raise_error(ArgumentError, /dream_item_limit/) }
+    with_narrator_settings(dream_item_bytes: 0) { expect { dream }.to raise_error(ArgumentError, /dream_item_bytes/) }
+    with_narrator_settings(dream_narrative_bytes: false) { expect { dream }.to raise_error(ArgumentError, /dream_narrative_bytes/) }
     with_narrator_settings(dream_prompt_bytes: 'huge') { expect { dream }.to raise_error(ArgumentError, /dream_prompt_bytes/) }
     expect(prompts).to be_empty
   end

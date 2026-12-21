@@ -32,11 +32,10 @@ module Legion
                 questions = Array(agenda[:agenda]).grep(Hash).filter_map { |row| row[:summary] || row[:question] || row[:topic] }
                 conflicts = Array(conflict[:conflicts]).grep(Hash).filter_map { |row| row[:description] }
                 data = { questions: questions, conflicts: conflicts }.merge(evidence)
+                screening = { max_bytes: limits[:dream_item_bytes] }.compact
                 FIELDS.each_with_object({}) do |key, result|
                   items = Array(data[key]).lazy.filter_map do |text|
-                    next unless text.is_a?(String) && Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(
-                      text: text, max_bytes: limits[:dream_item_bytes]
-                    )
+                    next unless text.is_a?(String) && Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: text, **screening)
 
                     text.strip if text.match?(/\p{L}/)
                   end.uniq.take(limits[:dream_item_limit]).to_a
@@ -84,6 +83,8 @@ module Legion
               # Give each category a chance before adding a second observation.
               # Budget encoded JSON, retaining whole statements in any script.
               def pack(current:, budget:, **)
+                return { current: current, previous_narrations: [] } if budget.nil?
+
                 data = { current: {}, previous_narrations: [] }
                 current.values.map(&:length).max.times do |index|
                   current.each do |field, items|
@@ -101,9 +102,11 @@ module Legion
               def compose(data:, thought:, recent:, fingerprints:, history:, budget:, **)
                 if recent
                   data[:changed_since_last_dream] = fingerprints.keys.reject { |key| recent[:fingerprints][key] == fingerprints[key] }
-                  data.delete(:changed_since_last_dream) if json_dump(data).bytesize > budget
+                  data.delete(:changed_since_last_dream) if budget && json_dump(data).bytesize > budget
                 end
                 data[:reflection] = thought if thought
+                return json_dump(data.merge(previous_narrations: history)) if budget.nil?
+
                 data.delete(:reflection) if json_dump(data).bytesize > budget
                 history.reverse_each do |text|
                   data[:previous_narrations].unshift(text)
@@ -119,9 +122,8 @@ module Legion
               end
 
               def prose(text:, **)
-                return unless text.is_a?(String) && Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_result?(
-                  text: text, max_bytes: settings[:narrator][:dream_narrative_bytes]
-                )
+                screening = { max_bytes: settings[:narrator][:dream_narrative_bytes] }.compact
+                return unless text.is_a?(String) && Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_result?(text: text, **screening)
 
                 text.strip if text.match?(/\p{L}/)
               end

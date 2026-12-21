@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.15
+**Version**: 0.1.16
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -44,11 +44,16 @@ Configure these keys under `extensions.agentic.language.narrator`.
 | `max_journal_size` | 500 | Retain this many entries per person and project. Zero disables recording and history while active. |
 | `recent_entries_limit` | 10 | Default number of entries for `recent_entries` and `Journal#recent`. |
 | `mood_history_limit` | 20 | Default number of entries for `mood_history`. |
-| `dream_history_limit` | 3 | Recent dreams within the retained entries for this person and project. Zero excludes earlier prose. |
-| `dream_item_limit` | 4 | Maximum statements per evidence category. |
-| `dream_item_bytes` | 768 | Maximum bytes in one statement. |
-| `dream_narrative_bytes` | 1536 | Maximum bytes in a journal entry used for a dream. |
-| `dream_prompt_bytes` | 8192 | Budget for the encoded user message. Whole current statements take priority. |
+| `dream_history_limit` | 12 | Recent dreams within the retained entries for this person and project. Zero excludes earlier prose. |
+| `dream_item_limit` | 16 | Maximum statements per evidence category. |
+| `dream_item_bytes` | `null` | Optional byte limit for one statement. |
+| `dream_narrative_bytes` | `null` | Optional byte limit for a reflection or journal entry. |
+| `dream_prompt_bytes` | `null` | Optional UTF-8 byte limit for the encoded user message. Whole current statements take priority. |
+
+With `null` settings, Defense screens individual statements and reflections
+using its conversation limits. The narrator sends the selected material in
+one `Legion::LLM.chat` request. Legion LLM owns context checks and routing.
+Set a positive byte limit to constrain the narrator further.
 
 The four history limits accept integers from 0 through 500. The in-memory
 journal also has a fixed ceiling of 500 entries across all scopes. Lowering
