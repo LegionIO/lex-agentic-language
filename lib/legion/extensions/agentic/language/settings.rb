@@ -67,7 +67,7 @@ module Legion
             },
             partner:  PARTNER_MAXIMUMS.transform_values(&:end).merge(
               PARTNER_MINIMUMS.transform_values(&:begin),
-              stop_words: REQUIRED_STOP_WORDS.dup, reference_stop_words: REQUIRED_REFERENCE_STOP_WORDS.dup
+              stop_words: REQUIRED_STOP_WORDS.dup, reference_stop_words: REQUIRED_REFERENCE_STOP_WORDS.dup, clarifications_enabled: true
             )
           }
         end
@@ -134,6 +134,8 @@ module Legion
 
             raise ArgumentError, "partner.#{key} must contain at most 512 single words of at most 64 bytes"
           end
+          raise ArgumentError, 'partner.clarifications_enabled must be boolean' unless [true, false].include?(partner[:clarifications_enabled])
+
           true
         end
 

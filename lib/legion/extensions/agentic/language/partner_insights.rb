@@ -23,7 +23,7 @@ module Legion
           CONCEPT_FIELDS = %i[kind action scope topic value ref cues source confidence evidence].freeze
           PRIOR_FIELDS = %i[id kind scope topic value].freeze
 
-          def initialize(content:, prior: [], previous_response: nil, domain: nil, project_context: false, **provenance)
+          def initialize(content:, prior: [], previous_response: nil, domain: nil, project_context: false, clarification: nil, **provenance)
             return unless Legion::Extensions::Agentic::Language::PartnerSignals.direct_turn?(content: content, **provenance)
 
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
@@ -40,6 +40,9 @@ module Legion
             prepare_vocabulary
             @hint = Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS.find { |id| id != 'general' && (id == domain || id.to_sym == domain) }
             @references = references(prior)
+            @clarification = delivered_question(clarification, prior) if limits[:clarifications_enabled]
+            return if @clarification
+
             if previous_response.is_a?(String) && previous_response.bytesize > limits[:max_previous_response_bytes]
               @reply_omitted = true
               return
@@ -57,10 +60,11 @@ module Legion
 
             prior = @references.map { |ref, row| row.except(:id).merge(ref: ref) }
             input = { human: @human, domain: @hint || 'general', prior: prior, previous_response: @previous, project_context: @project_context }
+            input[:clarification] = @clarification.dup if @clarification
             arguments = {
-              system: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.system,
+              system: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.system(clarification: @clarification),
               input:  input,
-              schema: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.schema
+              schema: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.schema(clarification: @clarification)
             }
             @request_fits = json_dump(arguments).bytesize <= limits[:max_request_bytes]
             arguments if @request_fits
@@ -78,24 +82,16 @@ module Legion
             return neutral unless @human && @settings_revision == limits.hash
             return neutral unless @request_fits || request
 
-            data = record(unwrap(result), SCHEMA_FIELDS)
-            return neutral unless data && Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS.include?(data[:domain])
-            return neutral unless bounded_lists?(data)
+            data = interpretation(result)
+            return neutral unless data
 
-            relevant = relevant_references(data[:relevant_ids])
-            anchors = [@human, *relevant.flat_map { |row| row.values_at(:topic, :value) }]
-            turn = {
-              domain:       @hint || data[:domain],
-              topic:        grounded_label(data[:topic], limits[:max_topic_bytes], anchors),
-              cues:         cues(data[:cues], anchors),
-              relevant_ids: relevant.map { |row| row[:id] },
-              preferences:  consistent(data[:preferences], :domain) { |item| preference(item) },
-              signals:      consistent(data[:signals], :kind) { |item| signal(item) },
-              concepts:     consistent(data[:concepts], :topic) { |item| concept(item) }
-            }
+            answer = clarification_answer(data[:clarification])
+            return neutral if answer && !data.values_at(:preferences, :signals, :concepts).all?(&:empty?)
+
+            turn = answer ? neutral : grounded_turn(data, limits)
             reviewer = Legion::Extensions::Agentic::Language::PartnerReview.new(
               human: @human, turn: turn, evidence: @evidence, prior: @references.values, previous_response: @previous,
-              project_context: @project_context
+              project_context: @project_context, clarification: answer
             )
             @evidence.clear
             return neutral unless @settings_revision == Legion::Extensions::Agentic::Language.settings[:partner].hash
@@ -118,6 +114,67 @@ module Legion
 
           def neutral
             { domain: 'general', topic: nil, cues: [], relevant_ids: [], preferences: [], signals: [], concepts: [] }
+          end
+
+          def interpretation(result)
+            fields = @clarification ? SCHEMA_FIELDS + [:clarification] : SCHEMA_FIELDS
+            data = record(unwrap(result), fields)
+            return unless data && Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS.include?(data[:domain])
+
+            data if bounded_lists?(data)
+          end
+
+          def grounded_turn(data, limits)
+            relevant = relevant_references(data[:relevant_ids])
+            anchors = [@human, *relevant.flat_map { |row| row.values_at(:topic, :value) }]
+            {
+              domain:       @hint || data[:domain],
+              topic:        grounded_label(data[:topic], limits[:max_topic_bytes], anchors),
+              cues:         cues(data[:cues], anchors),
+              relevant_ids: relevant.map { |row| row[:id] },
+              preferences:  consistent(data[:preferences], :domain) { |item| preference(item) },
+              signals:      consistent(data[:signals], :kind) { |item| signal(item) },
+              concepts:     consistent(data[:concepts], :topic) { |item| concept(item) }
+            }
+          end
+
+          # The host verifies delivery and correlation. Only its one retained
+          # antecedent can be named, using a temporary alias in both requests.
+          def delivered_question(raw, records)
+            item = record(raw, %i[delivered fact_id decision])
+            return unless item && item[:delivered] == true && %w[reference hypothesis].include?(item[:decision])
+            return unless item[:fact_id].is_a?(String) && item[:fact_id].ascii_only? && item[:fact_id].match?(/\A[0-9a-f]{64}\z/)
+
+            ref = question_reference(records, item[:fact_id])
+            prior = reference(ref)
+            return unless prior && prior[:same_thread] == true
+            return if prior[:kind] == 'goal' || (item[:decision] == 'reference' && !%w[need opportunity].include?(prior[:kind]))
+
+            { ref: ref, decision: item[:decision].dup.freeze }.freeze
+          end
+
+          def question_reference(records, id)
+            return unless records.is_a?(Array) && !@incomplete_prior
+
+            rows = records.select { |row| row.is_a?(Hash) && field(row, :id) == id }
+            return unless rows.one? && field(rows.first, :scope) == (@project_context ? 'project' : 'standing')
+            return unless %w[explicit inferred].include?(field(rows.first, :source))
+            return if %i[revoked withdrawn held generated replayed stale].any? { |key| rows.first[key] || rows.first[key.to_s] }
+
+            @references.find { |_, row| row[:id] == id }&.first
+          end
+
+          def clarification_answer(raw)
+            return unless @clarification
+
+            item = record(raw, %i[ref answer evidence confidence])
+            return unless item && item[:ref] == @clarification[:ref]
+            return unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract::ANSWERS.include?(item[:answer])
+            return unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.valid_confidence?(item: item)
+            return unless evidence?(item) && item[:evidence] == @human
+
+            target = reference(item[:ref])
+            target.slice(:kind, :scope).merge(ref: target[:id], answer: item[:answer], decision: @clarification[:decision], evidence: item[:evidence])
           end
 
           def proposal(item)

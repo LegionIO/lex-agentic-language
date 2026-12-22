@@ -18,7 +18,7 @@ module Legion
                 narrator = Legion::Extensions::Agentic::Language.settings[:narrator]
                 Legion::Extensions::Agentic::Language.validate_narrator!(narrator: narrator)
                 capacity = narrator[:max_journal_size]
-                return entry if capacity.zero?
+                return if capacity.zero?
 
                 @mutex.synchronize do
                   @entries << entry
@@ -44,7 +44,11 @@ module Legion
               end
 
               def recent_dreams(scope:, limit:, **)
-                entries(scope: scope).select { |entry| entry.key?(:fingerprints) }.last(limit)
+                recent = entries(scope: scope).select { |entry| entry.key?(:fingerprints) }.last(limit)
+                # An authoritative empty or replaced history starts a new
+                # sequence even if older local entries share this journal.
+                boundary = recent.rindex { |entry| entry[:history_start] }
+                boundary ? recent.drop(boundary) : recent
               end
 
               def since(timestamp)

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.17] - 2026-12-22
+### Added
+- Interpret a direct reply to one delivered question in its original language. Require a matching scoped fact, the complete human reply and an independent review. The optional result carries only the decision.
+- Honor `extensions.agentic.language.partner.clarifications_enabled`, enabled by default. Other partner interpretations keep their existing request shape.
+- Compare current dream categories with the host's scoped fingerprints after restart. Report additions, changes and removals without restoring narration text or disclosing digests to the model.
+
+### Fixed
+- Return `nil` from a deferred dream write when journal retention is disabled before recording so the host can distinguish a generated reflection from a stored one.
+
 ## [0.1.16] - 2026-12-21
 ### Changed
 - Use the native readiness and chat helpers from `legion-llm` 0.16.61. Send narration as one service request with tools and debate disabled. Preserve mechanical narration when inference is offline.

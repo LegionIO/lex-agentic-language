@@ -43,22 +43,22 @@ module Legion
                 end
               end
 
-              def narrate(tick_results:, evidence:, journal:, scope:, **)
+              def narrate(tick_results:, evidence:, journal:, scope:, prior_fingerprints: nil, **)
                 current = collect(tick_results: tick_results, evidence: evidence)
                 return { success: false, status: :skipped, reason: :no_dream_content } if current.empty?
 
                 limits = settings[:narrator]
                 capacity = limits[:max_journal_size]
-                recent = journal.recent_dreams(scope: scope, limit: [limits[:dream_history_limit], capacity].min)
+                limit = [limits[:dream_history_limit], capacity].min
+                recent, previous = history_for(journal: journal, scope: scope, limit: limit, prior: prior_fingerprints)
                 history = recent.filter_map { |entry| prose(text: entry[:narrative]) }
-                reflection = completed(result: tick_results[:dream_reflection])
-                thought = prose(text: reflection[:reflection] || reflection[:insight]) unless reflection[:source] == :mechanical
+                thought = reflection_text(result: tick_results[:dream_reflection])
                 data = pack(current: current, budget: limits[:dream_prompt_bytes])
                 return { success: false, status: :skipped, reason: :dream_budget } if data[:current].empty?
 
-                fingerprints = data[:current].transform_values { |items| Digest::SHA256.hexdigest(json_dump(items)) }
-                prompt = compose(data: data, thought: thought, recent: recent.last, fingerprints: fingerprints, history: history,
-                                 budget: limits[:dream_prompt_bytes])
+                fingerprints = data[:current].transform_values { |items| Digest::SHA256.hexdigest(json_dump(items)).freeze }.freeze
+                changes = changed_fields(previous: previous, fingerprints: fingerprints, current: current) if previous
+                prompt = compose(data: data, thought: thought, changes: changes, history: history, budget: limits[:dream_prompt_bytes])
                 text = generate(prompt: prompt, history: history)
                 fallback = fallback_text(current: data[:current], history: history) unless text
                 return { success: false, status: :skipped, reason: :repeated_dream } unless text || fallback
@@ -66,13 +66,53 @@ module Legion
                 entry = { success: true, timestamp: Time.now.utc, mood: :reflective, sections: { dream: data[:current].keys.freeze }.freeze,
                           narrative: (text || fallback).freeze, source: text ? :llm : :mechanical }
                 # The host commits only after rechecking the owner and evidence.
-                stored = entry.merge(scope: scope, fingerprints: fingerprints.freeze).freeze
+                stored = entry.merge(scope: scope, fingerprints: fingerprints)
+                stored[:history_start] = true if !prior_fingerprints.nil? && recent.empty?
+                stored.freeze
                 record = -> { journal.append(stored) if capacity.positive? }
                 block_given? ? yield(record) : record.call
                 entry
               end
 
               private
+
+              def reflection_text(result:, **)
+                reflection = completed(result: result)
+                return if reflection[:source] == :mechanical
+
+                prose(text: reflection[:reflection] || reflection[:insight])
+              end
+
+              # The host supplies only the last committed digest map for this
+              # identity and scope. Never revive local prose on a cache mismatch.
+              def history_for(journal:, scope:, limit:, prior:, **)
+                return [[], nil] if limit.zero?
+
+                recent = journal.recent_dreams(scope: scope, limit: limit)
+                latest = recent.last&.fetch(:fingerprints)
+                return [recent, latest] if prior.nil?
+                return [[], nil] unless scoped_fingerprints?(scope: scope, prior: prior)
+
+                [latest == prior ? recent : [], prior]
+              end
+
+              def scoped_fingerprints?(scope:, prior:, **)
+                return false unless scope.is_a?(Array) && scope.size == 2 && scope.all? { |id| id.is_a?(String) && id.valid_encoding? && !id.strip.empty? }
+                return false unless prior.is_a?(Hash) && prior.size.between?(1, FIELDS.size)
+
+                prior.all? do |field, digest|
+                  FIELDS.include?(field) && digest.is_a?(String) && digest.bytesize == 64 && digest.ascii_only? && digest.match?(/\A[0-9a-f]{64}\z/)
+                end
+              end
+
+              def changed_fields(previous:, fingerprints:, current:, **)
+                FIELDS.select do |field|
+                  # A prompt budget can omit a whole category that still exists.
+                  next false if current.key?(field) && !fingerprints.key?(field)
+
+                  previous[field] != fingerprints[field]
+                end
+              end
 
               def completed(result:, **)
                 return {} unless result.is_a?(Hash) && !result[:error] && result[:meaningful] != false && result[:success] != false
@@ -99,9 +139,9 @@ module Legion
                 data
               end
 
-              def compose(data:, thought:, recent:, fingerprints:, history:, budget:, **)
-                if recent
-                  data[:changed_since_last_dream] = fingerprints.keys.reject { |key| recent[:fingerprints][key] == fingerprints[key] }
+              def compose(data:, thought:, changes:, history:, budget:, **)
+                if changes
+                  data[:changed_since_last_dream] = changes
                   data.delete(:changed_since_last_dream) if budget && json_dump(data).bytesize > budget
                 end
                 data[:reflection] = thought if thought

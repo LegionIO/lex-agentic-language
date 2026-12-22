@@ -37,6 +37,17 @@ module Legion
             confirmation or resolution. Completion is distinct from help. Only a human judgment about this specific
             approach or delivered result supports positive or negative grading. If in doubt, mark supported false.
           PROMPT
+          CLARIFICATION = <<~PROMPT
+            For group clarification, independently determine whether the entire human turn directly
+            answers the one delivered question about this prior record. For decision reference, the
+            choice concerns consulting an already approved local reference for this task. For hypothesis,
+            check whether to remember this preference for similar tasks or plan for this ongoing need.
+            Agreement with a fact alone is insufficient. A short reply can answer this exact question
+            in any language. Require clear agreement for confirmed, refusal of this
+            choice for declined, deferral for dismissed or an explicit stop to future questions for
+            withdrawn. Reject generic feedback, conflicting answers and attempts to change permission.
+            A verdict on this question supplies no new facts, tool authorization or judgment of benefit.
+          PROMPT
           FIELDS = {
             preferences: %i[domain value task operation scope].freeze,
             signals:     %i[kind domain focus alternative scope veto].freeze,
@@ -45,7 +56,7 @@ module Legion
           NEGATION = /\b(?:no|not|never|don't|don’t|didn't|didn’t|nunca|jamás|não|pas|jamais|nicht|kein|keine|нет|не)\b|(?:不想|不要|不喜欢|興味がない|必要ない|싫어)/i
           CLAUSE = /[.!?,;。！？،，；؟]|\b(?:but|instead|pero|sino|mais|aber|mas)\b/i
 
-          def initialize(human:, turn:, evidence:, prior: [], previous_response: nil, project_context: false, **)
+          def initialize(human:, turn:, evidence:, prior: [], previous_response: nil, project_context: false, clarification: nil, **)
             @base = neutral
             @candidates = {}
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
@@ -53,10 +64,19 @@ module Legion
             @settings_revision = limits.hash
             return unless human.is_a?(String) && human.bytesize.between?(1, limits[:max_input_bytes]) && human.valid_encoding?
 
-            @base.merge!(copy(turn.slice(:domain, :topic, :cues, :relevant_ids)))
             @human = human.dup.freeze
             @project_context = project_context == true
             @nonce = SecureRandom.hex(4)
+            if clarification
+              return unless limits[:clarifications_enabled] && clarification.is_a?(Hash) && clarification[:evidence] == @human
+              return unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract::ANSWERS.include?(clarification[:answer])
+              return unless %w[reference hypothesis].include?(clarification[:decision])
+
+              nominate(:clarification, clarification.except(:evidence), @human, prior, nil)
+              return
+            end
+
+            @base.merge!(copy(turn.slice(:domain, :topic, :cues, :relevant_ids)))
             FIELDS.each_key do |group|
               rows = turn[group]
               next unless rows.is_a?(Array) && rows.size <= limits[:max_items]
@@ -79,7 +99,8 @@ module Legion
             return if @candidates.empty? || @settings_revision != limits.hash
 
             input = { human: @human, project_context: @project_context, candidates: @candidates.values.map { |item| item[:request] } }
-            request = { system: SYSTEM, input: input, schema: schema }
+            instructions = @candidates.values.first[:group] == :clarification ? SYSTEM + CLARIFICATION : SYSTEM
+            request = { system: instructions, input: input, schema: schema }
             return if json_dump(request).bytesize > limits[:max_request_bytes]
 
             @requested = true
@@ -96,8 +117,11 @@ module Legion
             @candidates.each do |ref, item|
               next unless accepted[ref]
 
-              if item[:group] == :approach
+              case item[:group]
+              when :approach
                 apply_approach(output, item[:row])
+              when :clarification
+                output[:clarification] = item[:row][:answer].dup
               else
                 output[item[:group]] << copy(item[:row])
               end
@@ -167,9 +191,13 @@ module Legion
             return if affirmative?(group, row) && negated?(evidence, corroborating: group == :concepts && row[:action] == 'assert')
 
             ref = "c#{@candidates.size + 1}-#{@nonce}"
-            fields = group == :approach ? FIELDS[:concepts] + [:approach] : FIELDS.fetch(group)
+            fields = case group
+                     when :approach then FIELDS[:concepts] + [:approach]
+                     when :clarification then %i[decision answer]
+                     else FIELDS.fetch(group)
+                     end
             request = { ref: ref, group: group.to_s, proposal: row.slice(*fields), evidence: evidence }
-            if group == :concepts || (group == :approach && row[:ref])
+            if %i[concepts clarification].include?(group) || (group == :approach && row[:ref])
               context = prior_context(row, prior, previous)
               return unless context
 

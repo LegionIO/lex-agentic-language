@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.16
+**Version**: 0.1.17
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -86,6 +86,21 @@ Pass the same verified `identity:` and `dream_scope:` to `narrate`,
 authenticates the person and supplies the scope for their active project.
 A host that needs to recheck this context before recording a dream can pass
 a block to `narrate` and invoke the yielded callback only after the check.
+The callback returns the stored entry on a write. It returns `nil` if
+retention was disabled during generation or when the host tried to save it.
+
+For continuity after a restart, the host can pass `prior_fingerprints:` from
+the last committed entry for the same identity, project and learning epoch.
+This map contains only category names and SHA-256 digests of the screened
+items. The prompt names added, changed and removed categories without exposing
+the digests. An earlier narration can appear only when the active in-memory
+journal for this scope matches the supplied history. A new process starts
+with no prior prose.
+
+Pass `{}` after deletion or when no prior entry is authorized. A malformed
+map disables comparison for that request. Omit the keyword for standalone
+in-memory history. Zero `dream_history_limit` or `max_journal_size` prevents
+both prior comparisons and earlier prose from reaching the prompt.
 
 ## Actors
 
@@ -183,6 +198,34 @@ Pass `project_context: true` only after the host verifies a project. The model r
 
 An explicit preference may propose `approach` as `checklist`, `draft`, `comparison` or `diagnostic_questions`. For example, a person can ask for short numbered instructions instead of a comparison table. A separate review checks the whole contrast before retaining the chosen format. Without approval, the prose can still inform a plan without choosing its format. An edit also needs independent approval of the correction itself. These labels select a way of presenting work and confer no authority to run tools.
 
+### Answers to delivered questions
+
+GAIA can supply one question after verifying that the human replied to its
+delivered response in the same conversation, agent, person and project scope.
+Pass this context only from the host. Keep the matching prior fact in the
+authorized list with `same_thread: true`, its explicit scope and a source
+of `explicit` or `inferred` from human evidence.
+
+```ruby
+reader = Legion::Extensions::Agentic::Language::PartnerInsights.new(
+  content: human_reply, prior: authorized_prior, project_context: project_context,
+  clarification: { delivered: true, fact_id: fact_id, decision: 'reference' }
+)
+```
+
+The `reference` decision concerns consulting an already approved local
+reference for a need or opportunity. The `hypothesis` decision asks whether
+to remember a preference or plan for an ongoing need.
+The usual interpretation and review requests use a
+temporary alias and the current human's complete reply in its original language.
+They omit the earlier assistant response. Only a supported review can add
+`clarification` to the returned turn. Its value is `confirmed`, `declined`,
+`dismissed` or `withdrawn` for a request to stop future questions.
+
+An ambiguous reply, general praise, failed review or conflicting interpretation
+leaves the field absent. A decision grants no new access. The host must recheck
+scope, delivery and authorization before acting on the result.
+
 ### Partner settings
 
 Configure `extensions.agentic.language.partner` in Legion settings. For example, a deployment can send fewer prior records, accept fewer proposals per turn and require stronger evidence for editing a record.
@@ -209,6 +252,7 @@ The defaults in [settings.rb](lib/legion/extensions/agentic/language/settings.rb
 
 | Settings | Default behavior |
 |---|---|
+| `clarifications_enabled` | Defaults to `true`. Set to `false` to omit the question context and disable answer interpretation. |
 | `max_input_bytes`, `max_request_bytes` | Accept 8,192 UTF-8 bytes of human input and 32,768 serialized bytes per extraction or review request. Reject oversized requests in full. |
 | `max_prior`, `max_previous_response_bytes`, `max_reply_bytes` | Send up to 10 scoped records and 2,048 bytes of prior response. A review can use one matching reply clause of at most 320 bytes. Zero disables the corresponding context. |
 | `max_items`, `max_cues` | Allow 4 proposals per group and 6 cues per list. Relevant IDs cannot exceed either the cue or prior limit. A format choice needs a separate vote. |

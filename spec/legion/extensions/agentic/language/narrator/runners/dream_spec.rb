@@ -20,8 +20,13 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     end
   end
 
-  def dream(owner: 'one', scope: 'project-a', runner: client, results: {}, evidence: { questions: [question] }, **)
-    runner.narrate(tick_results: results, identity: owner, dream_scope: scope, cognitive_state: { source: :dream, evidence: evidence })
+  def dream(owner: 'one', scope: 'project-a', runner: client, results: {}, evidence: { questions: [question] }, prior_fingerprints: nil, **)
+    runner.narrate(tick_results: results, identity: owner, dream_scope: scope, prior_fingerprints: prior_fingerprints,
+                   cognitive_state: { source: :dream, evidence: evidence })
+  end
+
+  def last_fingerprints(**)
+    client.journal.recent_dreams(scope: %w[one project-a], limit: 1).last.fetch(:fingerprints)
   end
 
   def with_narrator_settings(**values, &)
@@ -86,6 +91,77 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     expect(client.journal.entries).to be_empty
   end
 
+  it 'compares added, changed and removed categories with the same result after a restart' do
+    replies.push('The original note.', 'A new result.', 'A fresh process.')
+    dream(evidence: { questions: [question], conflicts: ['A former concern.'], preferences: ['Read the example.'] }, prior_fingerprints: {})
+    prior = Legion::JSON.load(Legion::JSON.dump(last_fingerprints))
+    current = { questions: ['What was observed?'], outcomes: ['A round trip passed.'], preferences: ['Read the example.'] }
+    expect(prior.keys).to contain_exactly(:questions, :conflicts, :preferences)
+    expect(prior.values).to all(match(/\A[0-9a-f]{64}\z/))
+    dream(evidence: current, prior_fingerprints: prior)
+    dream(evidence: current, prior_fingerprints: prior, runner: Legion::Extensions::Agentic::Language::Narrator::Client.new)
+
+    expect(prompts.last(2)).to all(include(changed_since_last_dream: %w[questions outcomes conflicts]))
+    expect(prompts[1][:previous_narrations]).to eq(['The original note.'])
+    expect(prompts.last[:previous_narrations]).to be_empty
+    expect(Legion::JSON.dump(prompts.last)).not_to include('The original note.', 'A former concern.', *prior.values)
+  end
+
+  it 'starts a fresh sequence when the host clears or replaces the previously accepted history' do
+    replies.push('Obsolete idea.', 'New context.', 'Second note.', 'Replaced history.', 'Fresh note.')
+    dream(prior_fingerprints: {})
+    dream(prior_fingerprints: {})
+    expect(prompts.last).to include(previous_narrations: [])
+    expect(prompts.last).not_to have_key(:changed_since_last_dream)
+    dream(prior_fingerprints: last_fingerprints)
+    expect(prompts.last).to include(previous_narrations: ['New context.'], changed_since_last_dream: [])
+    dream(prior_fingerprints: { questions: 'b' * 64 })
+    expect(prompts.last).to include(previous_narrations: [], changed_since_last_dream: ['questions'])
+    dream(prior_fingerprints: last_fingerprints)
+    expect(prompts.last[:previous_narrations]).to eq(['Replaced history.'])
+  end
+
+  it 'honors zero, one and three entries without passing prior digests to the model' do
+    replies.push('First note.', 'Second note.', 'Third note.', 'Fourth note.', 'Fifth note.', 'Sixth note.', 'Seventh note.')
+    prior = {}
+    3.times do
+      dream(prior_fingerprints: prior)
+      prior = last_fingerprints
+    end
+    with_narrator_settings(dream_history_limit: 3) { dream(prior_fingerprints: prior) }
+    expect(prompts.last[:previous_narrations]).to eq(['First note.', 'Second note.', 'Third note.'])
+    with_narrator_settings(dream_history_limit: 1) { dream(prior_fingerprints: prior) }
+    expect(prompts.last[:previous_narrations]).to eq(['Fourth note.'])
+    [{ dream_history_limit: 0 }, { max_journal_size: 0 }].each do |limits|
+      with_narrator_settings(**limits) { dream(prior_fingerprints: prior) }
+      expect(prompts.last[:previous_narrations]).to be_empty
+      expect(prompts.last).not_to have_key(:changed_since_last_dream)
+    end
+    expect(Legion::JSON.dump(prompts)).not_to include(*prior.values)
+  end
+
+  it 'discards malformed or unscoped history in full and never falls back to unrelated prose' do
+    invalid = [{ observations: 'raw text' }, { questions: 'A' * 64 }, { questions: 'a' * 64, user: 'b' * 64 }, ['text'], false]
+    invalid.each do |value|
+      dream(prior_fingerprints: value)
+      expect(prompts.last[:previous_narrations]).to be_empty
+      expect(prompts.last).not_to have_key(:changed_since_last_dream)
+    end
+    dream(owner: nil, scope: nil, prior_fingerprints: { questions: 'a' * 64 })
+    expect(prompts.last).not_to have_key(:changed_since_last_dream)
+  end
+
+  it 'does not report a removed category when only the prompt budget omitted its text' do
+    observations = ['Earlier reading.']
+    dream(evidence: { questions: [question], observations: observations })
+    prior = last_fingerprints
+    with_narrator_settings(dream_prompt_bytes: 200) do
+      dream(evidence: { questions: [question], observations: ['測定結果' * 80] }, prior_fingerprints: prior)
+    end
+    expect(prompts.last[:current]).to eq(questions: [question])
+    expect(prompts.last[:changed_since_last_dream]).to eq([])
+  end
+
   it 'keeps a deferred entry bound to the screened prose and original scope' do
     owner = 'one'.dup
     project = 'project-a'.dup
@@ -98,7 +174,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     owner.replace('two')
     project.replace('project-b')
     entry[:narrative] = 'Unscreened text.'
-    commit.call
+    expect(commit.call).to include(success: true, scope: %w[one project-a], narrative: 'Original idea.')
     expect(client.current_narrative(identity: owner, dream_scope: project)[:mood]).to eq(:dormant)
     expect(client.current_narrative(identity: 'one', dream_scope: 'project-a')).to include(narrative: 'Original idea.')
     dream
@@ -141,11 +217,11 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
       expect(prompts.last(2)).to all(include(previous_narrations: []))
       expect(client.narrator_stats(identity: 'one', dream_scope: 'project-a')).to include(capacity: 0, journal_size: 0)
     end
-    callbacks.shift.call
+    expect(callbacks.shift.call).to be_nil
     client.narrate(identity: 'one', dream_scope: 'project-a', cognitive_state: { source: :dream, evidence: { questions: [question] } }) do |record|
       callbacks << record
     end
-    with_narrator_settings(max_journal_size: 0) { callbacks.shift.call }
+    with_narrator_settings(max_journal_size: 0) { expect(callbacks.shift.call).to be_nil }
     expect(prompts.last[:previous_narrations]).to eq(['First.'])
     expect(client.journal.size).to eq(1)
   end

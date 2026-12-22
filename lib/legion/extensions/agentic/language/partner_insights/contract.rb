@@ -63,18 +63,36 @@ module Legion
               and %<min_approach_confidence>s for an approach. Never raise confidence to reach a threshold.
             PROMPT
 
+            CLARIFICATION = <<~PROMPT
+              The host has matched one delivered question to this reply. Evaluate the whole human turn in
+              its original language. For decision reference the question asks whether to consult an already
+              approved local reference for the current task. For hypothesis it asks whether to remember
+              this preference for similar tasks or to treat this need as ongoing when planning. Agreement
+              with a fact alone is insufficient. Require a direct, unambiguous answer to the proposed use.
+              Use confirmed for agreement, declined for refusal of this choice, dismissed for setting the
+              question aside and withdrawn only for an explicit request to stop future questions.
+              A short answer can directly answer one question. Praise for the earlier response, a new task,
+              conflicting directions, uncertainty, a quotation or a question do not answer it.
+              For an answer copy clarification.ref, cite human exactly in full as evidence, apply the action
+              confidence threshold and leave preferences, signals and concepts empty. Never use a reply to
+              infer a new fact, permission or a tool instruction. Otherwise set ref, answer and evidence to
+              empty strings and confidence to zero. Interpret independent human statements normally.
+            PROMPT
+
             KINDS = %w[preference interest need opportunity goal].freeze
             FACT_ACTIONS = %w[assert support correct confirm reject forget resolved].freeze
             GOAL_ACTIONS = %w[helpful unhelpful cancelled resolved forget].freeze
             SCOPES = %w[standing project turn].freeze
             SIGNALS = %w[preference friction accepted rejected veto question exclude revoked resolved].freeze
             APPROACHES = %w[checklist draft comparison diagnostic_questions].freeze
+            ANSWERS = %w[confirmed declined dismissed withdrawn].freeze
 
             module_function
 
-            def system(**)
+            def system(clarification: nil, **)
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
-              format(SYSTEM_TEMPLATE, limits.merge(max_relevant_ids: list_limits[:relevant_ids]))
+              instructions = format(SYSTEM_TEMPLATE, limits.merge(max_relevant_ids: list_limits[:relevant_ids]))
+              clarification ? instructions + CLARIFICATION : instructions
             end
 
             def list_limits(**)
@@ -101,12 +119,18 @@ module Legion
                 )
             end
 
-            def schema(**)
+            def schema(clarification: nil, **)
               counts = list_limits
-              fields(domain: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS), topic: string,
-                     cues: list(items: string, limit: counts[:cues]), relevant_ids: list(items: string, limit: counts[:relevant_ids]),
-                     preferences: list(items: preference, limit: counts[:preferences]), signals: list(items: signal, limit: counts[:signals]),
-                     concepts: list(items: concept, limit: counts[:concepts]))
+              shape = fields(domain: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS), topic: string,
+                             cues: list(items: string, limit: counts[:cues]), relevant_ids: list(items: string, limit: counts[:relevant_ids]),
+                             preferences: list(items: preference, limit: counts[:preferences]), signals: list(items: signal, limit: counts[:signals]),
+                             concepts: list(items: concept, limit: counts[:concepts]))
+              return shape unless clarification
+
+              shape[:properties][:clarification] = fields(ref: string(values: [clarification[:ref], '']), answer: string(values: ANSWERS + ['']),
+                                                          evidence: string, confidence: { type: 'number' })
+              shape[:required] << 'clarification'
+              shape
             end
 
             def preference(**)
