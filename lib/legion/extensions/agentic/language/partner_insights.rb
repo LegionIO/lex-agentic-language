@@ -62,7 +62,7 @@ module Legion
             input = { human: @human, domain: @hint || 'general', prior: prior, previous_response: @previous, project_context: @project_context }
             input[:clarification] = @clarification.dup if @clarification
             arguments = {
-              system: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.system(clarification: @clarification),
+              system: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.system(prior: prior, clarification: @clarification),
               input:  input,
               schema: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.schema(clarification: @clarification)
             }

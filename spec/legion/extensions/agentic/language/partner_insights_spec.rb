@@ -54,6 +54,26 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
         .to contain_exactly('', 'checklist', 'comparison', 'draft', 'diagnostic_questions')
     end
 
+    it 'selects instructions from the admitted references while keeping new work and the schema available' do
+      goal = other.merge(kind: 'goal')
+      plain = request(content: 'A goal, a correction and corroboration came up today.')
+      filtered = request(prior: [goal.merge(scope: 'standing')], project_context: true)
+      facts = request(prior: [prior])
+      goals = request(prior: [goal])
+      mixed = request(prior: [prior, goal])
+
+      expect(plain[:system]).to eq(filtered[:system])
+      expect(plain[:system]).to include('exact verbatim span', 'recurring needs', 'work preferences', 'opportunities', 'project_context')
+      expect(plain[:system]).not_to match(/For correct|Existing goals/)
+      expect(facts[:system]).to include('For correct', 'Prefer support')
+      expect(facts[:system]).not_to include('Existing goals')
+      expect(goals[:system]).to include('Existing goals', 'Completion alone')
+      expect(goals[:system]).not_to include('For correct')
+      expect(mixed[:system]).to include('For correct', 'Existing goals')
+      expect(plain[:system].bytesize).to be < mixed[:system].bytesize
+      expect([filtered, facts, goals, mixed].map { |request| request[:schema] }.uniq).to eq([plain[:schema]])
+    end
+
     it 'binds durable interpretations to a verified project without exposing project identifiers' do
       reader = described_class.new(content: human, project_context: true, project: 'private-fixture', prior: [prior, other.merge(scope: 'standing')])
       input = reader.request.fetch(:input)
@@ -553,6 +573,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
     it 'requires separate support for the correction itself and the preferred format' do
       original = prior.merge(kind: 'preference', topic: '手順リスト', value: '試し刷りの記録の比較表', scope: 'standing')
       reader = propose(row: preference.merge(action: 'correct', ref: 'p1', approach: 'checklist'), prior: [original])
+      expect(reader.review_request[:system]).to include('XよりもY', 'explicitly revise', 'exact value')
       rows = reader.review_request.dig(:input, :candidates)
       expect(rows.map { |row| row[:group] }).to contain_exactly('concepts', 'approach')
       [[], ['approach'], ['concepts'], %w[concepts approach]].each do |groups|

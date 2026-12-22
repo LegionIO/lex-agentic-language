@@ -62,6 +62,23 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'delivere
     end
   end
 
+  it 'describes only the matched question in both stages and always cites the full original answer' do
+    uses = { 'reference' => 'already approved local reference', 'hypothesis' => 'ongoing need' }
+    uses.each do |kind, phrase|
+      target = reader(context: question.merge(decision: kind))
+      request = target.request
+      interpret(target: target, candidate: proposal)
+      review = target.review_request
+      [request, review].each do |stage|
+        expect(stage[:system]).to include(phrase, 'delivered question', 'withdrawn')
+        expect(stage[:system]).not_to include(uses.values.reject { |item| item == phrase }.first)
+        expect(stage.dig(:input, :human)).to eq(human)
+      end
+      expect(review[:system]).not_to match(/checklist|Corroboration|veto/)
+      expect(review.dig(:input, :candidates, 0, :evidence)).to eq(human)
+    end
+  end
+
   it 'keeps a project hypothesis scoped and distinguishes it from a choice about a reference' do
     fact = prior.merge(kind: 'preference', scope: 'project', source: 'inferred')
     reply = 'Oui, retiens cette préférence pour les tâches similaires.'

@@ -9,6 +9,9 @@
 - Register a local dream review operation that accepts an opaque reservation ID and returns only a completion status. Shutdown and rebinding invalidate work from the prior host.
 - Let the host preview the exact screened and budgeted items used for dream fingerprints with `Helpers::Dream.project`. The preview uses no journal or model.
 
+### Changed
+- Shorten partner interpretation and review instructions using the scoped prior records, delivered question and admitted proposals. Preserve the complete human turn, exact evidence, independent votes and response schemas.
+
 ### Fixed
 - Run queued dream narration in the local Language runner. Check an immutable host registration before inference and again before offering the result for commit, including when a host reuses the same callback.
 - Return `nil` from a deferred dream write when journal retention is disabled before recording so the host can distinguish a generated reflection from a stored one.
