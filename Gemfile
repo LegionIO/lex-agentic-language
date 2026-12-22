@@ -9,6 +9,9 @@ companions = File.expand_path('.ci-dependencies', __dir__)
 
 {
   'legion-data'         => '../../legion-data',
+  'legion-llm'          => '../../legion-llm',
+  'legion-mcp'          => '../../legion-mcp',
+  'lex-llm'             => '../../extensions-ai/lex-llm',
   'lex-agentic-defense' => '../lex-agentic-defense',
   'lex-privatecore'     => '../../extensions/lex-privatecore'
 }.each do |name, sibling|

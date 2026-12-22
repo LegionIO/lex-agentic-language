@@ -22,9 +22,9 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 | `Language::ConceptualBlending` | Fauconnier & Turner — emergent blended structure from two input spaces |
 | `Language::ConceptualMetaphor` | Lakoff & Johnson — structural mappings between conceptual domains |
 
-The optional narration integration uses the completed assistant message
-from a single `Legion::LLM.chat` request. The host supplies the gateway
-(GAIA uses `legion-llm` 0.16.41 or later). Tool calls and debate are disabled.
+Narration requires `legion-llm` 0.16.61 or later. Its native `llm_chat`
+helper returns the completed assistant message in one request. The host
+decides when to start inference. Tool calls and debate are disabled.
 Provider failures are reported at warning level. Offline, a dream can use
 the current question and proposed check.
 
@@ -51,8 +51,8 @@ Configure these keys under `extensions.agentic.language.narrator`.
 | `dream_prompt_bytes` | `null` | Optional UTF-8 byte limit for the encoded user message. Whole current statements take priority. |
 
 With `null` settings, Defense screens individual statements and reflections
-using its conversation limits. The narrator sends the selected material in
-one `Legion::LLM.chat` request. Legion LLM owns context checks and routing.
+using its conversation limits. The narrator passes the selected material to
+`llm_chat` once. Legion LLM owns context checks and routing.
 Set a positive byte limit to constrain the narrator further.
 
 The four history limits accept integers from 0 through 500. The in-memory

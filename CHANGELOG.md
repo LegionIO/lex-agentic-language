@@ -2,6 +2,7 @@
 
 ## [0.1.16] - 2026-12-21
 ### Changed
+- Use the native readiness and chat helpers from `legion-llm` 0.16.61. Send narration as one service request with tools and debate disabled. Preserve mechanical narration when inference is offline.
 - Send up to 16 screened statements per category and 12 prior narrations from the same scope. Use Defense screening and the standard Legion LLM context checks by default. Explicit narrator byte limits still apply.
 - Let the evidence determine the length of a personal dream and keep the existing journal retention settings for each person and project.
 

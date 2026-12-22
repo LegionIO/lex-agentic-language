@@ -2,7 +2,7 @@
 
 require 'legion/extensions/agentic/language/settings'
 require 'legion/extensions/agentic/language/version'
-require 'legion/logging/helper'
+require 'legion/llm'
 require 'timeout'
 
 module Legion
@@ -30,15 +30,11 @@ module Legion
                 metrics and recap. Give enough detail to explain the evidence and uncertainty. Use the language of the current material.
               PROMPT
 
-              extend Legion::Logging::Helper
+              extend Legion::LLM::Helper
 
               module_function
 
-              # The offline parser and journal run without legion-llm. A host
-              # can load only its helper namespace before starting inference.
-              def available?(**)
-                !!(defined?(Legion::LLM.started?) && Legion::LLM.started?)
-              end
+              def available?(**) = llm_connected?
 
               def narrate(sections_data: {}, dream_prompt: nil, **)
                 return unless available?
@@ -51,9 +47,7 @@ module Legion
                   class: name, client: client, user_agent: client,
                   requested_by: { type: :service, identity: 'gaia:mind', credential: :internal }
                 }
-                # The session helper cannot forward debate or tool_choice.
-                # Submit one governed request with both explicitly disabled.
-                response = Legion::LLM.chat( # rubocop:disable Legion/HelperMigration/DirectLlm
+                response = llm_chat(
                   message: prompt, system: system, caller: caller, debate: false,
                   tools: [], tool_choice: { mode: :none }
                 )

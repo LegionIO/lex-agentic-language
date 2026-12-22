@@ -7,10 +7,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
   let(:question) { 'Which reader can still open the new record?' }
 
   before do
-    stub_const('Legion::LLM', Module.new)
-    stub_const('Legion::LLM::LLMError', Class.new(StandardError))
     allow(Legion::LLM).to receive(:started?).and_return(true)
-    allow(Legion::LLM).to receive(:chat) do |message:, system:, caller:, tools:, tool_choice:, debate:|
+    allow(Legion::LLM).to receive(:chat) do |message:, system:, caller:, tools:, tool_choice:, debate:, **|
       expect(caller[:requested_by]).to include(type: :service)
       expect(tools).to be_empty
       expect(tool_choice).to eq(mode: :none)
@@ -18,7 +16,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
       expect(system).to include('current contains evidence', 'past thoughts')
       expect(system).not_to include(question)
       prompts << Legion::JSON.load(message)
-      double(message: { content: replies.shift })
+      Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dialogue', message: { role: :assistant, content: replies.shift })
     end
   end
 
