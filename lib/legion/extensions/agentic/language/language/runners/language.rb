@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,7 @@ module Legion
         module Language
           module Runners
             module Language
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
@@ -21,13 +24,15 @@ module Legion
               end
 
               def what_do_i_know(domain:, depth: :standard, traces: [], **)
-                summary = if lexicon.stale?(domain)
+                stale = lexicon.stale?(domain)
+                summary = if stale
                             summarize(domain: domain, depth: depth, traces: traces)
                           else
                             lexicon.get_summary(domain)
                           end
 
                 prose = generate_knowledge_prose(summary)
+                log.debug { "action=what_do_i_know refreshed=#{stale} traces=#{summary[:trace_count]} prose_bytes=#{prose.bytesize}" }
 
                 {
                   domain:          domain.to_sym,
@@ -44,6 +49,7 @@ module Legion
 
                 answerable = relevant.size >= Helpers::Constants::RESOLUTION_THRESHOLD
                 confidence = answerable ? compute_answer_confidence(relevant) : 0.0
+                log.debug { "action=can_answer_wonder answerable=#{answerable} traces=#{relevant.size} confidence=#{confidence.round(3)}" }
 
                 {
                   answerable:  answerable,
@@ -55,6 +61,7 @@ module Legion
               end
 
               def knowledge_map(**)
+                log.debug { "action=knowledge_map domains=#{lexicon.size}" }
                 {
                   domains:       lexicon.knowledge_map,
                   known_domains: lexicon.known_domains,
@@ -63,6 +70,7 @@ module Legion
               end
 
               def language_stats(**)
+                log.debug { "action=language_stats cached_domains=#{lexicon.size}" }
                 {
                   cached_domains: lexicon.size,
                   known_domains:  lexicon.known_domains,

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/language/dream_review'
-require 'legion/logging/helper'
+require 'legion/logging'
 require 'legion/extensions/definitions' if Gem.loaded_specs.key?('legionio')
 
 module Legion

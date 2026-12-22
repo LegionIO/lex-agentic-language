@@ -163,6 +163,12 @@ reply can still be rejected by screening or superseded by a new turn.
 whether to commit. Warnings identify rejected responses and budget limits.
 These events omit human text, model prose, evidence and reservation handles.
 
+Inner speech uses the same logger for local clients and host runners.
+Debug events show accepted utterances, narrative byte counts, and the
+salient and urgent counts after decay. Voice changes appear at info level.
+Warnings distinguish a full stream, a partial debate and an invalid voice.
+These events leave out utterance text and topics.
+
 ## Actors
 
 - `Language::InnerSpeech::Actor::DecayInnerSpeech` — every 60s, decays utterance salience in the inner voice stream via `update_inner_speech`

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,12 +9,14 @@ module Legion
         module ConceptualMetaphor
           module Runners
             module ConceptualMetaphor
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
               def create_metaphor(source_domain:, target_domain:, metaphor_type:,
                                   mappings:, strength: nil, conventionality: nil, **)
                 unless Helpers::Constants::METAPHOR_TYPES.include?(metaphor_type)
+                  log.debug 'action=create_metaphor status=skipped reason=invalid_metaphor_type'
                   return { success: false, error: :invalid_metaphor_type,
                            valid_types: Helpers::Constants::METAPHOR_TYPES }
                 end
@@ -26,7 +30,10 @@ module Legion
                   conventionality: conventionality
                 )
 
-                return result unless result.is_a?(Helpers::Metaphor)
+                unless result.is_a?(Helpers::Metaphor)
+                  log.warn 'action=create_metaphor status=failed reason=engine_rejected'
+                  return result
+                end
 
                 log.debug "[conceptual_metaphor] created #{source_domain}->#{target_domain} " \
                           "type=#{metaphor_type} id=#{result.id[0..7]}"

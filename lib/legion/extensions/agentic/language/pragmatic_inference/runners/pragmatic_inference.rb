@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,12 +9,16 @@ module Legion
         module PragmaticInference
           module Runners
             module PragmaticInference
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
               def analyze_utterance(content:, speaker:, speech_act:, literal_meaning: nil,
                                     domain: nil, maxim_scores: {}, **)
-                return { success: false, error: :invalid_speech_act } unless Helpers::Constants.valid_speech_act?(speech_act)
+                unless Helpers::Constants.valid_speech_act?(speech_act)
+                  log.debug 'action=analyze_utterance status=skipped reason=invalid_speech_act'
+                  return { success: false, error: :invalid_speech_act }
+                end
 
                 utterance = engine.analyze_utterance(
                   content:         content,
@@ -32,7 +38,10 @@ module Legion
               end
 
               def detect_maxim_violations(utterance_id:, **)
-                return { success: false, error: :invalid_utterance_id } if utterance_id.to_s.length < 3
+                if utterance_id.to_s.length < 3
+                  log.debug 'action=detect_maxim_violations status=skipped reason=invalid_utterance_id'
+                  return { success: false, error: :invalid_utterance_id }
+                end
 
                 violations = engine.detect_violations(utterance_id: utterance_id)
 
@@ -42,8 +51,14 @@ module Legion
               end
 
               def generate_pragmatic_implicature(utterance_id:, inferred_meaning:, **)
-                return { success: false, error: :invalid_utterance_id } if utterance_id.to_s.length < 3
-                return { success: false, error: :invalid_inferred_meaning } if inferred_meaning.to_s.length < 3
+                if utterance_id.to_s.length < 3
+                  log.debug 'action=generate_pragmatic_implicature status=skipped reason=invalid_utterance_id'
+                  return { success: false, error: :invalid_utterance_id }
+                end
+                if inferred_meaning.to_s.length < 3
+                  log.debug 'action=generate_pragmatic_implicature status=skipped reason=invalid_inferred_meaning'
+                  return { success: false, error: :invalid_inferred_meaning }
+                end
 
                 result = engine.generate_implicature(utterance_id: utterance_id, inferred_meaning: inferred_meaning)
 
@@ -57,7 +72,10 @@ module Legion
               end
 
               def speaker_pragmatic_profile(speaker:, **)
-                return { success: false, error: :invalid_speaker } if speaker.to_s.length < 3
+                if speaker.to_s.length < 3
+                  log.debug 'action=speaker_pragmatic_profile status=skipped reason=invalid_speaker'
+                  return { success: false, error: :invalid_speaker }
+                end
 
                 profile = engine.speaker_profile(speaker: speaker)
 
@@ -68,7 +86,10 @@ module Legion
               end
 
               def utterances_by_speech_act(speech_act:, **)
-                return { success: false, error: :invalid_speech_act } unless Helpers::Constants.valid_speech_act?(speech_act)
+                unless Helpers::Constants.valid_speech_act?(speech_act)
+                  log.debug 'action=utterances_by_speech_act status=skipped reason=invalid_speech_act'
+                  return { success: false, error: :invalid_speech_act }
+                end
 
                 utterances = engine.by_speech_act(speech_act: speech_act)
 
@@ -78,7 +99,10 @@ module Legion
               end
 
               def utterances_by_speaker(speaker:, **)
-                return { success: false, error: :invalid_speaker } if speaker.to_s.length < 3
+                if speaker.to_s.length < 3
+                  log.debug 'action=utterances_by_speaker status=skipped reason=invalid_speaker'
+                  return { success: false, error: :invalid_speaker }
+                end
 
                 utterances = engine.by_speaker(speaker: speaker)
 

@@ -68,6 +68,70 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'decision logging' do
     end
   end
 
+  context 'with a private inner voice' do
+    let(:voice) { Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::InnerVoice.new }
+    let(:client) { Legion::Extensions::Agentic::Language::InnerSpeech::Client.new(voice: voice) }
+    let(:text) { 'A synthetic thought for the next pass.' }
+
+    it 'reports the state and activity of every operation without copying a thought or topic' do
+      client.inner_speak(content: text, topic: 'topic-canary')
+      client.inner_plan(content: text)
+      client.inner_question(content: text)
+      client.inner_debate(content_a: text, content_b: text)
+      client.switch_inner_voice(voice_type: :curious)
+      client.inner_interrupt(content: text)
+      client.break_inner_rumination(redirect_topic: 'redirect-canary')
+      client.recent_inner_speech
+      client.inner_narrative
+      client.update_inner_speech
+      client.inner_speech_stats
+
+      actions = events.map { |_, message| message[/\Aaction=(\w+)/, 1] }
+      expect(actions).to match_array(Legion::Extensions::Agentic::Language::InnerSpeech::Runners::InnerSpeech.public_instance_methods(false).map(&:to_s))
+      expect(messages(:info)).to include('action=switch_inner_voice active_voice=curious')
+      expect(messages(:debug)).to include(a_string_including('action=update_inner_speech stream_size=7', 'urgent=1'))
+      expect(events.inspect).not_to include(text, 'topic-canary', 'redirect-canary')
+    end
+
+    it 'distinguishes a partial debate from refused writes at capacity' do
+      limit = Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::MAX_STREAM_LENGTH
+      (limit - 1).times { voice.speak(content: text) }
+      expect(client.inner_debate(content_a: text, content_b: text)).to include(count: 1)
+      expect(client.inner_debate(content_a: text, content_b: text)).to include(count: 0)
+      %i[inner_speak inner_plan inner_question inner_interrupt].each do |action|
+        expect(client.public_send(action, content: text)).to eq(success: false, reason: :stream_full)
+        expect(messages(:warn)).to include("action=#{action} status=skipped reason=stream_full")
+      end
+      expect(client.switch_inner_voice(voice_type: 'invalid-canary')).to eq(success: false, reason: :invalid_voice)
+      expect(messages(:warn)).to include(a_string_including('added=1 requested=2'), a_string_including('added=0 requested=2'),
+                                         a_string_including('reason=invalid_voice'))
+      expect(events.inspect).not_to include(text, 'invalid-canary')
+    end
+  end
+
+  it 'reports cached reads, scoped journal counts and frame statistics' do
+    knowledge = Legion::Extensions::Agentic::Language::Language::Client.new
+    knowledge.summarize(domain: :testing)
+    knowledge.what_do_i_know(domain: :testing)
+    knowledge.can_answer_wonder?(wonder: { domain: :testing })
+    knowledge.knowledge_map
+    knowledge.language_stats
+    narrator = Legion::Extensions::Agentic::Language::Narrator::Client.new
+    narrator.recent_entries
+    narrator.entries_since(since: Time.now.utc)
+    narrator.mood_history
+    narrator.current_narrative
+    narrator.narrator_stats
+    Legion::Extensions::Agentic::Language::FrameSemantics::Helpers::Client.new.frame_semantics_stats
+
+    expect(messages(:debug)).to include(a_string_including('action=what_do_i_know refreshed=false'),
+                                        a_string_including('action=can_answer_wonder answerable=false'),
+                                        'action=knowledge_map domains=1', 'action=language_stats cached_domains=1',
+                                        'action=recent_entries returned=0 total=0', 'action=entries_since returned=0',
+                                        'action=mood_history filtered=false returned=0', 'action=current_narrative available=false',
+                                        a_string_including('action=narrator_stats entries=0'), a_string_including('action=frame_semantics_stats frames=0'))
+  end
+
   context 'with a queued dream' do
     let(:runner) { Legion::Extensions::Agentic::Language::Runners::Dream }
     let(:operation) { 'a' * 64 }

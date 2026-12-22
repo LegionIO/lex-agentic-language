@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,8 @@ module Legion
         module FrameSemantics
           module Runners
             module FrameSemantics # rubocop:disable Legion/Extension/RunnerIncludeHelpers
+              include Legion::Logging::Helper
+
               def create_semantic_frame(name:, domain:, **)
                 frame = engine.create_frame(name: name, domain: domain)
                 log.debug("[frame_semantics] created frame name=#{name} domain=#{domain} id=#{frame.id[0..7]}")
@@ -19,6 +23,7 @@ module Legion
                   log.debug("[frame_semantics] defined slot #{name} on frame #{frame_id[0..7]}")
                   { defined: true, frame_id: frame_id, slot_name: name, slot_type: slot_type }
                 else
+                  log.debug 'action=define_frame_slot status=skipped reason=frame_not_found'
                   { defined: false, reason: :frame_not_found }
                 end
               end
@@ -29,6 +34,7 @@ module Legion
                   log.debug("[frame_semantics] filled slot #{slot_name} on frame #{frame_id[0..7]}")
                   { filled: true, frame_id: frame_id, slot_name: slot_name, filler: filler }
                 else
+                  log.debug 'action=fill_frame_slot status=skipped reason=slot_or_frame_not_found'
                   { filled: false, reason: :slot_or_frame_not_found }
                 end
               end
@@ -40,6 +46,7 @@ module Legion
                   { instantiated: true, instance_id: instance.id, frame_id: frame_id,
                     filled_count: instance.filled_count }
                 else
+                  log.debug 'action=instantiate_semantic_frame status=skipped reason=frame_not_found'
                   { instantiated: false, reason: :frame_not_found }
                 end
               end
@@ -51,6 +58,7 @@ module Legion
                   log.debug("[frame_semantics] added relation #{relation} #{frame_id[0..7]}->#{target_frame_id[0..7]}")
                   { added: true, frame_id: frame_id, relation: relation, target_frame_id: target_frame_id }
                 else
+                  log.debug 'action=add_frame_relation status=skipped reason=invalid_frame_or_relation'
                   { added: false, reason: :invalid_frame_or_relation }
                 end
               end
@@ -61,6 +69,7 @@ module Legion
                   log.debug("[frame_semantics] activated frame #{frame_id[0..7]}")
                   { activated: true, frame_id: frame_id }
                 else
+                  log.debug 'action=activate_semantic_frame status=skipped reason=frame_not_found'
                   { activated: false, reason: :frame_not_found }
                 end
               end
@@ -91,7 +100,9 @@ module Legion
               end
 
               def frame_semantics_stats(**)
-                engine.to_h
+                stats = engine.to_h
+                log.debug { "action=frame_semantics_stats frames=#{stats[:frame_count]} active=#{stats[:active_count]} instances=#{stats[:instance_count]}" }
+                stats
               end
 
               private

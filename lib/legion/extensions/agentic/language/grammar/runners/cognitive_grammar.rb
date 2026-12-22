@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,7 @@ module Legion
         module Grammar
           module Runners
             module CognitiveGrammar
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
@@ -17,7 +20,10 @@ module Legion
                   expression_type: expression_type,
                   domain:          domain
                 )
-                return { created: false, reason: :invalid_expression_type } unless construction
+                unless construction
+                  log.debug 'action=create_grammar_construction status=skipped reason=invalid_expression_type'
+                  return { created: false, reason: :invalid_expression_type }
+                end
 
                 log.debug "[cognitive_grammar] created construction form=#{form} type=#{expression_type} domain=#{domain}"
                 construction.to_h
@@ -36,7 +42,10 @@ module Legion
                   dynamicity:      dynamicity,
                   construction_id: construction_id
                 )
-                return { created: false, reason: :invalid_parameters } unless construal
+                unless construal
+                  log.debug 'action=create_grammar_construal status=skipped reason=invalid_parameters'
+                  return { created: false, reason: :invalid_parameters }
+                end
 
                 log.debug "[cognitive_grammar] created construal scene=#{scene} figure=#{figure}"
                 construal.to_h
@@ -44,7 +53,10 @@ module Legion
 
               def use_grammar_construction(construction_id:, **)
                 construction = engine.use_construction(construction_id: construction_id)
-                return { found: false, construction_id: construction_id } unless construction
+                unless construction
+                  log.debug 'action=use_grammar_construction status=skipped reason=construction_not_found'
+                  return { found: false, construction_id: construction_id }
+                end
 
                 msg = "[cognitive_grammar] used construction id=#{construction_id[0..7]} " \
                       "usage_count=#{construction.usage_count} activation=#{construction.activation.round(3)}"
