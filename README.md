@@ -100,6 +100,12 @@ For a durable receipt, use `record.call { |entry| commit_receipt(entry) }`.
 The block receives the exact frozen entry before it becomes visible. Only
 `true` allows the local append. Disabled retention suppresses the block too.
 
+To check which authorized items survived screening and the prompt budget,
+call `Legion::Extensions::Agentic::Language::Helpers::Dream.project(tick_results:, evidence:)`.
+It returns the exact current category lists used for narration and journal
+fingerprints, or `{}` if nothing fits. It never reads the journal or calls
+a model. The host can repeat this check against fresh evidence before committing.
+
 For continuity after a restart, the host can pass `prior_fingerprints:` from
 the last committed entry for the same identity, project and learning epoch.
 This map contains only category names and SHA-256 digests of the screened

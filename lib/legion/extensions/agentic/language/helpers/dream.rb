@@ -25,7 +25,7 @@ module Legion
               def collect(tick_results:, evidence:, **)
                 limits = settings[:narrator]
                 Legion::Extensions::Agentic::Language.validate_narrator!(narrator: limits)
-                return {} unless evidence.is_a?(Hash)
+                return {} unless tick_results.is_a?(Hash) && evidence.is_a?(Hash)
 
                 agenda = completed(result: tick_results[:agenda_formation])
                 conflict = completed(result: tick_results[:contradiction_resolution])
@@ -43,18 +43,23 @@ module Legion
                 end
               end
 
+              # Reproduce the exact current fields used for the journal digests
+              # without consulting history, generating prose or recording it.
+              def project(tick_results:, evidence:, **)
+                _, data = pack(tick_results: tick_results, evidence: evidence)
+                data.fetch(:current)
+              end
+
               def narrate(tick_results:, evidence:, journal:, scope:, prior_fingerprints: nil, **)
-                current = collect(tick_results: tick_results, evidence: evidence)
+                current, data = pack(tick_results: tick_results, evidence: evidence)
                 return { success: false, status: :skipped, reason: :no_dream_content } if current.empty?
+                return { success: false, status: :skipped, reason: :dream_budget } if data[:current].empty?
 
                 limits = settings[:narrator]
                 capacity = limits[:max_journal_size]
                 limit = [limits[:dream_history_limit], capacity].min
                 recent, previous = history_for(journal: journal, scope: scope, limit: limit, prior: prior_fingerprints)
                 history = recent.filter_map { |entry| prose(text: entry[:narrative]) }
-                data = pack(current: current, budget: limits[:dream_prompt_bytes])
-                return { success: false, status: :skipped, reason: :dream_budget } if data[:current].empty?
-
                 thought = reflection_input(result: tick_results[:dream_reflection], evidence: evidence, packed: data[:current])
                 fingerprints = data[:current].transform_values { |items| Digest::SHA256.hexdigest(json_dump(items)).freeze }.freeze
                 changes = changed_fields(previous: previous, fingerprints: fingerprints, current: current) if previous
@@ -138,8 +143,12 @@ module Legion
 
               # Give each category a chance before adding a second observation.
               # Budget encoded JSON, retaining whole statements in any script.
-              def pack(current:, budget:, **)
-                return { current: current, previous_narrations: [] } if budget.nil?
+              # Keep screened fields separate so a budget omission never
+              # looks like a category removed from the authorized evidence.
+              def pack(tick_results:, evidence:, **)
+                current = collect(tick_results: tick_results, evidence: evidence)
+                budget = settings[:narrator][:dream_prompt_bytes]
+                return [current, { current: current, previous_narrations: [] }] if current.empty? || budget.nil?
 
                 data = { current: {}, previous_narrations: [] }
                 current.values.map(&:length).max.times do |index|
@@ -152,7 +161,7 @@ module Legion
                     data[:current].delete(field) if values.empty?
                   end
                 end
-                data
+                [current, data]
               end
 
               def compose(data:, thought:, changes:, history:, budget:, **)
