@@ -32,8 +32,16 @@ module Legion
               task = metadata[:task_id]
               return { success: false, status: :stale } unless task.nil? || (task.is_a?(Integer) && task.positive?)
 
-              Legion::Extensions::Agentic::Language.with_dream_review do |handler|
-                outcome = handler.call(operation_id: operation_id.dup.freeze, **metadata.slice(:task_id).compact)
+              args = { operation_id: operation_id.dup.freeze, task_id: task }.compact
+              Legion::Extensions::Agentic::Language.with_dream_review do |handler, active|
+                outcome = handler.call(**args) do |narrator:, context:, selection:, commit:|
+                  next { success: false, status: :stale } unless active.call
+
+                  narration = narrator.call(state: nil, signals: [], prior_results: selection, **context)
+                  next { success: false, status: :stale } unless active.call
+
+                  commit.call(narration: narration)
+                end
                 receipt(outcome: outcome)
               end
             end

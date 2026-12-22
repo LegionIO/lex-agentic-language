@@ -10,6 +10,7 @@
 - Let the host preview the exact screened and budgeted items used for dream fingerprints with `Helpers::Dream.project`. The preview uses no journal or model.
 
 ### Fixed
+- Run queued dream narration in the local Language runner. Check an immutable host registration before inference and again before offering the result for commit, including when a host reuses the same callback.
 - Return `nil` from a deferred dream write when journal retention is disabled before recording so the host can distinguish a generated reflection from a stored one.
 - Reserve 32,768 output tokens for dreams by default and honor a smaller host maximum. Set `extensions.agentic.language.narrator.dream_max_output_tokens` to `null` to inherit the host limit.
 - Propagate original inference failures to the job owner. Empty, unsafe and repeated active replies leave the dream journal unchanged. Only offline dreams use the labeled mechanical fallback.

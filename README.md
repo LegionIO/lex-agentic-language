@@ -131,17 +131,21 @@ The host can register one handler for a running instance.
 ```ruby
 require 'legion/extensions/agentic/language/dream_review'
 
-Legion::Extensions::Agentic::Language.bind_dream_review!(handler: method(:review_dream))
-# On shutdown, drop the binding before clearing the host's reservations.
-Legion::Extensions::Agentic::Language.bind_dream_review!(handler: nil)
+handler = method(:with_dream_context)
+Legion::Extensions::Agentic::Language.bind_dream_review!(handler: handler)
+# On shutdown, detach only this boot's handler.
+Legion::Extensions::Agentic::Language.unbind_dream_review!(handler: handler)
 ```
 
 Tick submits `Legion::Extensions::Agentic::Language::Runners::Dream.review`
 through local dispatch. The required `operation_id` is a 64-character lowercase
 hexadecimal handle. Only this handle and the optional framework task ID reach
-the registered handler. The host owns the single-use reservation, deadline,
-owner checks and journal commit. Language returns `success` and `status`
-only. A shutdown or rebind invalidates an in-flight completion. There is no
+the registered handler. After claiming the reservation, the host yields the
+local `narrator:`, `context:`, `selection:` and `commit:` callbacks and inputs.
+Language runs the narrator and checks the same registration is still active
+before asking the host to commit. The host rechecks the owner, deadline and
+evidence before writing. Language returns only `success` and `status`.
+A shutdown or rebind invalidates an in-flight completion. There is no
 HTTP route, MCP tool or generated subscription for this operation.
 
 ## Actors

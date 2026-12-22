@@ -48,6 +48,39 @@ RSpec.describe Legion::Extensions::Agentic::Language::Runners::Dream do
     expect(described_class.review(operation_id: id, task_id: { raw: 'data' })).to eq(success: false, status: :stale)
   end
 
+  it 'runs the reserved narration once and offers its result only to the local commit callback' do
+    narrator = lambda do |**args|
+      calls << args
+      { success: true, narrative: 'Scoped reflection' }
+    end
+    commit = lambda do |narration:|
+      calls << narration
+      { success: true, status: :reviewed, private: 'local' }
+    end
+    language.bind_dream_review!(handler: lambda do |operation_id:, &review|
+      calls << operation_id
+      review.call(narrator: narrator, context: { identity: 'owner' }, selection: { proposal: 1 }, commit: commit)
+    end)
+    result = described_class.review(operation_id: id, identity: 'other', commit: -> { raise }, narrator: -> { raise })
+    expect(result).to eq(success: true, status: :reviewed)
+    expect(calls).to eq([id, { state: nil, signals: [], prior_results: { proposal: 1 }, identity: 'owner' },
+                         { success: true, narrative: 'Scoped reflection' }])
+  end
+
+  it 'rejects an old job before committing if the host is rebound during inference' do
+    handler = lambda do |operation_id:, &review|
+      calls << operation_id
+      narrator = lambda do |**|
+        language.bind_dream_review!(handler: handler)
+        { success: true, narrative: 'Outdated' }
+      end
+      review.call(narrator: narrator, context: {}, selection: {}, commit: ->(**) { raise 'stale write' })
+    end
+    language.bind_dream_review!(handler: handler)
+    expect(described_class.review(operation_id: id)).to eq(success: false, status: :stale)
+    expect(calls).to eq([id])
+  end
+
   it 'discards in-flight completion after shutdown or a fresh binding of the same host' do
     handler = lambda do |operation_id:|
       language.bind_dream_review!(handler: nil)
@@ -58,6 +91,17 @@ RSpec.describe Legion::Extensions::Agentic::Language::Runners::Dream do
     expect(described_class.review(operation_id: id)).to eq(success: false, status: :stale)
     expect(described_class.review(operation_id: id)).to eq(success: false, status: :stale)
     expect(described_class.review(operation_id: 'b' * 64)).to eq(success: false, status: :stale)
+    expect(described_class.review(operation_id: id)).to eq(success: false, status: :inactive)
+  end
+
+  it 'keeps a replacement host active when the old host finishes shutting down' do
+    old = ->(**) { raise 'detached host' }
+    current = ->(**) { { success: true, status: :reviewed } }
+    language.bind_dream_review!(handler: old)
+    language.bind_dream_review!(handler: current)
+    expect(language.unbind_dream_review!(handler: old)).to be(false)
+    expect(described_class.review(operation_id: id)).to eq(success: true, status: :reviewed)
+    expect(language.unbind_dream_review!(handler: current)).to be(true)
     expect(described_class.review(operation_id: id)).to eq(success: false, status: :inactive)
   end
 
