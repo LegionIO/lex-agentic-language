@@ -102,6 +102,31 @@ map disables comparison for that request. Omit the keyword for standalone
 in-memory history. Zero `dream_history_limit` or `max_journal_size` prevents
 both prior comparisons and earlier prose from reaching the prompt.
 
+Self may nominate a current question or next check in a mechanical reflection.
+Language includes the tentative field and zero-based index in the one narration
+request only when the same screened item remains at that position in the
+final prompt. Mechanical prose, failed phases and invalidated checks stay out.
+
+### Local dream review
+
+The host can register one handler for a running instance.
+
+```ruby
+require 'legion/extensions/agentic/language/dream_review'
+
+Legion::Extensions::Agentic::Language.bind_dream_review!(handler: method(:review_dream))
+# On shutdown, drop the binding before clearing the host's reservations.
+Legion::Extensions::Agentic::Language.bind_dream_review!(handler: nil)
+```
+
+Tick submits `Legion::Extensions::Agentic::Language::Runners::Dream.review`
+through local dispatch. The required `operation_id` is a 64-character lowercase
+hexadecimal handle. Only this handle and the optional framework task ID reach
+the registered handler. The host owns the single-use reservation, deadline,
+owner checks and journal commit. Language returns `success` and `status`
+only. A shutdown or rebind invalidates an in-flight completion. There is no
+HTTP route, MCP tool or generated subscription for this operation.
+
 ## Actors
 
 - `Language::InnerSpeech::Actor::DecayInnerSpeech` — every 60s, decays utterance salience in the inner voice stream via `update_inner_speech`

@@ -5,6 +5,8 @@
 - Interpret a direct reply to one delivered question in its original language. Require a matching scoped fact, the complete human reply and an independent review. The optional result carries only the decision.
 - Honor `extensions.agentic.language.partner.clarifications_enabled`, enabled by default. Other partner interpretations keep their existing request shape.
 - Compare current dream categories with the host's scoped fingerprints after restart. Report additions, changes and removals without restoring narration text or disclosing digests to the model.
+- Accept an existing question or next check as a tentative reflection only when its original position survives screening and prompt budgets. Use the same narration call.
+- Register a local dream review operation that accepts an opaque reservation ID and returns only a completion status. Shutdown and rebinding invalidate work from the prior host.
 
 ### Fixed
 - Return `nil` from a deferred dream write when journal retention is disabled before recording so the host can distinguish a generated reflection from a stored one.

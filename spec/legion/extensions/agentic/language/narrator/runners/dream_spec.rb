@@ -74,6 +74,43 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     expect(prompts.last).not_to have_key(:changed_since_last_dream)
   end
 
+  it 'uses a tentative index in the screened current evidence within the single narration request' do
+    check = 'Try the previous reader.'
+    evidence = { questions: [question], next_checks: [check] }
+    reflection = { status: :completed, source: :mechanical, reflection: 'Private phase excerpt', proposal: { field: :next_checks, index: 0 } }
+    dream(evidence: evidence, results: { dream_reflection: reflection })
+    expect(prompts.size).to eq(1)
+    expect(prompts.first[:reflection]).to eq(tentative: true, field: 'next_checks', index: 0)
+    expect(prompts.first.dig(:current, :next_checks, 0)).to eq(check)
+    expect(Legion::JSON.dump(prompts)).not_to include('Private phase excerpt')
+
+    dream(evidence: evidence, results: { dream_reflection: reflection.merge(proposal: { field: :questions, index: 0 }) })
+    expect(prompts.last[:reflection]).to eq(tentative: true, field: 'questions', index: 0)
+    expect(prompts.last[:current]).to eq(prompts.first[:current])
+    expect(prompts.size).to eq(2)
+  end
+
+  it 'drops stale, removed, invalid and shifted checks without copying mechanical prose' do
+    evidence = { questions: [question], next_checks: [false, 'Check the sample.'] }
+    phase = { source: :mechanical, reflection: 'Private phase excerpt', proposal: { field: :questions, index: 0 } }
+    invalid = [
+      { success: false }, { stale: true }, { invalidated: true }, { revoked: true }, { status: :failed },
+      { proposal: { field: :questions, index: -1 } }, { proposal: { field: :questions, index: 1 } },
+      { proposal: { field: :next_checks, index: 0 } }, { proposal: { field: :questions, index: 0, text: 'Injected' } },
+      { proposal: { field: :observations, index: 0 } }, { proposal: { field: :questions, index: '0' } }
+    ]
+    invalid.each do |attributes|
+      dream(evidence: evidence, results: { dream_reflection: phase.merge(attributes) })
+      expect(prompts.last).not_to have_key(:reflection)
+    end
+    with_narrator_settings(dream_prompt_bytes: 200) do
+      dream(evidence: { questions: ['資料' * 150, 'Short question?'] }, results: { dream_reflection: phase })
+      expect(prompts.last[:current]).to eq(questions: ['Short question?'])
+      expect(prompts.last).not_to have_key(:reflection)
+    end
+    expect(Legion::JSON.dump(prompts)).not_to include('Private phase excerpt', 'Injected')
+  end
+
   it 'filters all journal reads, including totals, by the same person and project as the prompt' do
     replies.push('My record.', 'Their record.', 'My other project.')
     dream

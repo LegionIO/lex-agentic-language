@@ -52,10 +52,10 @@ module Legion
                 limit = [limits[:dream_history_limit], capacity].min
                 recent, previous = history_for(journal: journal, scope: scope, limit: limit, prior: prior_fingerprints)
                 history = recent.filter_map { |entry| prose(text: entry[:narrative]) }
-                thought = reflection_text(result: tick_results[:dream_reflection])
                 data = pack(current: current, budget: limits[:dream_prompt_bytes])
                 return { success: false, status: :skipped, reason: :dream_budget } if data[:current].empty?
 
+                thought = reflection_input(result: tick_results[:dream_reflection], evidence: evidence, packed: data[:current])
                 fingerprints = data[:current].transform_values { |items| Digest::SHA256.hexdigest(json_dump(items)).freeze }.freeze
                 changes = changed_fields(previous: previous, fingerprints: fingerprints, current: current) if previous
                 prompt = compose(data: data, thought: thought, changes: changes, history: history, budget: limits[:dream_prompt_bytes])
@@ -76,11 +76,29 @@ module Legion
 
               private
 
-              def reflection_text(result:, **)
+              def reflection_input(result:, evidence:, packed:, **)
                 reflection = completed(result: result)
-                return if reflection[:source] == :mechanical
+                if [:mechanical, 'mechanical'].include?(reflection[:source])
+                  return if reflection.values_at(:withdrawn, :invalidated, :revoked, :stale, :skip, :skipped).any?
+
+                  return tentative_check(proposal: reflection[:proposal], evidence: evidence, packed: packed)
+                end
+                return if reflection.key?(:proposal)
 
                 prose(text: reflection[:reflection] || reflection[:insight])
+              end
+
+              def tentative_check(proposal:, evidence:, packed:, **)
+                return unless proposal.is_a?(Hash) && proposal.size == 2
+
+                field, index = proposal.values_at(:field, :index)
+                return unless %i[next_checks questions].include?(field) && index.is_a?(Integer) && index >= 0
+
+                items = packed[field]
+                return unless items && index < items.size && evidence[field].is_a?(Array)
+                return unless evidence[field][index] == items[index]
+
+                { tentative: true, field: field, index: index }
               end
 
               # The host supplies only the last committed digest map for this
