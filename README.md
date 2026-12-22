@@ -148,6 +148,21 @@ evidence before writing. Language returns only `success` and `status`.
 A shutdown or rebind invalidates an in-flight completion. There is no
 HTTP route, MCP tool or generated subscription for this operation.
 
+### Decision logs
+
+Language uses the host's Legion logging configuration. At debug level,
+`partner_interpretation` and `partner_review` report request sizes in UTF-8
+bytes, eligible groups and reasons for skipping work. Info records grounded
+proposal counts and the reviewer's supported and rejected votes. GAIA owns
+the timing of its structured interpretation and review calls.
+
+`dream_narration` reports the number of packed items and history candidates.
+`dream_model` measures the model call in milliseconds. A completed model
+reply can still be rejected by screening or superseded by a new turn.
+`dream_review` reports the queued job's final status after the host decides
+whether to commit. Warnings identify rejected responses and budget limits.
+These events omit human text, model prose, evidence and reservation handles.
+
 ## Actors
 
 - `Language::InnerSpeech::Actor::DecayInnerSpeech` — every 60s, decays utterance salience in the inner voice stream via `update_inner_speech`

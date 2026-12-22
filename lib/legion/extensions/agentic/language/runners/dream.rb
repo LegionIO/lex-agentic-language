@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/language/dream_review'
+require 'legion/logging/helper'
 require 'legion/extensions/definitions' if Gem.loaded_specs.key?('legionio')
 
 module Legion
@@ -9,6 +10,7 @@ module Legion
       module Language
         module Runners
           module Dream
+            include Legion::Logging::Helper
             extend self
             extend Legion::Extensions::Agentic::Language::DreamRoutes
 
@@ -26,14 +28,18 @@ module Legion
 
             def review(operation_id:, **metadata)
               unless operation_id.is_a?(String) && operation_id.bytesize == 64 && operation_id.ascii_only? && operation_id.match?(/\A[0-9a-f]{64}\z/)
+                log.warn 'action=dream_review status=stale reason=invalid_operation_id'
                 return { success: false, status: :stale }
               end
 
               task = metadata[:task_id]
-              return { success: false, status: :stale } unless task.nil? || (task.is_a?(Integer) && task.positive?)
+              unless task.nil? || (task.is_a?(Integer) && task.positive?)
+                log.warn 'action=dream_review status=stale reason=invalid_task_id'
+                return { success: false, status: :stale }
+              end
 
               args = { operation_id: operation_id.dup.freeze, task_id: task }.compact
-              Legion::Extensions::Agentic::Language.with_dream_review do |handler, active|
+              result = Legion::Extensions::Agentic::Language.with_dream_review do |handler, active|
                 outcome = handler.call(**args) do |narrator:, context:, selection:, commit:|
                   next { success: false, status: :stale } unless active.call
 
@@ -44,6 +50,12 @@ module Legion
                 end
                 receipt(outcome: outcome)
               end
+              case result[:status]
+              when :reviewed then log.info('action=dream_review status=reviewed', task_id: task)
+              when :failed then log.warn('action=dream_review status=failed', task_id: task)
+              else log.debug("action=dream_review status=#{result[:status]}", task_id: task)
+              end
+              result
             end
 
             private

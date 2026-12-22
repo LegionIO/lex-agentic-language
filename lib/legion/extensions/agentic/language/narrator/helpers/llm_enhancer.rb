@@ -58,25 +58,45 @@ module Legion
                   class: name, client: client, user_agent: client,
                   requested_by: { type: :service, identity: 'gaia:mind', credential: :internal }
                 }
+                prompt_bytes = prompt.bytesize if dream_prompt.is_a?(String)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC) if prompt_bytes
                 response = llm_chat(
                   message: prompt, system: system, caller: caller, debate: false,
                   tools: [], tool_choice: { mode: :none }, **options
                 )
-                return unless completed?(response: response)
+                duration_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(2) if started
+                text, reason = narration_text(response: response)
+                if prompt_bytes
+                  if reason
+                    log.warn "action=dream_model status=rejected reason=#{reason} prompt_bytes=#{prompt_bytes} duration_ms=#{duration_ms}"
+                  else
+                    log.info "action=dream_model status=completed prompt_bytes=#{prompt_bytes} reply_bytes=#{text.bytesize} duration_ms=#{duration_ms}"
+                  end
+                end
+                text
+              ensure
+                if started && !duration_ms
+                  duration = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(2)
+                  log.warn "action=dream_model status=interrupted prompt_bytes=#{prompt_bytes} duration_ms=#{duration}"
+                end
+              end
+
+              def narration_text(response:, **)
+                return [nil, :invalid_response] unless response.is_a?(Legion::LLM::Inference::Response)
+                return [nil, :tool_calls] unless response.tools == []
+
+                stop = response.stop[:reason] if response.stop.is_a?(Hash)
+                return [nil, stop] if %i[max_tokens content_filter tool_use error].include?(stop)
+                return [nil, :incomplete_turn] unless %i[end_turn stop_sequence].include?(stop)
+                return [nil, :not_assistant] unless response.message.is_a?(Hash) && response.message[:role] == :assistant
 
                 text = response.message[:content]
-                return unless text.is_a?(String) && text.valid_encoding?
+                return [nil, :invalid_text] unless text.is_a?(String) && text.valid_encoding?
 
                 text = text.strip
-                text unless text.empty?
+                text.empty? ? [nil, :empty_text] : [text, nil]
               end
-
-              def completed?(response:, **)
-                response.is_a?(Legion::LLM::Inference::Response) && response.tools == [] &&
-                  response.stop.is_a?(Hash) && %i[end_turn stop_sequence].include?(response.stop[:reason]) &&
-                  response.message.is_a?(Hash) && response.message[:role] == :assistant
-              end
-              private_class_method :completed?
+              private_class_method :narration_text
 
               def build_narrate_prompt(sections_data)
                 parts = [

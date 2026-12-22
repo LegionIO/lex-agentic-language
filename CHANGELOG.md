@@ -8,6 +8,7 @@
 - Accept an existing question or next check as a tentative reflection only when its original position survives screening and prompt budgets. Use the same narration call.
 - Register a local dream review operation that accepts an opaque reservation ID and returns only a completion status. Shutdown and rebinding invalidate work from the prior host.
 - Let the host preview the exact screened and budgeted items used for dream fingerprints with `Helpers::Dream.project`. The preview uses no journal or model.
+- Log interpretation and review decisions, byte budgets and candidate counts using the configured Legion logger. Report dream model duration and reply validation separately from the queued job's final receipt.
 
 ### Changed
 - Shorten partner interpretation and review instructions using the scoped prior records, delivered question and admitted proposals. Preserve the complete human turn, exact evidence, independent votes and response schemas.

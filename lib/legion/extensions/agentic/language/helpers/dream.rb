@@ -3,6 +3,7 @@
 require 'digest/sha2'
 require 'legion/json'
 require 'legion/json/helper'
+require 'legion/logging/helper'
 require 'legion/settings/helper'
 require 'legion/extensions/agentic/defense/epistemic_vigilance'
 require 'legion/extensions/agentic/language/settings'
@@ -18,6 +19,7 @@ module Legion
           module Dream
             extend Legion::Settings::Helper
             extend Legion::JSON::Helper
+            extend Legion::Logging::Helper
 
             FIELDS = %i[observations open_goals questions outcomes conflicts next_checks memories preferences].freeze
 
@@ -52,8 +54,11 @@ module Legion
 
               def narrate(tick_results:, evidence:, journal:, scope:, prior_fingerprints: nil, **)
                 current, data = pack(tick_results: tick_results, evidence: evidence)
-                return { success: false, status: :skipped, reason: :no_dream_content } if current.empty?
-                return { success: false, status: :skipped, reason: :dream_budget } if data[:current].empty?
+                if data[:current].empty?
+                  reason = current.empty? ? :no_dream_content : :dream_budget
+                  log.debug { "action=dream_narration status=skipped reason=#{reason} screened_fields=#{current.size}" }
+                  return { success: false, status: :skipped, reason: reason }
+                end
 
                 limits = settings[:narrator]
                 capacity = limits[:max_journal_size]
@@ -64,8 +69,11 @@ module Legion
                 fingerprints = data[:current].transform_values { |items| Digest::SHA256.hexdigest(json_dump(items)).freeze }.freeze
                 changes = changed_fields(previous: previous, fingerprints: fingerprints, current: current) if previous
                 prompt = compose(data: data, thought: thought, changes: changes, history: history, budget: limits[:dream_prompt_bytes])
-                result = generate(prompt: prompt, history: history, current: data[:current])
-                return result unless result[:success]
+                result = generate(prompt: prompt, history: history, current: data[:current], capacity: capacity)
+                unless result[:success]
+                  log.debug { "action=dream_narration status=#{result[:status]} reason=#{result[:reason]}" }
+                  return result
+                end
 
                 entry = result.merge(timestamp: Time.now.utc.freeze, mood: :reflective, sections: { dream: data[:current].keys.freeze }.freeze)
                 # The host commits only after rechecking the owner and evidence.
@@ -180,13 +188,18 @@ module Legion
                 json_dump(data)
               end
 
-              def generate(prompt:, history:, current:, **)
+              def generate(prompt:, history:, current:, capacity:, **)
+                log.debug do
+                  "action=dream_narration status=prepared fields=#{current.size} items=#{current.values.sum(&:size)} " \
+                    "history_candidates=#{history.size} prompt_bytes=#{prompt.bytesize} retention=#{capacity}"
+                end
                 if Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.available?
                   reply = Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.narrate(dream_prompt: prompt)
                   text = prose(text: reply)
                   return { success: false, status: :deferred, reason: :unusable_narration } unless text
                   return { success: true, narrative: text.freeze, source: :llm } unless repeat?(text: text, history: history)
                 else
+                  log.debug 'action=dream_narration source=mechanical reason=model_offline'
                   text = fallback_text(current: current, history: history)
                   return { success: true, narrative: text.freeze, source: :mechanical } if text
                 end

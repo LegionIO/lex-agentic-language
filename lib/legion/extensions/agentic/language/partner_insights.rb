@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/json'
+require 'legion/logging/helper'
 require 'legion/extensions/agentic/defense/epistemic_vigilance'
 require 'legion/extensions/agentic/language/partner_signals'
 require 'legion/extensions/agentic/language/partner_insights/grounding'
@@ -16,6 +17,7 @@ module Legion
           autoload :Contract, 'legion/extensions/agentic/language/partner_insights/contract'
 
           include Legion::JSON::Helper
+          include Legion::Logging::Helper
           include Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
           include Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks
 
@@ -24,15 +26,28 @@ module Legion
           PRIOR_FIELDS = %i[id kind scope topic value].freeze
 
           def initialize(content:, prior: [], previous_response: nil, domain: nil, project_context: false, clarification: nil, **provenance)
-            return unless Legion::Extensions::Agentic::Language::PartnerSignals.direct_turn?(content: content, **provenance)
+            unless Legion::Extensions::Agentic::Language::PartnerSignals.direct_turn?(content: content, **provenance)
+              log.debug 'action=partner_interpretation status=skipped reason=not_direct_turn'
+              return
+            end
 
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
             Legion::Extensions::Agentic::Language.validate_partner!(partner: limits)
             # Track changes through review without keeping a second configuration.
             @settings_revision = limits.hash
-            return unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: content, max_bytes: limits[:max_input_bytes])
-            return unless direct_prose?(content)
-            return unless [true, false].include?(project_context)
+            unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: content, max_bytes: limits[:max_input_bytes])
+              reason = content.bytesize > limits[:max_input_bytes] ? :input_budget : :screened_input
+              log.debug { "action=partner_interpretation status=skipped reason=#{reason} human_bytes=#{content.bytesize}" }
+              return
+            end
+            unless direct_prose?(content)
+              log.debug 'action=partner_interpretation status=skipped reason=indirect_prose'
+              return
+            end
+            unless [true, false].include?(project_context)
+              log.debug 'action=partner_interpretation status=skipped reason=invalid_project_context'
+              return
+            end
 
             @project_context = project_context
             @human = content.dup.freeze
@@ -56,7 +71,7 @@ module Legion
 
           def request(**)
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
-            return unless @human && @settings_revision == limits.hash
+            return unless @human && current_settings?(limits)
 
             prior = @references.map { |ref, row| row.except(:id).merge(ref: ref) }
             input = { human: @human, domain: @hint || 'general', prior: prior, previous_response: @previous, project_context: @project_context }
@@ -66,8 +81,19 @@ module Legion
               input:  input,
               schema: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.schema(clarification: @clarification)
             }
-            @request_fits = json_dump(arguments).bytesize <= limits[:max_request_bytes]
-            arguments if @request_fits
+            bytes = json_dump(arguments).bytesize
+            @request_fits = bytes <= limits[:max_request_bytes]
+            unless @request_fits
+              log.warn "action=partner_interpretation status=skipped reason=request_budget request_bytes=#{bytes} limit=#{limits[:max_request_bytes]}"
+              return
+            end
+            log.debug do
+              "action=partner_interpretation status=prepared request_bytes=#{bytes} human_bytes=#{@human.bytesize} " \
+                "prior=#{prior.size} prior_incomplete=#{@incomplete_prior == true} reply_bytes=#{@previous&.bytesize || 0} " \
+                "reply_omitted=#{@reply_omitted == true} project_context=#{@project_context} " \
+                "clarification=#{@clarification&.fetch(:decision) || :none}"
+            end
+            arguments
           end
 
           def inspect(**)
@@ -79,14 +105,20 @@ module Legion
             @reviewer = nil
             @evidence = {}
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
-            return neutral unless @human && @settings_revision == limits.hash
+            return neutral unless @human && current_settings?(limits)
             return neutral unless @request_fits || request
 
             data = interpretation(result)
-            return neutral unless data
+            unless data
+              log.warn 'action=partner_interpretation status=rejected reason=invalid_response'
+              return neutral
+            end
 
             answer = clarification_answer(data[:clarification])
-            return neutral if answer && !data.values_at(:preferences, :signals, :concepts).all?(&:empty?)
+            if answer && !data.values_at(:preferences, :signals, :concepts).all?(&:empty?)
+              log.warn 'action=partner_interpretation status=rejected reason=conflicting_clarification'
+              return neutral
+            end
 
             turn = answer ? neutral : grounded_turn(data, limits)
             reviewer = Legion::Extensions::Agentic::Language::PartnerReview.new(
@@ -94,11 +126,17 @@ module Legion
               project_context: @project_context, clarification: answer
             )
             @evidence.clear
-            return neutral unless @settings_revision == Legion::Extensions::Agentic::Language.settings[:partner].hash
+            return neutral unless current_settings?(Legion::Extensions::Agentic::Language.settings[:partner])
 
             @reviewer = reviewer
             # Reserve the actionable annotation for a successful second check.
             turn[:concepts].each { |row| row.delete(:approach) }
+            log.info do
+              proposed = data.values_at(:preferences, :signals, :concepts).sum(&:size)
+              "action=partner_interpretation status=grounded domain=#{turn[:domain]} proposed=#{proposed} " \
+                "preferences=#{turn[:preferences].size} signals=#{turn[:signals].size} concepts=#{turn[:concepts].size} " \
+                "references=#{turn[:relevant_ids].size} clarification=#{!answer.nil?}"
+            end
             turn
           end
 
@@ -111,6 +149,13 @@ module Legion
           end
 
           private
+
+          def current_settings?(limits)
+            return true if @settings_revision == limits.hash
+
+            log.debug 'action=partner_interpretation status=skipped reason=settings_changed'
+            false
+          end
 
           def neutral
             { domain: 'general', topic: nil, cues: [], relevant_ids: [], preferences: [], signals: [], concepts: [] }

@@ -2,6 +2,7 @@
 
 require 'securerandom'
 require 'legion/json'
+require 'legion/logging/helper'
 require 'legion/extensions/agentic/language/partner_insights'
 
 module Legion
@@ -12,6 +13,7 @@ module Legion
         # opaque, single-turn references can come back from the reviewer.
         class PartnerReview
           include Legion::JSON::Helper
+          include Legion::Logging::Helper
 
           SYSTEM = <<~PROMPT
             Check each candidate independently in the human's original language. Return compact JSON
@@ -114,22 +116,54 @@ module Legion
           def review_request(**)
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
             @requested = false
-            return if @candidates.empty? || @settings_revision != limits.hash
+            if @candidates.empty?
+              log.debug 'action=partner_review status=skipped reason=no_candidates candidates=0'
+              return
+            end
+            if @settings_revision != limits.hash
+              log.debug 'action=partner_review status=skipped reason=settings_changed'
+              return
+            end
 
             input = { human: @human, project_context: @project_context, candidates: @candidates.values.map { |item| item[:request] } }
             request = { system: instructions, input: input, schema: schema }
-            return if json_dump(request).bytesize > limits[:max_request_bytes]
+            bytes = json_dump(request).bytesize
+            if bytes > limits[:max_request_bytes]
+              log.warn "action=partner_review status=skipped reason=request_budget candidates=#{@candidates.size} " \
+                       "request_bytes=#{bytes} limit=#{limits[:max_request_bytes]}"
+              return
+            end
 
             @requested = true
+            log.debug do
+              groups = @candidates.values.map { |item| item[:group] }.uniq
+              "action=partner_review status=selected candidates=#{@candidates.size} groups=#{groups.join(',')} " \
+                "request_bytes=#{bytes} project_context=#{@project_context}"
+            end
             copy(request)
           end
 
           def reviewed(result:, **)
-            return neutral unless @settings_revision == Legion::Extensions::Agentic::Language.settings[:partner].hash
+            unless @settings_revision == Legion::Extensions::Agentic::Language.settings[:partner].hash
+              log.debug 'action=partner_review status=discarded reason=settings_changed'
+              return neutral
+            end
 
-            accepted = @requested && decisions(result)
             output = copy(@base)
-            return output unless accepted
+            return output unless @requested
+
+            accepted = decisions(result)
+            unless accepted
+              reason = if result.nil?
+                         :missing_proof
+                       elsif result.is_a?(Hash) && result[:success] == false
+                         :review_unavailable
+                       else
+                         :invalid_votes
+                       end
+              log.warn "action=partner_review status=discarded reason=#{reason} candidates=#{@candidates.size}"
+              return output
+            end
 
             @candidates.each do |ref, item|
               next unless accepted[ref]
@@ -142,6 +176,13 @@ module Legion
               else
                 output[item[:group]] << copy(item[:row])
               end
+            end
+            log.info do
+              supported = accepted.values.count(true)
+              "action=partner_review status=complete candidates=#{@candidates.size} supported=#{supported} " \
+                "rejected=#{accepted.size - supported} preferences=#{output[:preferences].size} signals=#{output[:signals].size} " \
+                "concepts=#{output[:concepts].size} approaches=#{output[:concepts].count { |row| row.key?(:approach) }} " \
+                "clarification=#{output.key?(:clarification)}"
             end
             output
           end
