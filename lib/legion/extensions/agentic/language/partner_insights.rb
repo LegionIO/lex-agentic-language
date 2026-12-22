@@ -69,9 +69,15 @@ module Legion
             @previous = previous_response.dup.freeze
           end
 
+          # A host can decline a screened turn before dispatch. The worker
+          # still checks the serialized request budget when building it.
+          def eligible?(**)
+            !eligible_limits.nil?
+          end
+
           def request(**)
-            limits = Legion::Extensions::Agentic::Language.settings[:partner]
-            return unless @human && current_settings?(limits)
+            limits = eligible_limits
+            return unless limits
 
             prior = @references.map { |ref, row| row.except(:id).merge(ref: ref) }
             input = { human: @human, domain: @hint || 'general', prior: prior, previous_response: @previous, project_context: @project_context }
@@ -104,8 +110,8 @@ module Legion
           def interpret(result:, **)
             @reviewer = nil
             @evidence = {}
-            limits = Legion::Extensions::Agentic::Language.settings[:partner]
-            return neutral unless @human && current_settings?(limits)
+            limits = eligible_limits
+            return neutral unless limits
             return neutral unless @request_fits || request
 
             data = interpretation(result)
@@ -149,6 +155,13 @@ module Legion
           end
 
           private
+
+          def eligible_limits
+            return unless @human
+
+            limits = Legion::Extensions::Agentic::Language.settings[:partner]
+            limits if current_settings?(limits)
+          end
 
           def current_settings?(limits)
             return true if @settings_revision == limits.hash
