@@ -4,7 +4,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
   let(:client) { Legion::Extensions::Agentic::Language::Narrator::Client.new }
 
   def completed_response(content:, **)
-    Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dialogue', message: { role: :assistant, content: content })
+    Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dialogue', message: { role: :assistant, content: content },
+                                           stop: { reason: :end_turn })
   end
 
   it 'reads a completed inference response and makes one service call' do

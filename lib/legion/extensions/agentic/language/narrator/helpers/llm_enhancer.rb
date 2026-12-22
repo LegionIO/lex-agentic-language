@@ -62,12 +62,21 @@ module Legion
                   message: prompt, system: system, caller: caller, debate: false,
                   tools: [], tool_choice: { mode: :none }, **options
                 )
-                text = response&.message&.dig(:content)
+                return unless completed?(response: response)
+
+                text = response.message[:content]
                 return unless text.is_a?(String) && text.valid_encoding?
 
                 text = text.strip
                 text unless text.empty?
               end
+
+              def completed?(response:, **)
+                response.is_a?(Legion::LLM::Inference::Response) && response.tools == [] &&
+                  response.stop.is_a?(Hash) && %i[end_turn stop_sequence].include?(response.stop[:reason]) &&
+                  response.message.is_a?(Hash) && response.message[:role] == :assistant
+              end
+              private_class_method :completed?
 
               def build_narrate_prompt(sections_data)
                 parts = [

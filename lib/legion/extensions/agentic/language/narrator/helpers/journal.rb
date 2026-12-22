@@ -19,6 +19,9 @@ module Legion
                 Legion::Extensions::Agentic::Language.validate_narrator!(narrator: narrator)
                 capacity = narrator[:max_journal_size]
                 return if capacity.zero?
+                # Host persistence runs before this entry becomes visible.
+                # Never acquire a host lock while holding the journal mutex.
+                return if block_given? && !yield(entry).equal?(true)
 
                 @mutex.synchronize do
                   @entries << entry

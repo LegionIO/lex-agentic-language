@@ -81,8 +81,10 @@ model request. Observed zeros are preserved.
 Scores range from 0 to 1. The missing valence can range from −1 to 1.
 Keep thresholds in descending order from the highest band to the lowest.
 
-Only a completed entry enters the in-memory journal. A missing or unsafe
-active reply defers the cycle. Repeated answers are compared after
+Only a completed entry enters the in-memory journal. A model response must
+contain assistant text, no tool calls and a terminal `end_turn` or
+`stop_sequence`. A missing, truncated, filtered or unsafe active reply
+defers the cycle. Repeated answers are compared after
 normalizing Unicode, case and punctuation and return `repeated_dream`.
 None of these cases offers a journal write or acknowledges completion.
 
@@ -94,6 +96,9 @@ A host that needs to recheck this context before recording a dream can pass
 a block to `narrate` and invoke the yielded callback only after the check.
 The callback returns the stored entry on a write. It returns `nil` if
 retention was disabled during generation or when the host tried to save it.
+For a durable receipt, use `record.call { |entry| commit_receipt(entry) }`.
+The block receives the exact frozen entry before it becomes visible. Only
+`true` allows the local append. Disabled retention suppresses the block too.
 
 For continuity after a restart, the host can pass `prior_fingerprints:` from
 the last committed entry for the same identity, project and learning epoch.

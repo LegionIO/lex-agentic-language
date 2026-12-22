@@ -16,7 +16,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
       expect(system).to include('current contains evidence', 'past thoughts')
       expect(system).not_to include(question)
       prompts << Legion::JSON.load(message)
-      Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dialogue', message: { role: :assistant, content: replies.shift })
+      Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dialogue', message: { role: :assistant, content: replies.shift },
+                                             stop: { reason: :end_turn })
     end
   end
 
@@ -219,6 +220,34 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     expect(prompts.last[:previous_narrations]).to eq(['Original idea.'])
   end
 
+  it 'offers the exact immutable entry to host persistence before publishing it in the journal' do
+    replies << 'The current review.'
+    commit = nil
+    client.narrate(identity: 'one', dream_scope: 'project-a', cognitive_state: { source: :dream, evidence: { questions: [question] } }) do |record|
+      commit = record
+    end
+    [false, nil, { success: true }].each do |uncommitted|
+      expect(commit.call { uncommitted }).to be_nil
+      expect(client.journal.size).to eq(0)
+    end
+    failure = IOError.new('simulated durable failure')
+    expect { commit.call { raise failure } }.to(raise_error { |raised| expect(raised).to equal(failure) })
+    expect(client.journal.size).to eq(0)
+
+    approved = nil
+    stored = commit.call do |entry|
+      expect(client.journal.size).to eq(0)
+      expect(entry).to include(success: true, source: :llm, narrative: 'The current review.', scope: %w[one project-a])
+      expect(entry).to be_frozen
+      expect(entry.values_at(:scope, :fingerprints, :narrative, :timestamp)).to all(be_frozen)
+      expect(entry[:fingerprints][:questions]).to eq(Digest::SHA256.hexdigest(Legion::JSON.dump([question])))
+      approved = entry
+      true
+    end
+    expect(stored).to equal(approved)
+    expect(client.journal.entries(scope: %w[one project-a]).first).to equal(approved)
+  end
+
   it 'keeps public and private entries separate when both use an explicit dream projection' do
     replies.push('Shared idea.', 'Private idea.')
     dream(owner: nil, scope: nil)
@@ -255,11 +284,11 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
       expect(prompts.last(2)).to all(include(previous_narrations: []))
       expect(client.narrator_stats(identity: 'one', dream_scope: 'project-a')).to include(capacity: 0, journal_size: 0)
     end
-    expect(callbacks.shift.call).to be_nil
+    expect(callbacks.shift.call { raise 'unexpected host write' }).to be_nil
     client.narrate(identity: 'one', dream_scope: 'project-a', cognitive_state: { source: :dream, evidence: { questions: [question] } }) do |record|
       callbacks << record
     end
-    with_narrator_settings(max_journal_size: 0) { expect(callbacks.shift.call).to be_nil }
+    with_narrator_settings(max_journal_size: 0) { expect(callbacks.shift.call { raise 'unexpected host write' }).to be_nil }
     expect(prompts.last[:previous_narrations]).to eq(['First.'])
     expect(client.journal.size).to eq(1)
   end
@@ -319,6 +348,20 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     expect(client.journal.size).to eq(0)
     expect(dream).to include(success: true, source: :llm, narrative: 'A fresh response.')
     expect(client.journal.size).to eq(1)
+  end
+
+  it 'never offers a commit for a partial or nonterminal response with text' do
+    [:error, :max_tokens, :content_filter, :tool_use, nil].each do |reason|
+      partial = Legion::LLM::Inference::Response.build(
+        request_id: 'request', conversation_id: 'dialogue', message: { role: :assistant, content: 'Partial statement.' }, stop: { reason: reason }
+      )
+      allow(Legion::LLM).to receive(:chat).and_return(partial)
+      result = client.narrate(identity: 'one', dream_scope: 'project-a', cognitive_state: { source: :dream, evidence: { questions: [question] } }) do
+        raise 'unexpected journal callback'
+      end
+      expect(result).to eq(success: false, status: :deferred, reason: :unusable_narration)
+    end
+    expect(client.journal.size).to eq(0)
   end
 
   it 'keeps the current question when the byte limit rules out prior prose' do

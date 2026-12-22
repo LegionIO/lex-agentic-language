@@ -3,8 +3,9 @@
 require 'timeout'
 
 RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer do
-  def response(message:, **)
-    Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dialogue', message: message)
+  def response(message:, stop: { reason: :end_turn }, tools: [], **)
+    message = { role: :assistant }.merge(message) if message.is_a?(Hash)
+    Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dialogue', message: message, stop: stop, tools: tools)
   end
 
   describe '.available?' do
@@ -70,6 +71,23 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
       [nil, {}, { content: [] }, { content: '   ' }, { content: "\xFF" }].each do |message|
         allow(Legion::LLM).to receive(:chat).and_return(response(message: message))
         expect(described_class.narrate(sections_data: sections_data)).to be_nil
+      end
+    end
+
+    it 'requires a completed assistant reply with no tool calls' do
+      message = { content: 'A partial observation.' }
+      %i[end_turn stop_sequence].each do |reason|
+        allow(Legion::LLM).to receive(:chat).and_return(response(message: message, stop: { reason: reason }))
+        expect(described_class.narrate(dream_prompt: 'Evidence')).to eq(message[:content])
+      end
+      rejected = [nil, { message: message }, response(message: message.merge(role: :user)), response(message: message, tools: [{ id: 'call' }]),
+                  response(message: message, stop: nil), response(message: message, stop: {})]
+      [:max_tokens, :content_filter, :tool_use, :error, nil, :unknown, 'end_turn'].each do |reason|
+        rejected << response(message: message, stop: { reason: reason })
+      end
+      rejected.each do |answer|
+        allow(Legion::LLM).to receive(:chat).and_return(answer)
+        expect(described_class.narrate(dream_prompt: 'Evidence')).to be_nil
       end
     end
 

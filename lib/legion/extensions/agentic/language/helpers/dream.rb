@@ -62,12 +62,12 @@ module Legion
                 result = generate(prompt: prompt, history: history, current: data[:current])
                 return result unless result[:success]
 
-                entry = result.merge(timestamp: Time.now.utc, mood: :reflective, sections: { dream: data[:current].keys.freeze }.freeze)
+                entry = result.merge(timestamp: Time.now.utc.freeze, mood: :reflective, sections: { dream: data[:current].keys.freeze }.freeze)
                 # The host commits only after rechecking the owner and evidence.
                 stored = entry.merge(scope: scope, fingerprints: fingerprints)
                 stored[:history_start] = true if !prior_fingerprints.nil? && recent.empty?
                 stored.freeze
-                record = -> { journal.append(stored) if capacity.positive? }
+                record = ->(&commit) { journal.append(stored, &commit) if capacity.positive? }
                 block_given? ? yield(record) : record.call
                 entry
               end
