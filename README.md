@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.13
+**Version**: 0.1.16
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -21,6 +21,71 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 | `Language::PragmaticInference` | Gricean maxims and conversational implicature |
 | `Language::ConceptualBlending` | Fauconnier & Turner — emergent blended structure from two input spaces |
 | `Language::ConceptualMetaphor` | Lakoff & Johnson — structural mappings between conceptual domains |
+
+Narration requires `legion-llm` 0.16.61 or later. Its native `llm_chat`
+helper returns the completed assistant message in one request. The host
+decides when to start inference. Tool calls and debate are disabled.
+Provider failures are reported at warning level. Offline, a dream can use
+the current question and proposed check.
+
+## Narration and journal settings
+
+A dream tick with `cognitive_state[:source] == :dream` and an `:evidence`
+projection uses current observations, goals, outcomes, checks, memory
+summaries, agenda questions and conflicts.
+A separate part of the request carries previous journal entries in chronological
+order. The narrator can challenge an earlier idea and see which parts of the
+evidence have changed. Numeric counters alone never trigger a dream request.
+
+Configure these keys under `extensions.agentic.language.narrator`.
+
+| Key | Default | Meaning |
+| --- | ---: | --- |
+| `max_journal_size` | 500 | Retain this many entries per person and project. Zero disables recording and history while active. |
+| `recent_entries_limit` | 10 | Default number of entries for `recent_entries` and `Journal#recent`. |
+| `mood_history_limit` | 20 | Default number of entries for `mood_history`. |
+| `dream_history_limit` | 12 | Recent dreams within the retained entries for this person and project. Zero excludes earlier prose. |
+| `dream_item_limit` | 16 | Maximum statements per evidence category. |
+| `dream_item_bytes` | `null` | Optional byte limit for one statement. |
+| `dream_narrative_bytes` | `null` | Optional byte limit for a reflection or journal entry. |
+| `dream_prompt_bytes` | `null` | Optional UTF-8 byte limit for the encoded user message. Whole current statements take priority. |
+
+With `null` settings, Defense screens individual statements and reflections
+using its conversation limits. The narrator passes the selected material to
+`llm_chat` once. Legion LLM owns context checks and routing.
+Set a positive byte limit to constrain the narrator further.
+
+The four history limits accept integers from 0 through 500. The in-memory
+journal also has a fixed ceiling of 500 entries across all scopes. Lowering
+the limit for one project trims that project's oldest entries on append.
+An explicit `limit:` changes the number returned, within the retained history.
+
+Ordinary narration uses the following nested settings. Both mechanical prose
+and the optional model prompt fill in missing metrics only after checking
+which observations were supplied. A configured value alone never triggers a
+model request. Observed zeros are preserved.
+
+| Key | Defaults |
+| --- | --- |
+| `missing_metrics` | `valence` 0, `arousal` 0.5, `curiosity` 0, `confidence` 0, `memory_health` 1, `reflection_health` 1 |
+| `mood_thresholds` | `valence` 0.3, `active` 0.5, `alert` 0.7, `dormant` 0.2 |
+| `prose_thresholds` | `gut` 0.3, `high_valence` 0.5, `low_valence` 0.1 |
+| `prose_thresholds.intensity` | `high` 0.7, `medium` 0.4, `low` 0.1 for arousal, curiosity and prediction confidence |
+| `prose_thresholds.health` | `excellent` 0.9, `good` 0.7, `fair` 0.5, `poor` 0.3 |
+
+Scores range from 0 to 1. The missing valence can range from −1 to 1.
+Keep thresholds in descending order from the highest band to the lowest.
+
+Only a completed entry enters the in-memory journal. Repeated answers are
+compared after normalizing Unicode, case and punctuation. With no fresh
+fallback, the cycle returns `repeated_dream` and leaves the journal unchanged.
+
+Pass the same verified `identity:` and `dream_scope:` to `narrate`,
+`recent_entries`, `entries_since`, `mood_history`, `current_narrative` and
+`narrator_stats`. Unscoped reads show only public entries. The caller
+authenticates the person and supplies the scope for their active project.
+A host that needs to recheck this context before recording a dream can pass
+a block to `narrate` and invoke the yielded callback only after the check.
 
 ## Actors
 
@@ -46,6 +111,125 @@ recent_inner_speech(count: 3)
 # => { success: true, utterances: [...], count: 3 }
 ```
 
+## Direct human signals
+
+`Legion::Extensions::Agentic::Language.partner_signals` interprets a single new human turn. The caller authenticates the person, separates their words from supplied material and owns evidence IDs, deduplication, project membership, storage and deletion. The parser keeps no state, makes no network calls and returns only predefined labels.
+
+```ruby
+require 'legion/extensions/agentic/language/partner_signals'
+
+Legion::Extensions::Agentic::Language.partner_signals(content: 'I prefer short answers.')
+# => { domain: 'general', signals: [],
+#      preferences: [{ domain: 'verbosity', value: 'concise', scope: 'standing', operation: 'set' }] }
+
+Legion::Extensions::Agentic::Language.partner_signals(content: 'We keep missing rollback on releases.')
+# => { domain: 'release_review', preferences: [],
+#      signals: [{ kind: 'friction', domain: 'release_review', focus: 'rollback', scope: 'standing' }] }
+```
+
+| Human turn | Interpretation |
+|---|---|
+| “I prefer rollback over upgrade.” | Explicit priority with an alternative |
+| “I chose rollback over upgrade for this release.” | An observed choice for this turn |
+| “This time, show me the upgrade path.” | Temporary request that leaves the default intact |
+| “Skip rollback this time.” | Exclusion for this turn only |
+| “Stop checking rollback for releases.” | Explicit standing stop with `kind: 'rejected', veto: true` |
+| “The rollback check did not help.” | Negative feedback on past work with no veto |
+| “For releases, I prefer rollback again.” | Renewed standing priority |
+| “For code reviews, I prefer short answers.” | Standing verbosity preference restricted to `task: 'code_review'` |
+| “For this repo, always use plain text.” | Project preference that requires a verified project |
+| “Forget my format preference for releases.” | Revoke the setting for releases only |
+| “The rollback check helped.” | Reported usefulness of this check |
+| “The rollback check passed.” | No evidence about human preference |
+
+Only apply a communication setting within its stated scope and optional task. The `domain:` argument supplies the current task hint. The person must explicitly qualify the setting for it to carry a `task` restriction.
+
+Treat reported outcomes, friction and questions as evidence with their own provenance. A choice between alternatives can inform a later forecast. It never grants authority. A temporary veto (`kind: 'exclude'`) or a question marked `temporary: true` applies only to this turn.
+
+This conservative English grammar assumes `source_type: :human_direct` and `content_type: :text` by default. Supply actual source metadata. By default, the learner accepts single-line plain text with at most 4,096 bytes and eight clauses of at most 384 bytes each, stopping at unrelated prose. `Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS` lists supported task hints and `Legion::Extensions::Agentic::Language::PartnerSignals::FOCI` maps supported concerns to display labels.
+
+Quoted, forwarded, attachment, tool and replay flags suppress the entire turn. For direct mixed input such as “Review this patch:” followed by a diff, a recognized introductory request or a trusted task hint can still select the current domain. The entire mixed turn supplies zero preferences and zero outcome signals.
+
+## Multilingual interpretation
+
+In a running GAIA host, `Legion::Extensions::Agentic::Language::PartnerInsights` can interpret work outside the offline vocabulary. GAIA uses `Legion::LLM.structured` with normal routing, audit and metering. The model can identify a recurring need or a human-defined term and select relevant prior records.
+
+```ruby
+require 'legion/extensions/agentic/language/partner_insights'
+
+reader = Legion::Extensions::Agentic::Language::PartnerInsights.new(
+  content: 'Necesito una guía de encuadernación para las tapas de lino.',
+  source_type: :human_direct, role: :user, prior: [], previous_response: nil, project_context: false
+)
+if (request = reader.request)
+  response = Legion::Gaia::Mind::Reasoning.ask(request: request)
+  reader.interpret(result: response)
+  check = reader.review_request
+  verdict = Legion::Gaia::Mind::Reasoning.ask(request: check) if check
+  turn = reader.reviewed(result: verdict)
+end
+```
+
+Language builds and validates each request. GAIA owns inference, permissions and durable state. Keep one reader through interpretation and review, then discard it. Do not log the reader, requests or raw responses. The stateless convenience methods `Legion::Extensions::Agentic::Language.extraction_request` and `Legion::Extensions::Agentic::Language.extract_partner_insights` are suitable for inspecting initial proposals. Use the reader’s `reviewed` result for learning.
+
+- Supply up to the configured limit of already authorized prior records (ten by default) from this agent, person and project. Each has `id`, `kind`, `scope`, `topic` and `value`. Include `source` when known, and set `same_thread` only on references in the most recent accepted episode in this conversation. Only short aliases such as `p1` go to the model. A previous reply may help distinguish a reference. Only the current human turn supplies evidence.
+- Results keep the original `domain`, `preferences` and `signals` shape and add a free-form `topic`, `cues`, `relevant_ids` and `concepts`. A concept can capture a work preference, interest, need or preparation opportunity. Corrections, confirmations, erasure and goal feedback must identify a prior record. Reporting completion and reporting benefit have distinct actions.
+- The interpreter screens inputs and labels through Defense and Privatecore. It checks exact evidence spans and drops the spans from the result. A topic may be grounded in another sentence of the same turn. The claim itself must retain concrete evidence. Word inflections and multi-character terms help with multilingual matches. Lexical overlap alone cannot establish truth.
+- A model may propose `support` for a new account of the same obstacle. Only independently grounded, reviewed support becomes an inferred assertion carrying the prior reference and meaning. A mention or relevant ID cannot increase confidence by itself. The memory owner checks independence across conversations.
+- A separate check evaluates typed settings, named actions, corroboration and edits against their supporting text. Missing, contradictory or malformed checks withhold affected proposals. A reviewed request to forget is still a proposal for explicit confirmation by GAIA. Permission to execute work never comes from a model.
+- Ineligible input yields no private request. Invalid responses supply no new evidence. The offline `partner_signals` parser remains available independently.
+
+Pass `project_context: true` only after the host verifies a project. The model receives a boolean and no project identifier. Durable observations in that context stay within the project even if the model proposes a broader scope.
+
+An explicit preference may propose `approach` as `checklist`, `draft`, `comparison` or `diagnostic_questions`. For example, a person can ask for short numbered instructions instead of a comparison table. A separate review checks the whole contrast before retaining the chosen format. Without approval, the prose can still inform a plan without choosing its format. An edit also needs independent approval of the correction itself. These labels select a way of presenting work and confer no authority to run tools.
+
+### Partner settings
+
+Configure `extensions.agentic.language.partner` in Legion settings. For example, a deployment can send fewer prior records, accept fewer proposals per turn and require stronger evidence for editing a record.
+
+```json
+{
+  "extensions": {
+    "agentic": {
+      "language": {
+        "partner": {
+          "max_prior": 3,
+          "max_items": 2,
+          "max_evidence_bytes": 384,
+          "min_action_confidence": 0.9,
+          "reference_stop_words": ["ticket", "issue"]
+        }
+      }
+    }
+  }
+}
+```
+
+The defaults in [settings.rb](lib/legion/extensions/agentic/language/settings.rb) are also the safety boundaries. Counts and byte budgets may decrease. Minimum scores and evidence requirements may increase. Invalid values raise `ArgumentError` before interpretation. Omitted settings retain their defaults.
+
+| Settings | Default behavior |
+|---|---|
+| `max_input_bytes`, `max_request_bytes` | Accept 8,192 UTF-8 bytes of human input and 32,768 serialized bytes per extraction or review request. Reject oversized requests in full. |
+| `max_prior`, `max_previous_response_bytes`, `max_reply_bytes` | Send up to 10 scoped records and 2,048 bytes of prior response. A review can use one matching reply clause of at most 320 bytes. Zero disables the corresponding context. |
+| `max_items`, `max_cues` | Allow 4 proposals per group and 6 cues per list. Relevant IDs cannot exceed either the cue or prior limit. A format choice needs a separate vote. |
+| `max_topic_bytes`, `max_value_bytes`, `max_cue_bytes`, `max_evidence_bytes` | Each topic, concept value, cue and quotation can use 120, 320, 64 and 768 bytes respectively. Never shorten a claim to fit. |
+| `max_signal_bytes`, `max_clauses`, `max_clause_bytes` | Offline grammar accepts up to 4,096 bytes and 8 clauses of 384 bytes each. A smaller input cap applies here too. |
+| `min_assert_confidence`, `min_action_confidence`, `min_approach_confidence` | Require at least 0.5 for new assertions, 0.8 for prior actions and 0.8 for proposing an approach. |
+| `min_evidence_words`, `min_distinct_ratio`, `min_coverage`, `min_compact_coverage` | Require 2 words in new word-separated evidence, half of claim terms to be distinct, and at least one third of distinct terms to match human input. Compact scripts use character pairs and 0.2 coverage. |
+| `min_match_strength`, `min_restatement_terms`, `max_continuation_references` | Accept ranks 1 through 4 by default. Rank 4 requires a full topic match. Require 3 distinct terms for corroboration and allow up to 2 same-topic records for a continuation. |
+| `copy_word_threshold`, `copy_char_threshold` | Reject copied spans starting at 6 words or embedded quotations starting at 20 characters. Lower either threshold to reject shorter copies. |
+| `stop_words`, `reference_stop_words` | Add single words to the built-in multilingual exclusions for grounding or reference matching. An exclusion can remove evidence without making a weak match stronger. |
+
+Requiring `legion/extensions/agentic/language/settings` registers the extension defaults with Legion. Standalone readers and hosted readers share the same configuration. A core caller selecting context can read the configured bound directly.
+
+```ruby
+require 'legion/extensions/agentic/language/settings'
+
+limit = Legion::Settings[:extensions][:agentic][:language][:partner][:max_prior]
+```
+
+Apply the limit across all supplied records, including related goals. Omit a thread hint if a smaller selection hides an alternative. A reader cannot use a truncated prior list to authorize a change. If partner settings change before interpretation or review finishes, discard the reader and start a new turn.
+
 ## Installation
 
 ```ruby
@@ -56,8 +240,9 @@ gem 'lex-agentic-language'
 
 ```bash
 bundle install
-bundle exec rspec
-bundle exec rubocop
+mkdir -p tmp
+bundle exec rspec --format json --out tmp/rspec_results.json --format progress --out tmp/rspec_progress.txt
+bundle exec rubocop -A
 ```
 
 ## License

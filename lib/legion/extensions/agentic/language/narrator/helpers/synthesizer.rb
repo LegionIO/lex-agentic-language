@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/language/settings'
+require 'legion/extensions/agentic/language/narrator/helpers/prose'
+
 module Legion
   module Extensions
     module Agentic
@@ -9,9 +12,9 @@ module Legion
             module Synthesizer
               module_function
 
-              def narrate(tick_results: {}, cognitive_state: {})
+              def narrate(tick_results: {}, cognitive_state: {}, **)
                 sections = build_sections(tick_results, cognitive_state)
-                narrative = Prose.overall_narrative(sections.values)
+                narrative = Legion::Extensions::Agentic::Language::Narrator::Helpers::Prose.overall_narrative(sections.values)
                 mood = infer_mood(tick_results, cognitive_state)
 
                 {
@@ -38,7 +41,7 @@ module Legion
                 attention = tick_results[:sensory_processing] || {}
                 focus = cognitive_state[:attention_status] || {}
 
-                Prose.attention_phrase(
+                Legion::Extensions::Agentic::Language::Narrator::Helpers::Prose.attention_phrase(
                   spotlight:       attention[:spotlight] || 0,
                   peripheral:      attention[:peripheral] || 0,
                   focused_domains: extract_focused_domains(focus)
@@ -49,9 +52,9 @@ module Legion
                 valence_data = tick_results[:emotional_evaluation] || {}
                 gut_data = tick_results[:gut_instinct] || cognitive_state[:gut] || {}
 
-                Prose.emotion_phrase(
-                  valence: valence_data[:valence] || cognitive_state.dig(:emotion, :valence) || 0.0,
-                  arousal: valence_data[:arousal] || cognitive_state.dig(:emotion, :arousal) || 0.5,
+                Legion::Extensions::Agentic::Language::Narrator::Helpers::Prose.emotion_phrase(
+                  valence: valence_data[:valence] || cognitive_state.dig(:emotion, :valence),
+                  arousal: valence_data[:arousal] || cognitive_state.dig(:emotion, :arousal),
                   gut:     gut_data
                 )
               end
@@ -60,8 +63,8 @@ module Legion
                 curiosity_data = cognitive_state[:curiosity] || {}
                 wonder_data = tick_results[:working_memory_integration] || {}
 
-                Prose.curiosity_phrase(
-                  intensity:    curiosity_data[:intensity] || wonder_data[:curiosity_intensity] || 0.0,
+                Legion::Extensions::Agentic::Language::Narrator::Helpers::Prose.curiosity_phrase(
+                  intensity:    curiosity_data[:intensity] || wonder_data[:curiosity_intensity],
                   top_wonder:   extract_top_wonder(curiosity_data, wonder_data),
                   wonder_count: curiosity_data[:active_count] || wonder_data[:active_wonders] || 0
                 )
@@ -71,8 +74,8 @@ module Legion
                 pred_data = tick_results[:prediction_engine] || {}
                 pred_state = cognitive_state[:prediction] || {}
 
-                Prose.prediction_phrase(
-                  confidence: pred_data[:confidence] || pred_state[:confidence] || 0.0,
+                Legion::Extensions::Agentic::Language::Narrator::Helpers::Prose.prediction_phrase(
+                  confidence: pred_data[:confidence] || pred_state[:confidence],
                   pending:    pred_state[:pending_count] || 0,
                   mode:       pred_data[:mode] || pred_state[:mode]
                 )
@@ -82,40 +85,41 @@ module Legion
                 memory_data = cognitive_state[:memory] || {}
                 consol = tick_results[:memory_consolidation] || {}
 
-                Prose.memory_phrase(
+                Legion::Extensions::Agentic::Language::Narrator::Helpers::Prose.memory_phrase(
                   trace_count: memory_data[:trace_count] || consol[:remaining] || 0,
-                  health:      memory_data[:health] || 1.0
+                  health:      memory_data[:health]
                 )
               end
 
               def synthesize_reflection(cognitive_state)
                 ref_data = cognitive_state[:reflection] || {}
 
-                Prose.reflection_phrase(
-                  health:              ref_data[:health] || 1.0,
+                Legion::Extensions::Agentic::Language::Narrator::Helpers::Prose.reflection_phrase(
+                  health:              ref_data[:health],
                   pending_adaptations: ref_data[:pending_adaptations] || 0,
                   recent_severity:     ref_data[:recent_severity]
                 )
               end
 
               def infer_mood(tick_results, cognitive_state)
+                missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
                 valence = tick_results.dig(:emotional_evaluation, :valence) ||
-                          cognitive_state.dig(:emotion, :valence) || 0.0
+                          cognitive_state.dig(:emotion, :valence) || missing[:valence]
                 arousal = tick_results.dig(:emotional_evaluation, :arousal) ||
-                          cognitive_state.dig(:emotion, :arousal) || 0.5
+                          cognitive_state.dig(:emotion, :arousal) || missing[:arousal]
 
                 classify_mood(valence, arousal)
               end
 
               def classify_mood(valence, arousal)
-                if valence > 0.3 && arousal > 0.5 then :energized
-                elsif valence > 0.3                   then :content
-                elsif valence < -0.3 && arousal > 0.5 then :anxious
-                elsif valence < -0.3                  then :subdued
-                elsif arousal > 0.7                   then :alert
-                elsif arousal < 0.2                   then :dormant
-                else :neutral
-                end
+                thresholds = Legion::Extensions::Agentic::Language.settings[:narrator][:mood_thresholds]
+                active = arousal > thresholds[:active]
+                return active ? :energized : :content if valence > thresholds[:valence]
+                return active ? :anxious : :subdued if valence < -thresholds[:valence]
+                return :alert if arousal > thresholds[:alert]
+                return :dormant if arousal < thresholds[:dormant]
+
+                :neutral
               end
 
               def extract_focused_domains(focus)

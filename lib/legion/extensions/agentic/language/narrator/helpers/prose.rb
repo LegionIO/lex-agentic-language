@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/language/settings'
+require 'legion/extensions/agentic/language/narrator/helpers/constants'
+
 module Legion
   module Extensions
     module Agentic
@@ -9,16 +12,17 @@ module Legion
             module Prose
               module_function
 
-              def emotion_phrase(valence: 0.0, arousal: 0.5, gut: nil)
-                emotion_label = emotion_label_for(valence)
-                arousal_label = arousal_label_for(arousal)
+              def emotion_phrase(valence: nil, arousal: nil, gut: nil, **)
+                missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
+                emotion_label = emotion_label_for(valence || missing[:valence])
+                arousal_label = arousal_label_for(arousal || missing[:arousal])
                 base = "I am #{arousal_label} and #{emotion_label}"
                 gut_note = gut_phrase(gut)
                 gut_note ? "#{base}. #{gut_note}" : base
               end
 
-              def curiosity_phrase(intensity: 0.0, top_wonder: nil, wonder_count: 0)
-                label = curiosity_label_for(intensity)
+              def curiosity_phrase(intensity: nil, top_wonder: nil, wonder_count: 0, **)
+                label = curiosity_label_for(intensity || Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics][:curiosity])
                 base = "I am #{label}"
                 if top_wonder && wonder_count.positive?
                   "#{base}, with #{wonder_count} open #{'question' if wonder_count == 1}#{'questions' if wonder_count != 1}. " \
@@ -28,27 +32,27 @@ module Legion
                 end
               end
 
-              def prediction_phrase(confidence: 0.0, pending: 0, mode: nil)
-                label = confidence_label_for(confidence)
+              def prediction_phrase(confidence: nil, pending: 0, mode: nil, **)
+                label = confidence_label_for(confidence || Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics][:confidence])
                 base = "I am #{label}"
                 base += " (#{mode} reasoning)" if mode
                 base += ", with #{pending} pending predictions" if pending.positive?
                 base
               end
 
-              def attention_phrase(spotlight: 0, peripheral: 0, focused_domains: [])
+              def attention_phrase(spotlight: 0, peripheral: 0, focused_domains: [], **)
                 parts = ["#{spotlight} signals in spotlight focus, #{peripheral} in peripheral awareness"]
                 parts << "manually focused on: #{focused_domains.join(', ')}" if focused_domains.any?
                 parts.join('. ')
               end
 
-              def memory_phrase(trace_count: 0, health: 1.0)
-                health_label = health_label_for(health)
+              def memory_phrase(trace_count: 0, health: nil, **)
+                health_label = health_label_for(health || Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics][:memory_health])
                 "Memory system #{health_label} with #{trace_count} active traces"
               end
 
-              def reflection_phrase(health: 1.0, pending_adaptations: 0, recent_severity: nil)
-                label = health_label_for(health)
+              def reflection_phrase(health: nil, pending_adaptations: 0, recent_severity: nil, **)
+                label = health_label_for(health || Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics][:reflection_health])
                 base = "Cognitive health: #{label}"
                 base += ". #{pending_adaptations} pending adaptation recommendations" if pending_adaptations.positive?
                 base += ". Most recent concern: #{recent_severity}" if recent_severity
@@ -65,53 +69,59 @@ module Legion
                 signal = gut[:signal] || gut[:gut_signal]
                 return nil unless signal
 
-                if signal > 0.3
+                threshold = Legion::Extensions::Agentic::Language.settings[:narrator][:prose_thresholds][:gut]
+                if signal > threshold
                   'My gut says something important is happening'
-                elsif signal < -0.3
+                elsif signal < -threshold
                   'I have an uneasy feeling about the current situation'
                 end
               end
 
               def emotion_label_for(valence)
-                if valence > 0.5      then Constants::EMOTION_LABELS[:high_positive]
-                elsif valence > 0.1   then Constants::EMOTION_LABELS[:low_positive]
-                elsif valence > -0.1  then Constants::EMOTION_LABELS[:neutral]
-                elsif valence > -0.5  then Constants::EMOTION_LABELS[:low_negative]
-                else Constants::EMOTION_LABELS[:high_negative]
-                end
+                thresholds = Legion::Extensions::Agentic::Language.settings[:narrator][:prose_thresholds]
+                labels = Legion::Extensions::Agentic::Language::Narrator::Helpers::Constants::EMOTION_LABELS
+                return labels[:high_positive] if valence > thresholds[:high_valence]
+                return labels[:low_positive] if valence > thresholds[:low_valence]
+                return labels[:neutral] if valence.zero? || valence > -thresholds[:low_valence]
+                return labels[:low_negative] if valence > -thresholds[:high_valence]
+
+                labels[:high_negative]
               end
 
               def arousal_label_for(arousal)
-                if arousal > 0.7    then Constants::AROUSAL_LABELS[:high]
-                elsif arousal > 0.4 then Constants::AROUSAL_LABELS[:medium]
-                elsif arousal > 0.1 then Constants::AROUSAL_LABELS[:low]
-                else Constants::AROUSAL_LABELS[:dormant]
-                end
+                labels = Legion::Extensions::Agentic::Language::Narrator::Helpers::Constants::AROUSAL_LABELS
+                labels.fetch(intensity_band(value: arousal, lowest: :dormant))
               end
 
               def curiosity_label_for(intensity)
-                if intensity > 0.7    then Constants::CURIOSITY_LABELS[:high]
-                elsif intensity > 0.4 then Constants::CURIOSITY_LABELS[:medium]
-                elsif intensity > 0.1 then Constants::CURIOSITY_LABELS[:low]
-                else Constants::CURIOSITY_LABELS[:none]
-                end
+                labels = Legion::Extensions::Agentic::Language::Narrator::Helpers::Constants::CURIOSITY_LABELS
+                labels.fetch(intensity_band(value: intensity, lowest: :none))
               end
 
               def confidence_label_for(confidence)
-                if confidence > 0.7    then Constants::CONFIDENCE_LABELS[:high]
-                elsif confidence > 0.4 then Constants::CONFIDENCE_LABELS[:medium]
-                elsif confidence > 0.1 then Constants::CONFIDENCE_LABELS[:low]
-                else Constants::CONFIDENCE_LABELS[:none]
-                end
+                labels = Legion::Extensions::Agentic::Language::Narrator::Helpers::Constants::CONFIDENCE_LABELS
+                labels.fetch(intensity_band(value: confidence, lowest: :none))
               end
 
+              def intensity_band(value:, lowest:, **)
+                thresholds = Legion::Extensions::Agentic::Language.settings[:narrator][:prose_thresholds][:intensity]
+                return :high if value > thresholds[:high]
+                return :medium if value > thresholds[:medium]
+                return :low if value > thresholds[:low]
+
+                lowest
+              end
+              private_class_method :intensity_band
+
               def health_label_for(health)
-                if health > 0.9    then Constants::HEALTH_LABELS[:excellent]
-                elsif health > 0.7 then Constants::HEALTH_LABELS[:good]
-                elsif health > 0.5 then Constants::HEALTH_LABELS[:fair]
-                elsif health > 0.3 then Constants::HEALTH_LABELS[:poor]
-                else Constants::HEALTH_LABELS[:critical]
-                end
+                thresholds = Legion::Extensions::Agentic::Language.settings[:narrator][:prose_thresholds][:health]
+                labels = Legion::Extensions::Agentic::Language::Narrator::Helpers::Constants::HEALTH_LABELS
+                return labels[:excellent] if health > thresholds[:excellent]
+                return labels[:good] if health > thresholds[:good]
+                return labels[:fair] if health > thresholds[:fair]
+                return labels[:poor] if health > thresholds[:poor]
+
+                labels[:critical]
               end
             end
           end

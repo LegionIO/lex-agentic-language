@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.1.16] - 2026-12-21
+### Changed
+- Use the native readiness and chat helpers from `legion-llm` 0.16.61. Send narration as one service request with tools and debate disabled. Preserve mechanical narration when inference is offline.
+- Send up to 16 screened statements per category and 12 prior narrations from the same scope. Use Defense screening and the standard Legion LLM context checks by default. Explicit narrator byte limits still apply.
+- Let the evidence determine the length of a personal dream and keep the existing journal retention settings for each person and project.
+
+## [0.1.15] - 2026-12-18
+### Fixed
+- Apply `extensions.agentic.language.narrator.max_journal_size` to retained entries, journal statistics and dream prompts. Zero disables history and recording. The journal still holds at most 500 entries across all scopes.
+- Use configured recent-entry and mood-history limits, missing metrics and mood and prose thresholds. Preserve measured zeros and require observed input for model narration.
+- Register Language defaults once through Legion settings. Standalone readers, hosted readers and GAIA use the same partner limits. Discard pending interpretations and review votes when those limits change.
+- Scope journal history and statistics by identity and project. A deferred dream keeps its original owner and screened prose until the host records it.
+- Let the standalone narrator log through the native helper and propagate invalid inference requests and routing errors. Require `legion-logging` 1.5.0 for structured exception handling.
+- Ground dream narration in current observations, questions and checks. Use recent dream entries from the same journal and scope to notice changes and filter repeats.
+- Read narration from the completed inference message and attribute the request to the language service. Report provider errors with the existing exception and preserve the mechanical fallback. Report each inference failure at warning level.
+
+### Added
+- Configure partner interpretation under `extensions.agentic.language.partner`. The offline parser, extraction prompt, schema, validators and independent review share bounded settings for evidence, confidence and context. A narrower budget cannot turn a rejected competing claim into support. Requires `legion-settings` 1.4.5 or later.
+- Private structured interpretation of multilingual human turns, with grounded work preferences, interests, goals and recurring needs. Context references stay scoped to supplied records. Evidence quotes, prior model replies and arbitrary commands stay out of normalized insights.
+- An independent check now gates model-proposed settings, task signals, changes to prior records and corroboration. A fresh report of an existing problem can support a tentative need across paraphrases without counting a mere mention as evidence.
+- A separate review of an explicit work format distinguishes the desired approach from a rejected alternative. A verified project context restricts durable observations to that project.
+- Evaluate corroboration against the continuing obstacle. Keep dates and counts specific to one incident in the evidence.
+- Use scoped, locally matched cues to recover topics whose short summary omits a relevant term. Cues cannot authorize a change or accompany the prior text sent to the model.
+
+## [0.1.14] - 2026-12-18
+### Added
+- `Legion::Extensions::Agentic::Language.partner_signals` extracts typed communication preferences, explicit comparisons, task priorities and repeated difficulties from direct human text. It distinguishes task and project restrictions, one-turn overrides and revocations. The bounded parser keeps no history and invokes no model.
+- Explicit standing stops carry `veto: true`. Historical reports of an unhelpful check remain ordinary feedback. The person can renew a priority explicitly.
+
 ## [0.1.13] - 2026-10-29
 ### Fixed
 - Only invoke narrator LLM enhancement for observations actually consumed by the narrative prompt, not dream provenance or phase bookkeeping.

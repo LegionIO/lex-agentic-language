@@ -1,0 +1,170 @@
+# frozen_string_literal: true
+
+module Legion
+  module Extensions
+    module Agentic
+      module Language
+        class PartnerInsights
+          # A model can nominate a candidate from this snapshot. It cannot
+          # supply its own record ID or make unrelated information relevant.
+          module ReferenceLinks
+            NEEDS = %w[need opportunity].freeze
+            CONTINUATION = /
+              \b(?:this[ ]one|that[ ]one|that|those|the[ ](?:first|other|same|second)[ ]one|it|instead|again|continue|more|
+                ese|esa|eso|esto|aquel|aquella|otra[ ]vez|celui|celle|cela|ça|encore|das|dieses|wieder)\b
+              |(?:それ|これ|あれ|これで|那个|那個|这个|這個|그것|이것|ذلك|هذا)
+            /ix
+            WITHDRAWN = /
+              \b(?:no[ ]longer|already[ ](?:fixed|resolved|solved)|ya[ ]no|ya[ ](?:resuelto|solucionado)|
+                plus[ ]de[ ]problème|déjà[ ](?:réglé|résolu)|nicht[ ]mehr|schon[ ]gelöst)\b
+              |(?:已经解决|已解决|已解決|解決済み|もう必要ない)
+            /ix
+
+            private
+
+            def reference_terms(text)
+              terms(text).uniq.reject do |word|
+                @filler.key?(word) || (word.length < 3 && !word.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMPACT_SCRIPT))
+              end
+            end
+
+            def relevant_references(aliases)
+              rows = @references.values
+              ranked = best_matches(rows, @human, allow_cues: true) { conversational_matches(rows, @human) }
+              aliases.filter_map { |ref| reference(ref) }.uniq & ranked
+            end
+
+            # A concise summary can omit the very terms a person uses to
+            # return to a subject. Only use scoped historical cues locally,
+            # never to authorize a correction or in the model's prior text.
+            def remember_cues(id, labels)
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
+              return unless labels.is_a?(Array) && labels.size <= limits[:max_cues]
+
+              @reference_cues[id] = labels.flat_map do |label|
+                safe_label?(label, limits[:max_cue_bytes]) ? reference_terms(label) : []
+              end.uniq.freeze
+            end
+
+            def grounded_reference?(prior, quote)
+              peers = @references.values.select { |row| row[:kind] == prior[:kind] }
+              candidates = best_matches(peers, quote, review: true) do
+                @previous ? best_matches(peers, @previous) : conversational_matches(peers, quote)
+              end
+              candidates.one? && candidates.first == prior
+            end
+
+            def conversational_matches(rows, text)
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
+              return [] if @reply_omitted
+              return [] unless reference_terms(text.gsub(CONTINUATION, '')).empty?
+
+              current = rows.select { |row| row[:same_thread] }
+              if @previous
+                matches = best_matches(rows, @previous)
+                return matches if matches.any?
+              end
+              return [] unless text.match?(CONTINUATION)
+
+              current.size <= limits[:max_continuation_references] && current.map { |item| item[:topic] }.uniq.one? ? current : []
+            end
+
+            def best_matches(rows, text, review: false, allow_cues: false)
+              return [] if rows.empty?
+
+              query = reference_terms(text)
+              scores = rows.group_by { |row| match_strength(row, query, review, allow_cues) }
+              best = scores.keys.max
+              # Never fall back to a different record when policy rejects a
+              # match or the original wording left multiple candidates tied.
+              return yield if best.zero? && block_given?
+              return [] if best < Legion::Extensions::Agentic::Language.settings[:partner][:min_match_strength]
+
+              matches = scores.fetch(best)
+              filtered = query - @reference_ignored
+              return [] if filtered != query && matches.any? { |row| match_strength(row, filtered, review, allow_cues) < best }
+
+              return [] if best < 4 && matches.map { |row| row[:topic] }.uniq.size > 1
+              return specific_topics(matches) if best == 4 && matches.size > 1
+
+              matches
+            end
+
+            # "Inventory reports" is more specific than "reports". Do not
+            # choose between different topics that each match in full.
+            def specific_topics(rows)
+              by_terms = rows.group_by { |row| reference_terms(row[:topic]) }
+              by_terms.reject do |topic, _|
+                by_terms.keys.any? { |other| other.size > topic.size && (topic - other).empty? }
+              end.values.flatten
+            end
+
+            # Full topic alignment outranks a shared word in the value. A
+            # partial, ambiguous match never authorizes the model's favorite.
+            def match_strength(row, query, review, allow_cues)
+              subject = reference_terms(row[:topic])
+              matches = subject & query
+              return 4 if matches.any? && matches.size == subject.size
+              return 3 if matches.size >= 2
+
+              details = reference_terms(row[:value]) & query
+              return 2 if matches.any? && (query.one? || (details - matches).any?)
+              return 1 if details.size >= 2 || ((review || query.one?) && details.any? { |word| word.size >= 5 })
+
+              if allow_cues
+                contextual = @reference_cues.fetch(row[:id], []) & query
+                return 1 if (contextual | details | matches).size >= 2 && contextual.any?
+              end
+
+              0
+            end
+
+            # Omit cues that could reintroduce an unrelated prior by appending
+            # a novel search term to a word from the human.
+            def supported_query?(label, anchors)
+              words = reference_terms(label)
+              supported = anchors.flat_map { |source| reference_terms(source) } - @reference_ignored
+              return false unless words.intersect?(supported)
+
+              missing = words - supported
+              missing.empty? || @references.values.none? do |row|
+                missing.intersect?(reference_terms(row[:topic]) + reference_terms(row[:value]))
+              end
+            end
+
+            # A restatement can be independent support for the same obstacle,
+            # including a need paraphrased as an opportunity. Mentioning a
+            # record, acknowledging it or relying on the assistant is insufficient.
+            def support?(item, prior)
+              return false unless prior && prior[:kind] != 'goal' && item[:scope] == prior[:scope]
+              return false unless same_meaning_group?(item, prior)
+              return false if item[:evidence].match?(WITHDRAWN) || denied?(item[:evidence]) || copied?(prior[:value], item[:evidence])
+              return false unless grounded_restatement?(item, prior)
+
+              proposed = item[:topic] != '' || item[:value] != ''
+              !proposed || grounded_fact?(item, nil)
+            end
+
+            def same_meaning_group?(item, prior)
+              return true if prior[:kind] == item[:kind]
+
+              prior[:source] == 'inferred' && NEEDS.include?(prior[:kind]) && NEEDS.include?(item[:kind])
+            end
+
+            def grounded_restatement?(item, prior)
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
+              peers = @references.values.select { |row| same_meaning_group?(item, row) }
+              quote = item[:evidence]
+              return false unless best_matches(peers, quote) == [prior]
+
+              seen = reference_terms(quote) - @reference_ignored
+              subject = reference_terms(prior[:topic])
+              detail = reference_terms(prior[:value]) - subject
+              subject.intersect?(seen) && detail.intersect?(seen) && seen.size >= limits[:min_restatement_terms]
+            end
+          end
+        end
+      end
+    end
+  end
+end

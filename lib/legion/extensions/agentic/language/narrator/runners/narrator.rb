@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'time'
+require 'legion/logging/helper'
+require 'legion/extensions/agentic/language/helpers/dream'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,74 +11,75 @@ module Legion
         module Narrator
           module Runners
             module Narrator
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+              # The standalone client and GAIA load this nested runner
+              # before host discovery can inject the Lex helpers.
+              include Legion::Logging::Helper
+              extend self
 
-              def narrate(tick_results: {}, cognitive_state: {}, **)
-                entry = Helpers::Synthesizer.narrate(tick_results: tick_results, cognitive_state: cognitive_state)
-
-                sections_data = build_llm_sections_data(tick_results, cognitive_state) if Helpers::LlmEnhancer.available?
-                if sections_data && meaningful_hash?(sections_data)
-                  llm_result = Helpers::LlmEnhancer.narrate(sections_data: sections_data)
-                  if llm_result
-                    entry = entry.merge(narrative: llm_result, source: :llm)
-                    journal.append(entry)
-                    log.debug "[narrator] mood=#{entry[:mood]} source=llm sections=#{entry[:sections].keys.size}"
-                    return {
-                      narrative: entry[:narrative],
-                      mood:      entry[:mood],
-                      timestamp: entry[:timestamp],
-                      sections:  entry[:sections],
-                      source:    :llm
-                    }
-                  end
+              def narrate(tick_results: {}, cognitive_state: {}, identity: nil, dream_scope: nil, **, &)
+                scope = journal_scope(identity: identity, dream_scope: dream_scope)
+                if cognitive_state[:source] == :dream && cognitive_state.key?(:evidence)
+                  return Legion::Extensions::Agentic::Language::Helpers::Dream.narrate(
+                    journal: journal, scope: scope, tick_results: tick_results, evidence: cognitive_state[:evidence], &
+                  )
                 end
 
-                journal.append(entry)
-                log.debug "[narrator] mood=#{entry[:mood]} sections=#{entry[:sections].keys.size}"
+                Legion::Extensions::Agentic::Language.validate_narrator!(narrator: Legion::Extensions::Agentic::Language.settings[:narrator])
+                entry = Legion::Extensions::Agentic::Language::Narrator::Helpers::Synthesizer.narrate(
+                  tick_results: tick_results, cognitive_state: cognitive_state
+                )
+                sections_data = build_llm_sections_data(tick_results, cognitive_state)
+                if meaningful_hash?(sections_data)
+                  llm_result = Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.narrate(sections_data: sections_data)
+                  entry = entry.merge(narrative: llm_result, source: :llm) if llm_result
+                end
 
-                {
-                  narrative: entry[:narrative],
-                  mood:      entry[:mood],
-                  timestamp: entry[:timestamp],
-                  sections:  entry[:sections]
-                }
+                journal.append(entry.merge(scope: scope))
+                log.debug "[narrator] mood=#{entry[:mood]} sections=#{entry[:sections].keys.size}"
+                entry.slice(:narrative, :mood, :timestamp, :sections, :source).merge(success: true)
               end
 
-              def recent_entries(limit: 10, **)
-                entries = journal.recent(limit: limit)
+              def recent_entries(identity: nil, dream_scope: nil,
+                                 limit: Legion::Extensions::Agentic::Language.settings[:narrator][:recent_entries_limit], **)
+                history = journal.entries(scope: journal_scope(identity: identity, dream_scope: dream_scope))
+                entries = history.last(limit)
                 {
+                  success: true,
                   entries: entries.map { |e| format_entry(e) },
                   count:   entries.size,
-                  total:   journal.size
+                  total:   history.size
                 }
               end
 
-              def entries_since(since:, **)
+              def entries_since(since:, identity: nil, dream_scope: nil, **)
                 timestamp = since.is_a?(Time) ? since : Time.parse(since.to_s)
-                entries = journal.since(timestamp)
+                entries = journal.entries(since: timestamp, scope: journal_scope(identity: identity, dream_scope: dream_scope))
                 {
+                  success: true,
                   entries: entries.map { |e| format_entry(e) },
                   count:   entries.size,
                   since:   timestamp
                 }
               end
 
-              def mood_history(mood: nil, limit: 20, **)
-                entries = mood ? journal.by_mood(mood.to_sym) : journal.entries
-                recent = entries.last(limit)
+              def mood_history(mood: nil, identity: nil, dream_scope: nil,
+                               limit: Legion::Extensions::Agentic::Language.settings[:narrator][:mood_history_limit], **)
+                scope = journal_scope(identity: identity, dream_scope: dream_scope)
+                recent = journal.entries(scope: scope, mood: mood&.to_sym).last(limit)
                 {
+                  success: true,
                   entries: recent.map { |e| { timestamp: e[:timestamp], mood: e[:mood], narrative: e[:narrative] } },
                   count:   recent.size,
                   mood:    mood
                 }
               end
 
-              def current_narrative(**)
-                entry = journal.entries.last
-                return { narrative: 'No cognitive activity recorded yet.', mood: :dormant } unless entry
+              def current_narrative(identity: nil, dream_scope: nil, **)
+                entry = journal.entries(scope: journal_scope(identity: identity, dream_scope: dream_scope)).last
+                return { success: true, narrative: 'No cognitive activity recorded yet.', mood: :dormant } unless entry
 
                 {
+                  success:     true,
                   narrative:   entry[:narrative],
                   mood:        entry[:mood],
                   timestamp:   entry[:timestamp],
@@ -82,14 +87,15 @@ module Legion
                 }
               end
 
-              def narrator_stats(**)
-                stats = journal.stats
-                mood_summary = stats[:moods] || {}
+              def narrator_stats(identity: nil, dream_scope: nil, **)
+                stats = journal.stats(scope: journal_scope(identity: identity, dream_scope: dream_scope))
+                mood_summary = stats[:moods]
                 dominant_mood = mood_summary.max_by { |_, count| count }&.first
 
                 {
-                  journal_size:  journal.size,
-                  capacity:      Helpers::Constants::MAX_JOURNAL_SIZE,
+                  success:       true,
+                  journal_size:  stats[:total],
+                  capacity:      stats[:capacity],
                   dominant_mood: dominant_mood,
                   mood_counts:   mood_summary,
                   oldest:        stats[:oldest],
@@ -99,8 +105,14 @@ module Legion
 
               private
 
+              def journal_scope(identity:, dream_scope:, **)
+                return if identity.nil? && dream_scope.nil?
+
+                [identity.dup.freeze, dream_scope.dup.freeze].freeze
+              end
+
               def journal
-                @journal ||= Helpers::Journal.new
+                @journal ||= Legion::Extensions::Agentic::Language::Narrator::Helpers::Journal.new
               end
 
               def meaningful_hash?(value)
