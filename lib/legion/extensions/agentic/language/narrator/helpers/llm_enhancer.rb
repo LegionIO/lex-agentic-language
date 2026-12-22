@@ -3,7 +3,6 @@
 require 'legion/extensions/agentic/language/settings'
 require 'legion/extensions/agentic/language/version'
 require 'legion/llm'
-require 'timeout'
 
 module Legion
   module Extensions
@@ -43,6 +42,16 @@ module Legion
 
                 prompt = dream_prompt || build_narrate_prompt(sections_data)
                 system = dream_prompt ? DREAM_PROMPT : SYSTEM_PROMPT
+                options = {}
+                if dream_prompt
+                  narrator = Legion::Extensions::Agentic::Language.settings[:narrator]
+                  Legion::Extensions::Agentic::Language.validate_narrator!(narrator: narrator)
+                  limit = narrator[:dream_max_output_tokens]
+                  if limit
+                    host_limit = Legion::LLM.settings&.[](:max_output_tokens)
+                    options[:tokens] = { max: [limit, host_limit].compact.min }
+                  end
+                end
                 client = "lex-agentic-language/#{Legion::Extensions::Agentic::Language::VERSION}"
                 caller = {
                   extension: 'lex-agentic-language', mode: :narrator, operation: :narrate,
@@ -51,18 +60,13 @@ module Legion
                 }
                 response = llm_chat(
                   message: prompt, system: system, caller: caller, debate: false,
-                  tools: [], tool_choice: { mode: :none }
+                  tools: [], tool_choice: { mode: :none }, **options
                 )
                 text = response&.message&.dig(:content)
                 return unless text.is_a?(String) && text.valid_encoding?
 
                 text = text.strip
                 text unless text.empty?
-              rescue Legion::LLM::Errors::InvalidRequest, Legion::LLM::Errors::InvalidRoutingContext, Legion::LLM::Errors::CapabilityUnsupported => e
-                raise e
-              rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
-                handle_exception(e, level: :warn, operation: 'language.narrator.narrate')
-                nil
               end
 
               def build_narrate_prompt(sections_data)

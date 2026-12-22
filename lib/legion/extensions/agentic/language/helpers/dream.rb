@@ -59,12 +59,10 @@ module Legion
                 fingerprints = data[:current].transform_values { |items| Digest::SHA256.hexdigest(json_dump(items)).freeze }.freeze
                 changes = changed_fields(previous: previous, fingerprints: fingerprints, current: current) if previous
                 prompt = compose(data: data, thought: thought, changes: changes, history: history, budget: limits[:dream_prompt_bytes])
-                text = generate(prompt: prompt, history: history)
-                fallback = fallback_text(current: data[:current], history: history) unless text
-                return { success: false, status: :skipped, reason: :repeated_dream } unless text || fallback
+                result = generate(prompt: prompt, history: history, current: data[:current])
+                return result unless result[:success]
 
-                entry = { success: true, timestamp: Time.now.utc, mood: :reflective, sections: { dream: data[:current].keys.freeze }.freeze,
-                          narrative: (text || fallback).freeze, source: text ? :llm : :mechanical }
+                entry = result.merge(timestamp: Time.now.utc, mood: :reflective, sections: { dream: data[:current].keys.freeze }.freeze)
                 # The host commits only after rechecking the owner and evidence.
                 stored = entry.merge(scope: scope, fingerprints: fingerprints)
                 stored[:history_start] = true if !prior_fingerprints.nil? && recent.empty?
@@ -173,10 +171,18 @@ module Legion
                 json_dump(data)
               end
 
-              def generate(prompt:, history:, **)
-                reply = Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.narrate(dream_prompt: prompt)
-                text = prose(text: reply)
-                text if text && !repeat?(text: text, history: history)
+              def generate(prompt:, history:, current:, **)
+                if Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.available?
+                  reply = Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.narrate(dream_prompt: prompt)
+                  text = prose(text: reply)
+                  return { success: false, status: :deferred, reason: :unusable_narration } unless text
+                  return { success: true, narrative: text.freeze, source: :llm } unless repeat?(text: text, history: history)
+                else
+                  text = fallback_text(current: current, history: history)
+                  return { success: true, narrative: text.freeze, source: :mechanical } if text
+                end
+
+                { success: false, status: :skipped, reason: :repeated_dream }
               end
 
               def prose(text:, **)

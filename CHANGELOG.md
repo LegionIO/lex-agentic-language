@@ -10,6 +10,8 @@
 
 ### Fixed
 - Return `nil` from a deferred dream write when journal retention is disabled before recording so the host can distinguish a generated reflection from a stored one.
+- Reserve 32,768 output tokens for dreams by default and honor a smaller host maximum. Set `extensions.agentic.language.narrator.dream_max_output_tokens` to `null` to inherit the host limit.
+- Propagate original inference failures to the job owner. Empty, unsafe and repeated active replies leave the dream journal unchanged. Only offline dreams use the labeled mechanical fallback.
 
 ## [0.1.16] - 2026-12-21
 ### Changed

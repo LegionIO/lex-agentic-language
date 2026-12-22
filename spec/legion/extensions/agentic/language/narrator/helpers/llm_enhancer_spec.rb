@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'timeout'
+
 RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer do
   def response(message:, **)
     Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dialogue', message: message)
@@ -77,6 +79,49 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
       expect(described_class.narrate(sections_data: sections_data)).to be_nil
     end
 
+    it 'reserves output for dreams only and passes the complete prompt without a routing override' do
+      prompt = '試験結果' * 20_000
+      requests = []
+      allow(Legion::LLM).to receive(:chat) do |**options|
+        requests << options
+        response(message: { content: 'One observation.' })
+      end
+      Legion::Settings.with_overlay(llm: { max_output_tokens: 64_000 }) do
+        described_class.narrate(dream_prompt: prompt)
+        described_class.narrate(sections_data: sections_data)
+      end
+      expect(requests.size).to eq(2)
+      expect(requests.first).to include(message: prompt, tokens: { max: 32_768 }, tools: [], tool_choice: { mode: :none }, debate: false)
+      expect(requests.first.slice(:model, :provider, :tier, :instance).compact).to be_empty
+      expect(requests.last).not_to have_key(:tokens)
+    end
+
+    it 'uses the smaller live host limit and omits tokens entirely for an inherited budget' do
+      requests = []
+      allow(Legion::LLM).to receive(:chat) do |**options|
+        requests << options
+        response(message: { content: 'A result.' })
+      end
+      [2048, 8192, nil].each do |limit|
+        config = { agentic: { language: { narrator: { dream_max_output_tokens: limit } } } }
+        Legion::Settings.with_overlay(extensions: config, llm: { max_output_tokens: 4096 }) do
+          described_class.narrate(dream_prompt: 'Current evidence')
+        end
+      end
+      expect(requests.map { |options| options[:tokens] }).to eq([{ max: 2048 }, { max: 4096 }, nil])
+      expect(requests.last).not_to have_key(:tokens)
+    end
+
+    it 'rejects malformed dream budgets before dispatch' do
+      expect(Legion::LLM).not_to receive(:chat)
+      [0, -1, 2.5, '4096', false].each do |limit|
+        settings = { agentic: { language: { narrator: { dream_max_output_tokens: limit } } } }
+        Legion::Settings.with_overlay(extensions: settings) do
+          expect { described_class.narrate(dream_prompt: 'Current evidence') }.to raise_error(ArgumentError, /dream_max_output_tokens/)
+        end
+      end
+    end
+
     context 'when LLM returns nil response' do
       it 'returns nil' do
         allow(Legion::LLM).to receive(:chat).and_return(nil)
@@ -88,21 +133,15 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
 
     context 'when an error occurs' do
       before do
-        allow(Legion::LLM).to receive(:chat).and_raise(IOError, 'connection failed')
         allow(described_class).to receive(:handle_exception)
       end
 
-      it 'reports each original provider failure at warning level' do
-        2.times { expect(described_class.narrate(sections_data: sections_data)).to be_nil }
-        expect(described_class).to have_received(:handle_exception)
-          .with(an_instance_of(IOError), level: :warn, operation: 'language.narrator.narrate').twice
-      end
-
-      it 'reports the original gateway exception and allows mechanical narration' do
-        error = Legion::LLM::ProviderError.new('test failure')
-        allow(Legion::LLM).to receive(:chat).and_raise(error)
-        expect(described_class.narrate(sections_data: sections_data)).to be_nil
-        expect(described_class).to have_received(:handle_exception).with(error, level: :warn, operation: 'language.narrator.narrate').once
+      it 'propagates the original transport and provider failures to the job owner' do
+        [IOError.new('connection failed'), Timeout::Error.new('timeout'), Legion::LLM::ProviderError.new('test failure')].each do |error|
+          allow(Legion::LLM).to receive(:chat).and_raise(error)
+          expect { described_class.narrate(sections_data: sections_data) }.to(raise_error { |raised| expect(raised).to equal(error) })
+        end
+        expect(described_class).not_to have_received(:handle_exception)
       end
 
       it 'propagates invalid request, routing and capability contracts' do

@@ -30,8 +30,14 @@ module Legion
                 )
                 sections_data = build_llm_sections_data(tick_results, cognitive_state)
                 if meaningful_hash?(sections_data)
-                  llm_result = Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.narrate(sections_data: sections_data)
-                  entry = entry.merge(narrative: llm_result, source: :llm) if llm_result
+                  if Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.available?
+                    llm_result = Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.narrate(sections_data: sections_data)
+                    return { success: false, status: :deferred, reason: :unusable_narration } unless llm_result
+
+                    entry = entry.merge(narrative: llm_result, source: :llm)
+                  else
+                    entry[:source] = :mechanical
+                  end
                 end
 
                 journal.append(entry.merge(scope: scope))

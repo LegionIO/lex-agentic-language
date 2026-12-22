@@ -53,7 +53,7 @@ module Legion
           {
             narrator: {
               max_journal_size: JOURNAL_SIZE_RANGE.end, recent_entries_limit: 10, mood_history_limit: 20,
-              dream_history_limit: 12, dream_item_limit: 16,
+              dream_history_limit: 12, dream_item_limit: 16, dream_max_output_tokens: 32_768,
               dream_item_bytes: nil, dream_narrative_bytes: nil, dream_prompt_bytes: nil,
               missing_metrics: {
                 valence: 0.0, arousal: 0.5, curiosity: 0.0, confidence: 0.0, memory_health: 1.0, reflection_health: 1.0
@@ -81,7 +81,7 @@ module Legion
 
             raise ArgumentError, "#{key} must be an integer in #{JOURNAL_SIZE_RANGE}"
           end
-          %i[dream_item_limit dream_item_bytes dream_narrative_bytes dream_prompt_bytes].each do |key|
+          %i[dream_item_limit dream_item_bytes dream_narrative_bytes dream_prompt_bytes dream_max_output_tokens].each do |key|
             next if key != :dream_item_limit && narrator[key].nil?
 
             raise ArgumentError, "#{key} must be a positive integer" unless narrator[key].is_a?(Integer) && narrator[key].positive?

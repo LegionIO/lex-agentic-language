@@ -189,6 +189,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
   end
 
   it 'does not report a removed category when only the prompt budget omitted its text' do
+    replies.push('A first result.', 'The check is pending.')
     observations = ['Earlier reading.']
     dream(evidence: { questions: [question], observations: observations })
     prior = last_fingerprints
@@ -294,9 +295,30 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
   it 'does not append echoes or turn mechanical counters into prose' do
     replies.push('A past idea.', ' A PAST idea! ', 'A past idea.')
     dream
-    expect(dream).to include(source: :mechanical, narrative: question)
-    expect(dream).to include(status: :skipped, reason: :repeated_dream)
-    expect(client.journal.size).to eq(2)
+    2.times { expect(dream).to eq(success: false, status: :skipped, reason: :repeated_dream) }
+    expect(client.journal.size).to eq(1)
+  end
+
+  it 'does not offer a journal commit after an active routing failure or provider outage' do
+    rejection = Struct.new(:kind, :reason).new(:context_rejected, 'insufficient context')
+    routing_error = Legion::LLM::Errors::RoutingRejected.new(rejection: rejection)
+    [routing_error, Legion::LLM::ProviderError.new('unavailable'), IOError.new('connection lost')].each do |error|
+      allow(Legion::LLM).to receive(:chat).and_raise(error)
+      expect do
+        client.narrate(identity: 'one', dream_scope: 'project-a', cognitive_state: { source: :dream, evidence: { questions: [question] } }) do
+          raise 'unexpected journal callback'
+        end
+      end.to(raise_error { |raised| expect(raised).to equal(error) })
+      expect(client.journal.size).to eq(0)
+    end
+  end
+
+  it 'defers an empty live answer with no successful write and permits the next scheduled retry' do
+    replies.push(nil, 'A fresh response.')
+    expect(dream).to eq(success: false, status: :deferred, reason: :unusable_narration)
+    expect(client.journal.size).to eq(0)
+    expect(dream).to include(success: true, source: :llm, narrative: 'A fresh response.')
+    expect(client.journal.size).to eq(1)
   end
 
   it 'keeps the current question when the byte limit rules out prior prose' do
@@ -345,8 +367,10 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     limits = { text_bytes: 40, result_bytes: 80 }
     Legion::Settings.with_overlay(extensions: { agentic: { defense: { conversation_boundary: limits } } }) do
       replies << ('Inadmissible. ' * 10)
-      expect(dream(evidence: { questions: ['A valid check?', 'Oversized statement. ' * 5] })).to include(source: :mechanical)
+      expect(dream(evidence: { questions: ['A valid check?', 'Oversized statement. ' * 5] }))
+        .to eq(success: false, status: :deferred, reason: :unusable_narration)
       expect(prompts.last[:current]).to eq(questions: ['A valid check?'])
+      expect(client.journal.size).to eq(0)
     end
   end
 

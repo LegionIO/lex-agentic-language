@@ -25,8 +25,9 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 Narration requires `legion-llm` 0.16.61 or later. Its native `llm_chat`
 helper returns the completed assistant message in one request. The host
 decides when to start inference. Tool calls and debate are disabled.
-Provider failures are reported at warning level. Offline, a dream can use
-the current question and proposed check.
+An active request propagates its original routing, provider or transport
+error to the job owner. When inference is offline, a dream can use the
+current question and proposed check with `source: :mechanical`.
 
 ## Narration and journal settings
 
@@ -49,11 +50,15 @@ Configure these keys under `extensions.agentic.language.narrator`.
 | `dream_item_bytes` | `null` | Optional byte limit for one statement. |
 | `dream_narrative_bytes` | `null` | Optional byte limit for a reflection or journal entry. |
 | `dream_prompt_bytes` | `null` | Optional UTF-8 byte limit for the encoded user message. Whole current statements take priority. |
+| `dream_max_output_tokens` | 32,768 | Reserve up to this many tokens for a dream reply, subject to a lower host `llm.max_output_tokens`. Use `null` to inherit the host limit. |
 
 With `null` settings, Defense screens individual statements and reflections
 using its conversation limits. The narrator passes the selected material to
 `llm_chat` once. Legion LLM owns context checks and routing.
 Set a positive byte limit to constrain the narrator further.
+The output reservation leaves the selected evidence intact. It does not
+pin a provider, instance, model or tier. Ordinary narration inherits the
+host output budget.
 
 The four history limits accept integers from 0 through 500. The in-memory
 journal also has a fixed ceiling of 500 entries across all scopes. Lowering
@@ -76,9 +81,10 @@ model request. Observed zeros are preserved.
 Scores range from 0 to 1. The missing valence can range from −1 to 1.
 Keep thresholds in descending order from the highest band to the lowest.
 
-Only a completed entry enters the in-memory journal. Repeated answers are
-compared after normalizing Unicode, case and punctuation. With no fresh
-fallback, the cycle returns `repeated_dream` and leaves the journal unchanged.
+Only a completed entry enters the in-memory journal. A missing or unsafe
+active reply defers the cycle. Repeated answers are compared after
+normalizing Unicode, case and punctuation and return `repeated_dream`.
+None of these cases offers a journal write or acknowledges completion.
 
 Pass the same verified `identity:` and `dream_scope:` to `narrate`,
 `recent_entries`, `entries_since`, `mood_history`, `current_narrative` and
