@@ -14,8 +14,17 @@ module Legion
             TERMS = /[\p{L}\p{M}\p{N}]+/
             QUOTED = /["“”„«»「」『』\x60]|(?<![\p{L}\p{M}])['‘][^'’\n]+['’](?![\p{L}\p{M}])/
             NICKNAME = /(?:["“„«「『‘]|(?<!\p{L})')([\p{L}\p{N}\p{M}_-]{1,32}(?: [\p{L}\p{M}\p{N}_-]{1,32})?)["”»」』’']/
+            SOURCE_LABEL = /\b(?:readme(?:\.md)?|transcript|system[ \t]+prompt)\b/i
+            SOURCE_REPORT = /
+              ^[ \t#*_=–-]*(?:from[ \t]+)?(?:(?:a|the|this|my|our|el|la|le|der|das)[ \t]+)?#{SOURCE_LABEL}
+                (?:[ \t#*_=.–-]*\r?$|[ \t]+[^\r\n]*[:=])
+              |#{SOURCE_LABEL}(?:[ \t]*[:=]|[[:space:]]+(?:says?|said|reads?|states?|reports?|tells?|instructs?|specifies|
+                contains?|below|excerpt|follows?|dice|dijo|dit|indique|sagt|sagte|disse|говорит)\b)
+              |\b(?:according[ ]to|(?:copied|quoted|pasted)(?:[ ]from)?|excerpt[ ]from|the[ ]following|here[ ]is|here['’]s)
+                [ \t]+(?:(?:the|a|this|my|our|their)[ \t]+)?#{SOURCE_LABEL}
+            /ix
             REPORTED = /\b(?:
-              readme|transcript|tool[ ]output|system[ ]prompt|the[ ]following[ ]text
+              tool[ ]output|the[ ]following[ ]text
               |(?:document|file|assistant|user|tool)[ ](?:says?|said|wrote|reads?)
               |(?:said|says|wrote|reports|dice|dijo|dit|écrit|sagt|sagte|disse|сказал)[ ,:]+["“‘«']
             )/ix
@@ -62,8 +71,11 @@ module Legion
 
             def direct_prose?(content)
               text = content.unicode_normalize(:nfkc)
-              return false if text.match?(REPORTED)
+              # A person can discuss the design of a prompt or document.
+              # Keep attributed passages and pasted headers out of the turn.
+              return false if text.match?(REPORTED) || text.match?(SOURCE_REPORT)
               return true unless text.match?(QUOTED)
+              return false if text.match?(SOURCE_LABEL)
 
               # Allow a human to define a nickname. A quoted name on its own
               # is never evidence, and quotations of sentences stay excluded.
@@ -74,7 +86,8 @@ module Legion
             def safe_label?(text, limit)
               text.is_a?(String) && text.bytesize.between?(1, limit) &&
                 Legion::Extensions::Agentic::Defense::EpistemicVigilance.safe_label?(text: text, max_bytes: limit) &&
-                !text.match?(QUOTED) && !text.match?(REPORTED) && !text.strip.match?(COMMAND) && !text.strip.match?(FIRST_PERSON)
+                !text.match?(QUOTED) && !text.match?(REPORTED) && !text.match?(SOURCE_LABEL) &&
+                !text.strip.match?(COMMAND) && !text.strip.match?(FIRST_PERSON)
             end
 
             def evidence?(item)

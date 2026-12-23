@@ -3,6 +3,7 @@
 ## [0.1.24] - 2026-12-23
 
 ### Fixed
+- Let people discuss a system prompt, README or transcript in their own words, including multi-paragraph turns. Keep source headings, reported content, tool output and quoted passages out of interpretation. The existing restrictions on retained labels still apply.
 - Send a repeated inferred need or opportunity through the existing corroboration review when the interpreter describes it as a new assertion. An exact repeat, a punctuation change or a paraphrase can support one scoped prior only after grounding and an affirmative vote. Memory still counts independent conversations. A one-turn priority adds no such evidence.
 
 ## [0.1.23] - 2026-12-23
