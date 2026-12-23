@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.18
+**Version**: 0.1.19
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -53,6 +53,7 @@ Configure these keys under `extensions.agentic.language.narrator`.
 | `dream_item_limit` | 16 | Maximum statements per evidence category. |
 | `dream_item_bytes` | `null` | Optional byte limit for one statement. |
 | `dream_narrative_bytes` | `null` | Optional byte limit for a reflection or journal entry. |
+| `dream_inquiry_bytes` | 768 | Maximum UTF-8 bytes for each of the objective, question and countercheck in a personal review. Zero disables the proposal. |
 | `dream_prompt_bytes` | `null` | Optional UTF-8 byte limit for the encoded user message. Whole current statements take priority. |
 | `dream_max_output_tokens` | 32,768 | Reserve up to this many tokens for a dream reply, subject to a lower host `llm.max_output_tokens`. Use `null` to inherit the host limit. |
 
@@ -155,6 +156,32 @@ Self may nominate a current question or next check in a mechanical reflection.
 Language includes the tentative field and zero-based index in the one narration
 request only when the same screened item remains at that position in the
 final prompt. Mechanical prose, failed phases and invalidated checks stay out.
+
+### Asking about an open hypothesis
+
+The host can nominate one unresolved idea that has support from the person's
+own words. Pass the exact text from the one-element `evidence[:hypotheses]`
+array in `cognitive_state[:inquiry]`. This requires a verified identity and
+dream scope. A missing, ambiguous or screened-out hypothesis leaves the
+ordinary narration request unchanged.
+
+Language adds a JSON schema to the same `llm_chat` call. It asks for a
+neutral question in the person's language and a specific observation that
+could disprove the idea. The model can abstain by leaving the three proposal
+fields blank. Older replies containing plain prose still work.
+
+When a proposal passes screening, the host's journal callback receives
+`entry[:inquiry]` with `objective`, `question` and `countercheck`. The
+narrator checks for three distinct, single-line strings and a single question.
+Each must also fit any smaller item or narrative limit and pass Defense's
+label checks. A valid narrative is still usable when a proposal fails.
+The host can call
+`Legion::Extensions::Agentic::Language::Helpers::Dream.valid_inquiry?(inquiry:)`
+to recheck an earlier proposal under the current limits.
+
+The host still decides whether the question is relevant and whether to
+show it. A proposal alone creates no new fact about the person, performs
+no action, and grants no permission.
 
 ### Local dream review
 

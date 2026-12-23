@@ -34,32 +34,37 @@ module Legion
                 metrics and recap. Give enough detail to explain the evidence and uncertainty. Use the language of the current material.
               PROMPT
 
+              INQUIRY_PROMPT = <<~PROMPT
+                Return one JSON object. Put your journal entry in narrative.
+                The sole current.hypotheses item is an unresolved possibility. It may be wrong.
+                If asking could materially improve the next decision, use the person's language for three short fields.
+                In objective, identify the uncertainty to resolve. In question, write one neutral open question
+                you could say to the person directly. Avoid suggesting an answer or presuming they agree.
+                In countercheck, name a concrete future observation that would contradict the hypothesis.
+                Phrase both the objective and countercheck as statements.
+                Give each field one line, at most %<bytes>d UTF-8 bytes. If there is no useful question,
+                return empty strings for all three fields. Never request permission or report an answer as fact.
+              PROMPT
+
               extend Legion::LLM::Helper
 
               module_function
 
               def available?(**) = llm_connected?
 
-              def narrate(sections_data: {}, dream_prompt: nil, **)
+              def narrate(sections_data: {}, dream_prompt: nil, inquiry_bytes: nil, **)
                 return unless available?
 
                 prompt = dream_prompt || build_narrate_prompt(sections_data)
                 input_bytes = prompt.bytesize if prompt.is_a?(String)
-                options = {}
                 if dream_prompt
-                  system = DREAM_PROMPT
                   operation = :dream_narration
                   prompt_bytes = input_bytes
-                  narrator = Legion::Extensions::Agentic::Language.settings[:narrator]
-                  Legion::Extensions::Agentic::Language.validate_narrator!(narrator: narrator)
-                  limit = narrator[:dream_max_output_tokens]
-                  if limit
-                    host_limit = Legion::LLM.settings&.[](:max_output_tokens)
-                    options[:tokens] = { max: [limit, host_limit].compact.min }
-                  end
+                  system, options = dream_request(inquiry_bytes: inquiry_bytes)
                 else
-                  system = SYSTEM_PROMPT
                   operation = :narration
+                  system = SYSTEM_PROMPT
+                  options = {}
                 end
                 client = "lex-agentic-language/#{Legion::Extensions::Agentic::Language::VERSION}"
                 caller = {
@@ -90,6 +95,26 @@ module Legion
                   log.warn "action=dream_model status=interrupted prompt_bytes=#{prompt_bytes} duration_ms=#{duration}"
                 end
               end
+
+              def dream_request(inquiry_bytes:, **)
+                narrator = Legion::Extensions::Agentic::Language.settings[:narrator]
+                Legion::Extensions::Agentic::Language.validate_narrator!(narrator: narrator)
+                options = {}
+                limit = narrator[:dream_max_output_tokens]
+                if limit
+                  host_limit = Legion::LLM.settings[:max_output_tokens]
+                  options[:tokens] = { max: [limit, host_limit].compact.min }
+                end
+                return [DREAM_PROMPT, options] unless inquiry_bytes
+
+                properties = { narrative: { type: 'string' } }
+                %i[objective question countercheck].each do |field|
+                  properties[field] = { type: 'string', maxLength: inquiry_bytes }
+                end
+                options[:schema] = { type: 'object', properties: properties, required: properties.keys.map(&:to_s), additionalProperties: false }
+                [DREAM_PROMPT + format(INQUIRY_PROMPT, bytes: inquiry_bytes), options]
+              end
+              private_class_method :dream_request
 
               def narration_text(response:, **)
                 return [nil, :invalid_response] unless response.is_a?(Legion::LLM::Inference::Response)

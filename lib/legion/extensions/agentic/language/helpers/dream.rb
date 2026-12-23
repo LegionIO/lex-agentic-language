@@ -7,6 +7,7 @@ require 'legion/logging/helper'
 require 'legion/settings/helper'
 require 'legion/extensions/agentic/defense/epistemic_vigilance'
 require 'legion/extensions/agentic/language/settings'
+require 'legion/extensions/agentic/language/partner_signals'
 require 'legion/extensions/agentic/language/narrator/helpers/llm_enhancer'
 
 module Legion
@@ -61,7 +62,31 @@ module Legion
                 data.fetch(:current)
               end
 
-              def narrate(tick_results:, evidence:, journal:, scope:, prior_fingerprints: nil, prior_narrations: nil, prepared_narrative: NOT_PREPARED, **, &)
+              # The owner rechecks the same live admission rules before showing
+              # an earlier proposal. This validates text, never a human choice.
+              def valid_inquiry?(inquiry:, **)
+                return false unless inquiry.is_a?(Hash) && inquiry.size == 3
+
+                limits = settings[:narrator]
+                Legion::Extensions::Agentic::Language.validate_narrator!(narrator: limits)
+                limit = inquiry_limit(limits: limits)
+                return false unless limit.positive?
+
+                items = inquiry.values_at(:objective, :question, :countercheck)
+                return false unless items.all? do |text|
+                  text.is_a?(String) && Legion::Extensions::Agentic::Defense::EpistemicVigilance.safe_label?(text: text, max_bytes: limit) &&
+                  text == text.strip && text.match?(/\p{L}/)
+                end
+
+                marks = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUESTIONS
+                question = inquiry[:question].delete_prefix('¿')
+                return false if inquiry[:objective].match?(marks) || inquiry[:countercheck].match?(marks)
+
+                question.scan(marks).one? && question[-1].match?(marks) && items.map { |text| words(text: text) }.uniq.size == items.size
+              end
+
+              def narrate(tick_results:, evidence:, journal:, scope:, prior_fingerprints: nil, prior_narrations: nil,
+                          prepared_narrative: NOT_PREPARED, **context, &)
                 prepared = !prepared_narrative.equal?(NOT_PREPARED)
                 return { success: false, status: :skipped, reason: :invalid_journal_context } if prepared && scope
 
@@ -85,7 +110,8 @@ module Legion
                            thought = reflection_input(result: tick_results[:dream_reflection], evidence: evidence, packed: data[:current])
                            changes = changed_fields(previous: previous, fingerprints: fingerprints, current: current) if previous
                            prompt = compose(data: data, thought: thought, changes: changes, history: history, budget: limits[:dream_prompt_bytes])
-                           generate(prompt: prompt, history: history, current: data[:current], capacity: capacity)
+                           bytes = inquiry_budget(cue: context[:inquiry], scope: scope, evidence: evidence, packed: data[:current], limits: limits)
+                           generate(prompt: prompt, history: history, current: data[:current], capacity: capacity, inquiry_bytes: bytes)
                          end
                 unless result[:success]
                   log.debug { "action=dream_narration status=#{result[:status]} reason=#{result[:reason]}" }
@@ -98,10 +124,25 @@ module Legion
 
               private
 
+              def inquiry_limit(limits:, **)
+                limits.values_at(:dream_item_bytes, :dream_narrative_bytes, :dream_inquiry_bytes).compact.min
+              end
+
+              # The cue never adds material to the prompt. Both the raw and
+              # final projections must designate exactly the same hypothesis.
+              def inquiry_budget(cue:, scope:, evidence:, packed:, limits:, **)
+                return unless cue.is_a?(String) && valid_scope?(scope: scope) && limits[:max_journal_size].positive?
+                return unless evidence[:hypotheses] == [cue] && packed[:hypotheses] == [cue]
+
+                bytes = inquiry_limit(limits: limits)
+                bytes if bytes.positive?
+              end
+
               def journal_entry(result:, journal:, scope:, capacity:, fingerprints:, history_start:, **)
-                entry = result.merge(timestamp: Time.now.utc.freeze, mood: :reflective, sections: { dream: fingerprints.keys.freeze }.freeze)
+                entry = result.except(:inquiry).merge(timestamp: Time.now.utc.freeze, mood: :reflective, sections: { dream: fingerprints.keys.freeze }.freeze)
                 # The host commits only after rechecking the owner and evidence.
                 stored = entry.merge(scope: scope, fingerprints: fingerprints)
+                stored[:inquiry] = result[:inquiry] if result[:inquiry]
                 stored[:history_start] = true if history_start
                 stored.freeze
                 record = ->(&commit) { journal.append(stored, &commit) if capacity.positive? }
@@ -153,8 +194,12 @@ module Legion
                 [recent.map { |entry| entry[:narrative] }, latest]
               end
 
+              def valid_scope?(scope:, **)
+                scope.is_a?(Array) && scope.size == 2 && scope.all? { |id| id.is_a?(String) && id.valid_encoding? && !id.strip.empty? }
+              end
+
               def scoped_fingerprints?(scope:, prior:, **)
-                return false unless scope.is_a?(Array) && scope.size == 2 && scope.all? { |id| id.is_a?(String) && id.valid_encoding? && !id.strip.empty? }
+                return false unless valid_scope?(scope: scope)
                 return false unless prior.is_a?(Hash) && prior.size.between?(1, FIELDS.size)
 
                 prior.all? do |field, digest|
@@ -216,14 +261,22 @@ module Legion
                 json_dump(data)
               end
 
-              def generate(prompt:, history:, current:, capacity:, **)
+              def generate(prompt:, history:, current:, capacity:, inquiry_bytes:, **)
                 log.debug do
                   "action=dream_narration status=prepared fields=#{current.size} items=#{current.values.sum(&:size)} " \
-                    "history_candidates=#{history.size} prompt_bytes=#{prompt.bytesize} retention=#{capacity}"
+                    "history_candidates=#{history.size} prompt_bytes=#{prompt.bytesize} retention=#{capacity} inquiry=#{!inquiry_bytes.nil?}"
                 end
                 if Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.available?
-                  reply = Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.narrate(dream_prompt: prompt)
-                  return screened_reply(text: reply, history: history, source: :llm)
+                  reply = Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.narrate(
+                    dream_prompt: prompt, inquiry_bytes: inquiry_bytes
+                  )
+                  return screened_reply(text: reply, history: history, source: :llm) unless inquiry_bytes
+
+                  text, proposal = inquiry_response(text: reply, requested_limit: inquiry_bytes)
+                  result = screened_reply(text: text, history: history, source: :llm)
+                  result[:inquiry] = proposal if result[:success] && proposal
+                  log.debug { "action=dream_inquiry status=#{result[:inquiry] ? :proposed : :withheld}" }
+                  return result
                 end
 
                 log.debug 'action=dream_narration source=mechanical reason=model_offline'
@@ -231,6 +284,33 @@ module Legion
                 return { success: true, narrative: text.freeze, source: :mechanical } if text
 
                 { success: false, status: :skipped, reason: :repeated_dream }
+              end
+
+              # A provider can return ordinary prose even when a schema was
+              # requested. Keep that prose without inferring a question from it.
+              def inquiry_response(text:, requested_limit:, **)
+                return [text, nil] unless text.is_a?(String) && serialized?(text: text)
+
+                body = text.sub(/\A```(?:json)?\s*/i, '').sub(/\s*```\z/, '')
+                value = json_load(body)
+                return [nil, nil] unless value.is_a?(Hash)
+
+                narrative = value[:narrative]
+                return [nil, nil] unless narrative.is_a?(String) && !serialized?(text: narrative.strip)
+
+                proposal = value.except(:narrative)
+                return [narrative, nil] unless valid_inquiry?(inquiry: proposal)
+                return [narrative, nil] if proposal.values.any? { |item| item.bytesize > requested_limit }
+
+                [narrative, proposal.transform_values(&:freeze).freeze]
+              rescue Legion::JSON::ParseError => e
+                handle_exception(e, level: :warn, operation: :parse_dream_inquiry)
+                [nil, nil]
+              end
+
+              def serialized?(text:, **)
+                text.start_with?('{', '[', '"', '```') || %w[true false null].include?(text) ||
+                  text.match?(/"(?:narrative|objective|question|countercheck)"\s*:/)
               end
 
               def screened_reply(text:, history:, source:, **)
@@ -258,8 +338,12 @@ module Legion
               end
 
               def repeat?(text:, history:, **)
-                words = text.unicode_normalize(:nfkc).downcase(:fold).scan(/[\p{L}\p{M}\p{N}]+/)
-                history.any? { |last| last.unicode_normalize(:nfkc).downcase(:fold).scan(/[\p{L}\p{M}\p{N}]+/) == words }
+                current = words(text: text)
+                history.any? { |last| words(text: last) == current }
+              end
+
+              def words(text:, **)
+                text.unicode_normalize(:nfkc).downcase(:fold).scan(/[\p{L}\p{M}\p{N}]+/)
               end
             end
           end

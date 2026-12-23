@@ -55,7 +55,7 @@ module Legion
             narrator: {
               max_journal_size: JOURNAL_SIZE_RANGE.end, recent_entries_limit: 10, mood_history_limit: 20,
               dream_history_limit: 12, dream_item_limit: 16, dream_max_output_tokens: 32_768,
-              dream_item_bytes: nil, dream_narrative_bytes: nil, dream_prompt_bytes: nil,
+              dream_item_bytes: nil, dream_narrative_bytes: nil, dream_prompt_bytes: nil, dream_inquiry_bytes: 768,
               missing_metrics: {
                 valence: 0.0, arousal: 0.5, curiosity: 0.0, confidence: 0.0, memory_health: 1.0, reflection_health: 1.0
               },
@@ -87,6 +87,9 @@ module Legion
             next if key != :dream_item_limit && narrator[key].nil?
 
             raise ArgumentError, "#{key} must be a positive integer" unless narrator[key].is_a?(Integer) && narrator[key].positive?
+          end
+          unless narrator[:dream_inquiry_bytes].is_a?(Integer) && narrator[:dream_inquiry_bytes] >= 0
+            raise ArgumentError, 'dream_inquiry_bytes must be a nonnegative integer'
           end
 
           prose = narrator[:prose_thresholds]

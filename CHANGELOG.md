@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.19] - 2026-12-23
+
+### Added
+- A personal dream with one eligible, unresolved hypothesis can propose a neutral question and a concrete way to challenge that interpretation. Use the existing narrator request with a native JSON schema, keeping ordinary, prepared and public narration unchanged.
+- Restrict the proposal to the host's frozen journal receipt. Plain text or an explicit abstention can still supply a valid journal entry. An unusable or repeated entry supplies no proposal.
+- Configure the UTF-8 byte budget for each proposal field with `extensions.agentic.language.narrator.dream_inquiry_bytes`. The default is 768. Zero disables proposals.
+
 ## [0.1.18] - 2026-12-23
 
 ### Added

@@ -22,7 +22,8 @@ module Legion
                 if cognitive_state[:source] == :dream && cognitive_state.key?(:evidence)
                   return Legion::Extensions::Agentic::Language::Helpers::Dream.narrate(
                     journal: journal, scope: scope, tick_results: tick_results, evidence: cognitive_state[:evidence],
-                    prior_fingerprints: prior_fingerprints, prior_narrations: prior_narrations, prepared_narrative: prepared_narrative, &
+                    prior_fingerprints: prior_fingerprints, prior_narrations: prior_narrations, prepared_narrative: prepared_narrative,
+                    inquiry: cognitive_state[:inquiry], &
                   )
                 end
                 unless prepared_narrative.equal?(Legion::Extensions::Agentic::Language::Helpers::Dream::NOT_PREPARED)
