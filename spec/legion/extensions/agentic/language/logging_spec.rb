@@ -194,6 +194,33 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'decision logging' do
 
     after { described_class.bind_dream_review!(handler: nil) }
 
+    it 'emits one native marker before each regular and queued dream call with the exact UTF-8 sizes' do
+      expected = []
+      allow(Legion::LLM).to receive(:chat) do |message:, system:, **|
+        name = expected.empty? ? :narration : :dream_narration
+        expected << "action=gaia_llm_call source=lex-agentic-language operation=#{name} api=chat " \
+                    "input_bytes=#{message.bytesize} system_bytes=#{system.bytesize}"
+        expect(messages(:unknown)).to eq(expected)
+        Legion::LLM::Inference::Response.build(request_id: 'test', conversation_id: 'test',
+                                               message: { role: :assistant, content: answer }, stop: { reason: :end_turn })
+      end
+      client = Legion::Extensions::Agentic::Language::Narrator::Client.new
+      client.narrate(cognitive_state: { curiosity: { top_question: '¿Qué falta?' } })
+      runner.review(operation_id: operation)
+      expect(Legion::LLM).to have_received(:chat).twice
+      expect(messages(:unknown)).to eq(expected)
+    end
+
+    it 'emits no model marker for an empty turn, a screened dream or offline narration' do
+      client = Legion::Extensions::Agentic::Language::Narrator::Client.new
+      client.narrate
+      client.narrate(cognitive_state: { source: :dream, evidence: { questions: [''] } })
+      allow(Legion::LLM).to receive(:started?).and_return(false)
+      runner.review(operation_id: operation)
+      expect(Legion::LLM).not_to have_received(:chat)
+      expect(messages(:unknown)).to be_empty
+    end
+
     it 'separates actual model time from commit and records one terminal receipt' do
       expect(runner.review(operation_id: operation, task_id: 9)).to eq(success: true, status: :reviewed)
       expect(messages(:debug)).to include(a_string_including('action=dream_narration status=prepared fields=1 items=1'))
@@ -206,6 +233,7 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'decision logging' do
       failure = IOError.new('transport-canary')
       allow(Legion::LLM).to receive(:chat).and_raise(failure)
       expect { runner.review(operation_id: operation) }.to(raise_error { |raised| expect(raised).to equal(failure) })
+      expect(messages(:unknown)).to contain_exactly(a_string_including('operation=dream_narration api=chat'))
       expect(messages(:warn)).to include(a_string_including('action=dream_model status=interrupted', 'duration_ms='))
       expect(events.inspect).not_to include('transport-canary', 'status=reviewed')
     end

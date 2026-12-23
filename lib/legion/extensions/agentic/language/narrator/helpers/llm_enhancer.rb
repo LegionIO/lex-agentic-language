@@ -41,9 +41,12 @@ module Legion
                 return unless available?
 
                 prompt = dream_prompt || build_narrate_prompt(sections_data)
-                system = dream_prompt ? DREAM_PROMPT : SYSTEM_PROMPT
+                input_bytes = prompt.bytesize if prompt.is_a?(String)
                 options = {}
                 if dream_prompt
+                  system = DREAM_PROMPT
+                  operation = :dream_narration
+                  prompt_bytes = input_bytes
                   narrator = Legion::Extensions::Agentic::Language.settings[:narrator]
                   Legion::Extensions::Agentic::Language.validate_narrator!(narrator: narrator)
                   limit = narrator[:dream_max_output_tokens]
@@ -51,6 +54,9 @@ module Legion
                     host_limit = Legion::LLM.settings&.[](:max_output_tokens)
                     options[:tokens] = { max: [limit, host_limit].compact.min }
                   end
+                else
+                  system = SYSTEM_PROMPT
+                  operation = :narration
                 end
                 client = "lex-agentic-language/#{Legion::Extensions::Agentic::Language::VERSION}"
                 caller = {
@@ -58,7 +64,8 @@ module Legion
                   class: name, client: client, user_agent: client,
                   requested_by: { type: :service, identity: 'gaia:mind', credential: :internal }
                 }
-                prompt_bytes = prompt.bytesize if dream_prompt.is_a?(String)
+                log.unknown "action=gaia_llm_call source=lex-agentic-language operation=#{operation} " \
+                            "api=chat input_bytes=#{input_bytes || :unknown} system_bytes=#{system.bytesize}"
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC) if prompt_bytes
                 response = llm_chat(
                   message: prompt, system: system, caller: caller, debate: false,

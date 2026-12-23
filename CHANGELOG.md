@@ -2,6 +2,7 @@
 
 ## [0.1.17] - 2026-12-22
 ### Added
+- Emit one native `log.unknown` call marker with input and system byte counts before each narration or dream model request. Skips and offline fallbacks emit none.
 - Let hosts call `PartnerInsights#eligible?` before queuing interpretation. It reuses the screened turn and checks the settings revision without building the request.
 - Interpret a direct reply to one delivered question in its original language. Require a matching scoped fact, the complete human reply and an independent review. The optional result carries only the decision.
 - Honor `extensions.agentic.language.partner.clarifications_enabled`, enabled by default. Other partner interpretations keep their existing request shape.

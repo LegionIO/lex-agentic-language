@@ -156,6 +156,10 @@ bytes, eligible groups and reasons for skipping work. Info records grounded
 proposal counts and the reviewer's supported and rejected votes. GAIA owns
 the timing of its structured interpretation and review calls.
 
+Before each narrator chat, `log.unknown` emits `action=gaia_llm_call`
+with operation `narration` or `dream_narration`, input and system byte counts.
+The host logger controls color. Offline fallbacks and skipped turns emit no marker.
+
 `dream_narration` reports the number of packed items and history candidates.
 `dream_model` measures the model call in milliseconds. A completed model
 reply can still be rejected by screening or superseded by a new turn.
