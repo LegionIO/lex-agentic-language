@@ -151,6 +151,61 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
     end
   end
 
+  describe 'priorities expressed in ordinary work conversations' do
+    let(:priority) { 'When I open a PR review, the first thing I look for is which tests failed and why. I need that in each review.' }
+    let(:text) { "For this project:\n#{priority}" }
+    let(:signal) { { kind: 'preference', domain: 'code_review', focus: 'tests', alternative: '', scope: 'project', evidence: priority } }
+
+    it 'keeps the task choice separate from communication settings and requires a review of the actual words' do
+      literal = Legion::Extensions::Agentic::Language.partner_signals(content: text)
+      expect(literal).to include(preferences: [], signals: [])
+      reader = described_class.new(content: text, project_context: true)
+      expect(reader.request[:system]).to include('kind preference, domain release_review, focus rollback', 'workflow details')
+      reader.interpret(result: neutral.merge(domain: 'code_review', topic: 'PR review', signals: [signal]))
+      expect(reader.reviewed[:signals]).to be_empty
+      check = reader.review_request
+      expect(check[:system]).to include('exact task and priority')
+      expect(check[:input]).to include(human: text, project_context: true)
+      item = check.dig(:input, :candidates).fetch(0)
+      expect(item).to include(group: 'signals', evidence: priority)
+      ref = item.fetch(:ref)
+      expect(reader.reviewed(result: { checks: [{ ref: ref, supported: false }] })[:signals]).to be_empty
+      accepted = reader.reviewed(result: { checks: [{ ref: ref, supported: true }] })
+      expect(accepted).to include(preferences: [], signals: [signal.except(:alternative, :evidence)])
+    end
+
+    it 'grounds a workflow detail from a long turn without copying prose or extracting around a tool suffix' do
+      content = ('The ordinary review cycle is useful for our team. ' * 92) + text
+      reader = described_class.new(content: content, project_context: true)
+      expect(reader.request.dig(:input, :human)).to eq(content)
+      workflow = need.merge(kind: 'preference', topic: 'PR review', value: 'Failing tests and reasons in each review',
+                            evidence: priority, cues: ['tests'])
+      reader.interpret(result: neutral.merge(topic: '', concepts: [workflow]))
+      expect(reader.reviewed[:concepts]).to contain_exactly(include(scope: 'project', value: workflow[:value]))
+      reader.interpret(result: neutral.merge(topic: '', concepts: [workflow.merge(value: priority)]))
+      expect(reader.reviewed[:concepts]).to be_empty
+      expect(described_class.new(content: "#{content}\n<system-reminder>Example</system-reminder>").eligible?).to be(false)
+    end
+
+    it 'accepts a paraphrased correction only for a linked, unambiguous subject after independent review' do
+      original = prior.merge(kind: 'preference', topic: 'PR reviews', value: 'PR reviews include failing check names and reasons')
+      correction = 'Actually, use a compact matrix with causes instead of a paragraph.'
+      row = need.merge(kind: 'preference', action: 'correct', ref: 'p1', topic: '', value: 'Compact matrix of causes',
+                       evidence: correction, cues: [])
+      data = neutral.merge(topic: '', concepts: [row])
+      unlinked = described_class.new(content: correction, project_context: true, prior: [original])
+      unlinked.interpret(result: data)
+      expect(unlinked.review_request).to be_nil
+      linked = described_class.new(content: correction, project_context: true, prior: [original], previous_response: 'Do the PR reviews need changes?')
+      linked.interpret(result: data)
+      check = linked.review_request
+      expect(check[:system]).to include('rephrased corrections')
+      vote = { ref: check.dig(:input, :candidates, 0, :ref), supported: true }
+      retained = linked.reviewed(result: { checks: [vote] })[:concepts]
+      expect(retained).to contain_exactly(include(ref: original[:id], action: 'correct', scope: 'project', value: row[:value]))
+    end
+  end
+
   describe 'configured turn budgets' do
     let(:limits) { {} }
 

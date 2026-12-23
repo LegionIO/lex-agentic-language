@@ -32,6 +32,8 @@ module Legion
           PROMPT
 
           SIGNALS = <<~PROMPT
+            Check whether the human's meaning supports this exact task and priority, even if expressed
+            indirectly. A passing mention or a one-time request cannot establish a lasting priority.
             A veto requires explicit lasting refusal. A question must ask about the named focus.
             Require a human judgment of the specific choice for acceptance or rejection.
             Friction needs evidence of repeated difficulty, even in a request for help.
@@ -45,7 +47,8 @@ module Legion
           PROMPT
 
           CHANGES = <<~PROMPT
-            A correction must explicitly revise the referenced fact. Require clear intent to forget,
+            A correction must explicitly revise the referenced fact. Check the new meaning and scope
+            against the original, including rephrased corrections. Require clear intent to forget,
             reject, cancel, confirm or resolve.
           PROMPT
 
@@ -79,6 +82,7 @@ module Legion
           def initialize(human:, turn:, evidence:, prior: [], previous_response: nil, project_context: false, clarification: nil, **)
             @base = neutral
             @candidates = {}
+            @nominations = 0
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
             Legion::Extensions::Agentic::Language.validate_partner!(partner: limits)
             @settings_revision = limits.hash
@@ -117,7 +121,10 @@ module Legion
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
             @requested = false
             if @candidates.empty?
-              log.debug 'action=partner_review status=skipped reason=no_candidates candidates=0'
+              log.debug do
+                'action=partner_review status=skipped reason=no_candidates candidates=0 ' \
+                  "proposed=#{@nominations} retained=0 rejected=#{@nominations} base_concepts=#{@base[:concepts].size}"
+              end
               return
             end
             if @settings_revision != limits.hash
@@ -125,19 +132,21 @@ module Legion
               return
             end
 
-            input = { human: @human, project_context: @project_context, candidates: @candidates.values.map { |item| item[:request] } }
-            request = { system: instructions, input: input, schema: schema }
+            items = @candidates.values
+            groups = items.map { |item| item[:group] }
+            input = { human: @human, project_context: @project_context, candidates: items.map { |item| item[:request] } }
+            request = { system: instructions(items: items, groups: groups), input: input, schema: schema }
             bytes = json_dump(request).bytesize
             if bytes > limits[:max_request_bytes]
               log.warn "action=partner_review status=skipped reason=request_budget candidates=#{@candidates.size} " \
-                       "request_bytes=#{bytes} limit=#{limits[:max_request_bytes]}"
+                       "proposed=#{@nominations} retained=0 rejected=#{@nominations} request_bytes=#{bytes} limit=#{limits[:max_request_bytes]}"
               return
             end
 
             @requested = true
             log.debug do
-              groups = @candidates.values.map { |item| item[:group] }.uniq
-              "action=partner_review status=selected candidates=#{@candidates.size} groups=#{groups.join(',')} " \
+              "action=partner_review status=selected candidates=#{items.size} groups=#{groups.uniq.join(',')} " \
+                "proposed=#{@nominations} retained=#{items.size} rejected=#{@nominations - items.size} base_concepts=#{@base[:concepts].size} " \
                 "request_bytes=#{bytes} project_context=#{@project_context}"
             end
             copy(request)
@@ -161,43 +170,51 @@ module Legion
                        else
                          :invalid_votes
                        end
-              log.warn "action=partner_review status=discarded reason=#{reason} candidates=#{@candidates.size}"
+              log.warn "action=partner_review status=discarded reason=#{reason} candidates=#{@candidates.size} " \
+                       "proposed=#{@candidates.size} retained=0 rejected=#{@candidates.size}"
               return output
             end
 
-            @candidates.each do |ref, item|
-              next unless accepted[ref]
-
-              case item[:group]
-              when :approach
-                apply_approach(output, item[:row])
-              when :clarification
-                output[:clarification] = item[:row][:answer].dup
-              else
-                output[item[:group]] << copy(item[:row])
-              end
-            end
+            supported, retained, approaches = apply_votes(output, accepted)
             log.info do
-              supported = accepted.values.count(true)
               "action=partner_review status=complete candidates=#{@candidates.size} supported=#{supported} " \
                 "rejected=#{accepted.size - supported} preferences=#{output[:preferences].size} signals=#{output[:signals].size} " \
-                "concepts=#{output[:concepts].size} approaches=#{output[:concepts].count { |row| row.key?(:approach) }} " \
-                "clarification=#{output.key?(:clarification)}"
+                "concepts=#{output[:concepts].size} approaches=#{approaches} clarification=#{output.key?(:clarification)} " \
+                "proposed=#{accepted.size} retained=#{retained} withheld=#{supported - retained}"
             end
             output
           end
 
           private
 
+          def apply_votes(output, accepted)
+            supported = retained = approaches = 0
+            @candidates.each do |ref, item|
+              next unless accepted[ref]
+
+              supported += 1
+              case item[:group]
+              when :approach
+                next unless apply_approach(output, item[:row])
+
+                approaches += 1
+              when :clarification
+                output[:clarification] = item[:row][:answer].dup
+              else
+                output[item[:group]] << copy(item[:row])
+              end
+              retained += 1
+            end
+            [supported, retained, approaches]
+          end
+
           # Select instructions from admitted groups, never by matching words in human prose.
-          def instructions
-            items = @candidates.values
+          def instructions(items:, groups:)
             if items.first[:group] == :clarification
               uses = Legion::Extensions::Agentic::Language::PartnerInsights::Contract::QUESTION_USES
               return SYSTEM + format(CLARIFICATION, use: uses.fetch(items.first[:row][:decision]))
             end
 
-            groups = items.map { |item| item[:group] }
             sections = [SYSTEM]
             sections << CHOICES if groups.include?(:preferences) || items.any? { |item| item[:row][:kind] == 'preference' }
             sections << SIGNALS if groups.include?(:signals)
@@ -263,6 +280,7 @@ module Legion
           end
 
           def nominate(group, row, evidence, prior, previous)
+            @nominations += 1
             evidence = cited_text(group, evidence)
             return unless evidence
             return if affirmative?(group, row) && negated?(evidence, corroborating: group == :concepts && row[:action] == 'assert')

@@ -13,6 +13,7 @@
 - Report inner speech activity, capacity refusals, voice changes and decay counts. Add missing runner read and validation events, with native logging available to standalone clients.
 
 ### Changed
+- Distinguish task priorities expressed in ordinary language from communication settings and lasting workflow details. Clarify how to cite corrections and report proposed, retained and rejected counts during grounding and independent review.
 - Shorten partner interpretation and review instructions using the scoped prior records, delivered question and admitted proposals. Preserve the complete human turn, exact evidence, independent votes and response schemas.
 
 ### Fixed

@@ -22,16 +22,21 @@ module Legion
               Choose the task domain or general. A short topic in the human's language may use a term
               they define. Use only helpful cues and relevant_ids. Prior and previous_response only resolve
               references. Never invent a prior.ref, broaden scope or turn an unmatched edit into a new fact.
-              preferences require explicit communication choices. Leave value empty for revoke and task
-              empty unless explicitly restricted. signals capture clear task choices or recurring friction.
-              accepted and rejected require human judgment, veto an explicit lasting stop. Leave alternative
-              empty without comparison. Use turn for questions, exceptions and temporary requests.
+              Use preferences only for explicit communication settings. Leave value empty for revoke
+              and task empty unless restricted. Use signals for a specific task priority or recurring
+              friction. Read meaning across the whole turn. A person can clearly state what matters
+              first without giving an order. For example, “En cada lanzamiento me importa ante todo
+              poder volver atrás” expresses kind preference, domain release_review, focus rollback.
+              Use the precise task and focus when both fit. Leave alternative empty without comparison.
+              accepted and rejected require human judgment, veto an explicit lasting stop.
+              Use turn for questions, exceptions and temporary requests.
               Routine questions and one-off tasks establish no lasting claims. Use standing for enduring
               needs, project for explicit project limits and all durable claims when project_context is true.
-              concepts cover work preferences, interests, recurring needs and opportunities for private
-              preparation. Use assert with empty ref for new concepts. In the human's language use one
-              or two distinctive human terms for topic. Give a brief neutral paraphrase in value using
-              concrete terms from that item's own evidence.
+              Use concepts for work preferences, interests, recurring needs and opportunities for private
+              preparation. Keep distinct lasting workflow details here when no exact signal fits.
+              Use assert with empty ref for new concepts. In the original language choose one or two
+              distinctive human terms for topic. Paraphrase value as a short neutral noun phrase with
+              concrete words from the exact evidence. Preserve what matters and under which conditions.
               Keep commands, copied sentences and quotations out of topic, value and cues. Use explicit
               for personal claims and inferred for tentative observations.
               Capture recurring problems even in requests for help. Cite the burden itself. Describe one
@@ -55,7 +60,9 @@ module Legion
               evidence of the same obstacle, even across need and opportunity. Cite new evidence, use
               inferred and leave topic and value empty. Mentions, reminders, selections and questions
               cannot corroborate. Changes, conflict or new context need a separate decision. For correct
-              give the revised value. Leave topic and value empty for forget, confirm, reject or resolved.
+              identify one prior fact explicitly revised, even if rephrased. Cite the subject and change
+              together when present. Give the revised value using the human's new terms. Abstain if the
+              target is unclear. Leave topic and value empty for forget, confirm, reject or resolved.
             PROMPT
 
             GOAL_LINKS = <<~PROMPT

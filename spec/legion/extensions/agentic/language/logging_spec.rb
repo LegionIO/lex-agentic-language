@@ -36,7 +36,36 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'decision logging' do
     expect(messages(:debug)).to include(a_string_including('candidates=1 groups=preferences', "request_bytes=#{Legion::JSON.dump(review).bytesize}"))
     expect(messages(:info)).to include(a_string_including('status=grounded domain=writing proposed=1', 'preferences=1'),
                                        a_string_including('action=partner_review status=complete candidates=1 supported=0 rejected=1 preferences=0'))
+    expect(messages(:debug)).to include(a_string_including('status=selected', 'proposed=1 retained=1 rejected=0'))
+    expect(messages(:info)).to include(a_string_including('status=grounded', 'proposed=1 retained=1 rejected=0'),
+                                       a_string_including('status=complete', 'proposed=1 retained=0 withheld=0'))
     expect(events.inspect).not_to include(human, ref, preference[:value])
+  end
+
+  it 'distinguishes an empty answer from failed grounding and a candidate rejected before review' do
+    reader.interpret(result: proposal.merge(preferences: []))
+    reader.interpret(result: proposal.merge(preferences: [preference.merge(evidence: 'Different human words')]))
+    expect(messages(:info)).to include(a_string_including('proposed=0 retained=0 rejected=0'),
+                                       a_string_including('proposed=1 retained=0 rejected=1'))
+
+    denied = Legion::Extensions::Agentic::Language::PartnerReview.new(
+      human: human, turn: { preferences: [preference.except(:evidence)] }, evidence: {}
+    )
+    expect(denied.review_request).to be_nil
+    expect(messages(:debug)).to include(a_string_including('reason=no_candidates', 'proposed=1 retained=0 rejected=1'))
+  end
+
+  it 'reports a supported format withheld when its correction was rejected' do
+    original = { id: 'a' * 64, kind: 'preference', topic: 'PR reviews', value: 'Short draft', scope: 'project' }
+    change = original.except(:id).merge(action: 'correct', ref: original[:id], approach: 'checklist', source: 'explicit', confidence: 0.96)
+    text = 'For PR reviews, I would now like a checklist.'
+    review = Legion::Extensions::Agentic::Language::PartnerReview.new(
+      human: text, prior: [original], turn: { concepts: [change] }, evidence: { change => text }
+    )
+    votes = review.review_request.dig(:input, :candidates).map { |item| { ref: item[:ref], supported: item[:group] == 'approach' } }
+    expect(review.reviewed(result: { checks: votes })[:concepts]).to be_empty
+    expect(messages(:info)).to include(a_string_including('supported=1 rejected=1', 'proposed=2 retained=0 withheld=1'))
+    expect(events.inspect).not_to include(text, original[:id])
   end
 
   it 'explains skipped turns, budget refusals, missing candidates and malformed votes' do

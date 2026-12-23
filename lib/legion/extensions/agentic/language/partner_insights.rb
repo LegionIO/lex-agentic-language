@@ -138,8 +138,10 @@ module Legion
             # Reserve the actionable annotation for a successful second check.
             turn[:concepts].each { |row| row.delete(:approach) }
             log.info do
-              proposed = data.values_at(:preferences, :signals, :concepts).sum(&:size)
+              proposed = data[:preferences].size + data[:signals].size + data[:concepts].size
+              retained = turn[:preferences].size + turn[:signals].size + turn[:concepts].size
               "action=partner_interpretation status=grounded domain=#{turn[:domain]} proposed=#{proposed} " \
+                "retained=#{retained} rejected=#{proposed - retained} " \
                 "preferences=#{turn[:preferences].size} signals=#{turn[:signals].size} concepts=#{turn[:concepts].size} " \
                 "references=#{turn[:relevant_ids].size} clarification=#{!answer.nil?}"
             end
