@@ -23,7 +23,7 @@ module Legion
                          remote_invocable: false,
                          mcp_exposed:      false,
                          inputs:           { operation_id: { type: :string, required: true } },
-                         outputs:          { success: { type: :boolean }, status: { type: :symbol } }
+                         outputs:          { success: { type: :boolean }, status: { type: :symbol }, reason: { type: :symbol } }
             end
 
             def review(operation_id:, **metadata)
@@ -39,8 +39,8 @@ module Legion
               end
 
               args = { operation_id: operation_id.dup.freeze, task_id: task }.compact
-              result = Legion::Extensions::Agentic::Language.with_dream_review do |handler, active|
-                outcome = handler.call(**args) do |narrator:, context:, selection:, commit:|
+              outcome = Legion::Extensions::Agentic::Language.with_dream_review do |handler, active|
+                handler.call(**args) do |narrator:, context:, selection:, commit:|
                   next { success: false, status: :stale } unless active.call
 
                   narration = narrator.call(state: nil, signals: [], prior_results: selection, **context)
@@ -48,11 +48,12 @@ module Legion
 
                   commit.call(narration: narration)
                 end
-                receipt(outcome: outcome)
               end
+              result = receipt(outcome: outcome, task_id: task)
               case result[:status]
               when :reviewed then log.info('action=dream_review status=reviewed', task_id: task)
               when :failed then log.warn('action=dream_review status=failed', task_id: task)
+              when 'task.skipped', 'task.cancelled' then log.debug("action=dream_review status=#{result[:status]} reason=#{result[:reason]}", task_id: task)
               else log.debug("action=dream_review status=#{result[:status]}", task_id: task)
               end
               result
@@ -61,13 +62,33 @@ module Legion
             private
 
             # Private review data and exception details never become job results.
-            def receipt(outcome:, **)
-              return { success: false, status: :failed } unless outcome.is_a?(Hash)
-              return { success: true, status: :reviewed } if outcome[:success] == true && outcome[:status] == :reviewed && !outcome[:error]
+            def receipt(outcome:, task_id:, **)
+              return { success: false, status: :failed } unless outcome.is_a?(Hash) && !outcome[:error]
+              return { success: true, status: :reviewed } if outcome[:success] == true && outcome[:status] == :reviewed
+              return { success: false, status: :failed } unless outcome[:success] == false
 
               status = outcome[:status]
-              status = :failed unless outcome[:success] == false && %i[stale deferred expired inactive].include?(status)
+              if status == :skipped && outcome[:reason] == :repeated_dream
+                return { success: false, status: 'task.skipped', reason: :repeated_dream } if tracked?(task_id: task_id)
+
+                return { success: false, status: :deferred }
+              end
+              if %i[stale inactive].include?(status) && tracked?(task_id: task_id)
+                return { success: false, status: status == :inactive ? 'task.cancelled' : 'task.skipped', reason: status }
+              end
+
+              status = :failed unless %i[stale deferred expired inactive].include?(status)
               { success: false, status: status }
+            end
+
+            # The optional LegionIO host owns task status. A caller supplying
+            # an ID outside its exact review keeps the standalone response.
+            def tracked?(task_id:, **)
+              return false unless task_id && Legion.const_defined?(:Context, false)
+
+              task = Legion::Context.current_task_context
+              task && task[:task_id] == task_id && task[:runner_class] == Legion::Extensions::Agentic::Language::Runners::Dream.name &&
+                task[:function].to_s == 'review'
             end
           end
         end

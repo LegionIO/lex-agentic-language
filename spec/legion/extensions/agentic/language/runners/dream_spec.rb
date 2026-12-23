@@ -105,6 +105,53 @@ RSpec.describe Legion::Extensions::Agentic::Language::Runners::Dream do
     expect(described_class.review(operation_id: id)).to eq(success: false, status: :inactive)
   end
 
+  context 'when the host tracks a review' do
+    let(:task) { { task_id: 42, runner_class: described_class.name, function: 'review' } }
+
+    before do
+      stub_const('Legion::Context', Module.new)
+      allow(Legion::Context).to receive(:current_task_context).and_return(task)
+    end
+
+    def tracked(**outcome)
+      language.bind_dream_review!(handler: ->(**) { outcome })
+      described_class.review(operation_id: id, task_id: 42)
+    end
+
+    it 'skips obsolete work and a repeated journal without claiming success or exposing its contents' do
+      expect(tracked(success: false, status: :stale, details: 'body')).to eq(success: false, status: 'task.skipped', reason: :stale)
+      expect(tracked(success: false, status: :skipped, reason: :repeated_dream, narrative: 'body'))
+        .to eq(success: false, status: 'task.skipped', reason: :repeated_dream)
+      expect(described_class.review(operation_id: id)).to eq(success: false, status: :deferred)
+    end
+
+    it 'cancels an inactive host without misclassifying malformed requests' do
+      expect(described_class.review(operation_id: id, task_id: 42)).to eq(success: false, status: 'task.cancelled', reason: :inactive)
+      expect(described_class.review(operation_id: 'bad', task_id: 42)).to eq(success: false, status: :stale)
+      expect(tracked(success: false, status: :inactive)).to eq(success: false, status: 'task.cancelled', reason: :inactive)
+    end
+
+    it 'keeps expired, deferred, inconsistent and failed attempts visible' do
+      %i[expired deferred failed].each do |status|
+        expect(tracked(success: false, status: status)).to eq(success: false, status: status)
+      end
+      expect(tracked(success: false, status: :skipped, reason: :unknown)).to eq(success: false, status: :failed)
+      expect(tracked(success: false, status: :stale, error: :failed_write)).to eq(success: false, status: :failed)
+      expect(tracked(success: true, status: :reviewed)).to eq(success: true, status: :reviewed)
+      failure = IOError.new('provider timeout')
+      language.bind_dream_review!(handler: ->(**) { raise failure })
+      expect { described_class.review(operation_id: id, task_id: 42) }.to(raise_error { |error| expect(error).to equal(failure) })
+    end
+
+    it 'requires the actual task, runner and function while preserving standalone receipts' do
+      language.bind_dream_review!(handler: ->(**) { { success: false, status: :stale } })
+      [nil, task.merge(task_id: 88), task.merge(function: 'another'), task.merge(runner_class: 'Another')].each do |wrong|
+        allow(Legion::Context).to receive(:current_task_context).and_return(wrong)
+        expect(described_class.review(operation_id: id, task_id: 42)).to eq(success: false, status: :stale)
+      end
+    end
+  end
+
   it 'passes only known failure states and rejects inconsistent or unrecognized receipts' do
     %i[stale inactive deferred expired failed].each do |status|
       language.bind_dream_review!(handler: ->(**) { { success: false, status: status, details: 'private' } })

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.22] - 2026-12-23
+
+### Fixed
+- Report a stale reservation or repeated journal as `task.skipped` and an inactive host as `task.cancelled` when LegionIO tracks that exact review. This keeps intentional skips out of technical failure history. Direct calls retain their existing results. Expired work, malformed requests, deferred failures and provider exceptions remain visible.
+
 ## [0.1.21] - 2026-12-23
 
 ### Fixed

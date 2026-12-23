@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.21
+**Version**: 0.1.22
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -203,9 +203,16 @@ the registered handler. After claiming the reservation, the host yields the
 local `narrator:`, `context:`, `selection:` and `commit:` callbacks and inputs.
 Language runs the narrator and checks the same registration is still active
 before asking the host to commit. The host rechecks the owner, deadline and
-evidence before writing. Language returns only `success` and `status`.
+evidence before writing. Direct calls return `success` and `status`.
 A shutdown or rebind invalidates an in-flight completion. There is no
 HTTP route, MCP tool or generated subscription for this operation.
+
+When the current LegionIO task matches the runner, function and task ID,
+an obsolete reservation or a repeated journal returns `task.skipped`. An
+inactive host returns `task.cancelled`. These results carry a short `reason`
+and keep `success: false` so neither can start a success relationship.
+An elapsed lease, malformed input, a failed write or unusable narration still
+counts as a failure. Provider exceptions propagate to Runner.
 
 ### Decision logs
 
