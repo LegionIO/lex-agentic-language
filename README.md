@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.22
+**Version**: 0.1.23
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -452,6 +452,14 @@ supplies no support.
 A brief refusal can still close the question after independent review.
 The returned decision leaves the hypothesis tentative. A separate statement
 from the person follows the ordinary evidence and review rules.
+
+If the person corrects the scope of one prior preference, the linked question
+can identify an omitted subject. For example, after a question about brief
+summaries, “Only for slides. Give me details for code reviews.” can narrow the
+summary preference and set a separate choice for code reviews. The first
+sentence cannot also establish a default for all writing. Each correction
+needs fresh words from the current reply and its own review. A correction
+leaves the generic answer field empty.
 
 An ambiguous reply, general praise, failed review or conflicting interpretation
 leaves the field absent. A decision grants no new access. The host must recheck

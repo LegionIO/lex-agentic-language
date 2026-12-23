@@ -160,6 +160,69 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'delivere
       end
     end
 
+    context 'when a person limits a tentative preference to one kind of work' do
+      let(:open_prompt) { '¿Cuándo resultan útiles los resúmenes breves?' }
+      let(:record) { tentative.merge(topic: 'resúmenes', value: 'Resúmenes breves de proyectos') }
+      let(:restriction) { 'Solo para las diapositivas.' }
+      let(:instruction) { 'Para revisiones de código, dame detalles precisos.' }
+      let(:text) { "#{restriction} #{instruction}" }
+      let(:abstain) { proposal(ref: '', answer: '', evidence: '', confidence: 0) }
+      let(:revision) do
+        { kind: 'preference', action: 'correct', scope: 'standing', topic: '', value: 'Resúmenes breves solo en diapositivas',
+          source: 'explicit', ref: 'p1', confidence: 0.97, cues: ['diapositivas'], evidence: restriction }
+      end
+      let(:code) { { domain: 'verbosity', value: 'detailed', task: 'code_review', scope: 'standing', operation: 'set', evidence: instruction } }
+
+      it 'lets the delivered question resolve the subject and keeps a separate task instruction through review' do
+        target = linked(content: text, record: record)
+        expect(target.request[:system]).to include('narrower than a task')
+        general = code.merge(value: 'concise', task: 'writing', evidence: restriction)
+        interpret(target: target, candidate: abstain, concepts: [revision], preferences: [general, code])
+        request = target.review_request
+        expect(request[:system]).to include('narrower condition')
+        expect(request.dig(:input, :clarification, :question)).to eq(open_prompt)
+        candidates = request.dig(:input, :candidates)
+        expect(candidates).to contain_exactly(
+          include(group: 'concepts', evidence: restriction, prior: include(topic: record[:topic])),
+          include(group: 'preferences', evidence: instruction, proposal: code.except(:evidence))
+        )
+        checks = candidates.map { |item| { ref: item[:ref], supported: true } }
+        decision = target.reviewed(result: { checks: checks })
+        expect(decision).not_to have_key(:clarification)
+        expect(decision[:preferences]).to eq([code.except(:evidence)])
+        expect(decision[:concepts]).to eq([revision.except(:evidence).merge(ref: record[:id], topic: record[:topic])])
+        checks.fetch(candidates.index { |item| item[:group] == 'concepts' })[:supported] = false
+        expect(target.reviewed(result: { checks: checks })).to include(concepts: [], preferences: [code.except(:evidence)])
+      end
+
+      it 'needs the one matching prior, exactly delivered question and a condition grounded in the new reply' do
+        cases = [
+          [revision, [record], context.except(:question)], [revision, [record, other], context],
+          [revision, [record.merge(same_thread: false)], context], [revision, [record.merge(scope: 'project')], context],
+          [revision, [record], context.merge(delivered: false)], [revision.merge(ref: 'p2'), [record], context],
+          [revision.merge(value: 'Resúmenes breves solo en diapositivas y correos'), [record], context],
+          [revision.merge(value: record[:value]), [record], context], [revision.merge(value: nil), [record], context],
+          [revision.merge(action: 'reject'), [record], context]
+        ]
+        cases.each do |item, records, invitation|
+          target = reader(content: text, records: records, context: invitation)
+          interpret(target: target, candidate: abstain, concepts: [item])
+          expect(target.review_request).to be_nil
+          expect(target.reviewed).to eq(neutral)
+        end
+      end
+
+      it 'never promotes a short acknowledgment by borrowing the length of a separate instruction' do
+        ['Sí.', 'Oui.', 'はい'].each do |phrase|
+          target = linked(content: "#{phrase} #{instruction}", record: record)
+          item = revision.merge(value: "Resúmenes breves #{phrase}", evidence: phrase, cues: [])
+          interpret(target: target, candidate: abstain, concepts: [item], preferences: [code])
+          expect(target.review_request.dig(:input, :candidates)).to contain_exactly(include(group: 'preferences', evidence: instruction))
+          expect(target.reviewed(result: vote(target: target))[:concepts]).to be_empty
+        end
+      end
+    end
+
     it 'discards stale votes when a later policy disables questions' do
       target = linked
       interpret(target: target, candidate: proposal(ref: 'p1', evidence: answer))

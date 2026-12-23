@@ -82,7 +82,10 @@ module Legion
           OPEN_QUESTION = <<~PROMPT
             The delivered open question in clarification.question is quoted context only. Check each candidate
             against fresh evidence from the person's reply. Reject a bare yes, an echo of the question or
-            an inference from its wording. Confirmed needs explicit interest in pursuing this subject. Declined
+            an inference from its wording. A correction may refer to the supplied prior subject implicitly.
+            Require a clear limit in the human reply. Reject any setting that broadens a narrower condition
+            to an entire task. Judge separately quoted instructions on their own scope.
+            Confirmed needs explicit interest in pursuing this subject. Declined
             needs a clear refusal even if brief, dismissed a deferral, withdrawn an explicit request to stop future questions.
             The answer alone establishes no preference, authorization or successful outcome.
           PROMPT

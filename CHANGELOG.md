@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.23] - 2026-12-23
+
+### Fixed
+- Recognize a scoped correction that omits the subject of a delivered question. Require a single linked prior, a substantive condition in the person's own words and an independent review. Keep the narrower condition on the corrected record. Separate instructions for another task can still pass their own review.
+
 ## [0.1.22] - 2026-12-23
 
 ### Fixed

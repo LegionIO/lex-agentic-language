@@ -216,7 +216,7 @@ module Legion
           def grounded_turn(data, limits)
             relevant = relevant_references(data[:relevant_ids])
             anchors = [@human, *relevant.flat_map { |row| row.values_at(:topic, :value) }]
-            {
+            turn = {
               domain:       @hint || data[:domain],
               topic:        grounded_label(data[:topic], limits[:max_topic_bytes], anchors),
               cues:         cues(data[:cues], anchors),
@@ -225,6 +225,20 @@ module Legion
               signals:      consistent(data[:signals], :kind) { |item| signal(item) },
               concepts:     consistent(data[:concepts], :topic) { |item| concept(item) }
             }
+            preserve_scope!(turn: turn) if @clarification&.key?(:question)
+            turn
+          end
+
+          # A narrower condition on a preference cannot also establish a
+          # task-wide setting from the same words. Separate instructions can.
+          def preserve_scope!(turn:, **)
+            changes = turn[:concepts].filter_map do |claim|
+              @evidence.fetch(claim) if claim[:kind] == 'preference' && claim[:action] == 'correct'
+            end
+            turn[:preferences].reject! do |setting|
+              quote = @evidence.fetch(setting)
+              changes.any? { |text| text.include?(quote) || quote.include?(text) }
+            end
           end
 
           # The host verifies delivery and correlation. Only its one retained
@@ -297,15 +311,15 @@ module Legion
 
           # A simple affirmation can answer a binary offer. An open question
           # needs a substantive reply. The person can still decline briefly.
-          def substantive_reply?(**)
-            return false if @human.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUESTIONS)
+          def substantive_reply?(text: @human, **)
+            return false if text.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUESTIONS)
 
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
-            if @human.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMPACT_SCRIPT)
-              return terms(@human).uniq.size >= limits[:min_restatement_terms]
+            if text.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMPACT_SCRIPT)
+              return terms(text).uniq.size >= limits[:min_restatement_terms]
             end
 
-            @human.downcase(:fold).scan(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::TERMS).uniq.size >= limits[:min_evidence_words]
+            text.downcase(:fold).scan(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::TERMS).uniq.size >= limits[:min_evidence_words]
           end
 
           def proposal(item)
@@ -469,7 +483,7 @@ module Legion
             return false unless prior && prior[:kind] == item[:kind] && item[:source] == 'explicit'
             return false if item[:scope] == 'turn' || (item[:scope] == 'project' && prior[:scope] != 'project')
 
-            grounded_reference?(prior, item[:evidence])
+            grounded_reference?(prior, item[:evidence]) || linked_revision?(item: item, prior: prior)
           end
 
           def concept(raw)

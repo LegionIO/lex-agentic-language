@@ -54,6 +54,22 @@ module Legion
               candidates.one? && candidates.first == prior
             end
 
+            # A reply can omit the subject already named in one delivered
+            # question. Only the prior and the human's new words can support
+            # the scoped correction. Independent review still checks meaning.
+            def linked_revision?(item:, prior:, **)
+              return false unless @clarification&.key?(:question) && @references.one? && @clarification[:ref] == item[:ref]
+              return false unless item[:kind] == 'preference' && item[:action] == 'correct' && prior[:source] == 'explicit'
+              return false unless substantive_reply?(text: item[:evidence])
+              return false unless safe_label?(item[:value], Legion::Extensions::Agentic::Language.settings[:partner][:max_value_bytes])
+
+              retained = terms(prior[:topic]) | terms(prior[:value])
+              revised = terms(item[:value])
+              added = revised - retained
+              support = terms(item[:evidence]) - @reference_ignored
+              revised.intersect?(retained) && added.any? && (added - support).empty?
+            end
+
             def conversational_matches(rows, text)
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
               return [] if @reply_omitted
