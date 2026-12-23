@@ -206,6 +206,30 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
     end
   end
 
+  describe 'reviewed follow-up questions' do
+    let(:ordinary) { 'Could I see the sources you relied on?' }
+    let(:once) { 'Just this once, could I see the sources you relied on?' }
+
+    it 'preserves an explicit one-time qualifier through independent review, even with a narrower citation' do
+      expect(Legion::Extensions::Agentic::Language.partner_signals(content: once)[:signals]).to be_empty
+      mixed = "The release is ready. #{once}"
+      unrelated = "I need a short answer today. #{ordinary}"
+      [[once, once, true], [once, once.delete_prefix('Just this once, '), true], [ordinary, ordinary, false],
+       [mixed, mixed, true], [unrelated, unrelated, false], [unrelated, ordinary, false]].each do |text, quote, temporary|
+        reader = described_class.new(content: text)
+        question = { kind: 'question', domain: 'general', focus: 'sources', alternative: '', scope: 'turn', evidence: quote }
+        reader.interpret(result: neutral.merge(topic: '', signals: [question]))
+        candidate = reader.review_request.dig(:input, :candidates).fetch(0)
+        expected = question.except(:alternative, :evidence)
+        expected[:temporary] = true if temporary
+        expect(candidate).to include(proposal: expected, evidence: quote)
+        expect(reader.reviewed(result: { checks: [{ ref: candidate[:ref], supported: false }] })[:signals]).to be_empty
+        approved = reader.reviewed(result: { checks: [{ ref: candidate[:ref], supported: true }] })
+        expect(approved[:signals]).to eq([expected])
+      end
+    end
+  end
+
   describe 'configured turn budgets' do
     let(:limits) { {} }
 

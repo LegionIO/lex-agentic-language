@@ -232,6 +232,10 @@ Only apply a communication setting within its stated scope and optional task. Th
 
 Treat reported outcomes, friction and questions as evidence with their own provenance. A choice between alternatives can inform a later forecast. It never grants authority. A temporary veto (`kind: 'exclude'`) or a question marked `temporary: true` applies only to this turn.
 
+Literal and model-reviewed questions use the same one-time qualifier rule.
+For example, “Just this once, could I see the sources you relied on?” keeps
+`temporary: true` after review, even when the evidence quotes only the question.
+
 This conservative English grammar assumes `source_type: :human_direct` and `content_type: :text` by default. Supply actual source metadata. By default, the learner accepts single-line plain text with at most 4,096 bytes and eight clauses of at most 384 bytes each, stopping at unrelated prose. `Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS` lists supported task hints and `Legion::Extensions::Agentic::Language::PartnerSignals::FOCI` maps supported concerns to display labels.
 
 Quoted, forwarded, attachment, tool and replay flags suppress the entire turn. For direct mixed input such as “Review this patch:” followed by a diff, a recognized introductory request or a trusted task hint can still select the current domain. The entire mixed turn supplies zero preferences and zero outcome signals.

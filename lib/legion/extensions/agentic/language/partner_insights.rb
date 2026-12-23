@@ -392,6 +392,7 @@ module Legion
             end
             return if item[:kind] == 'exclude' && item[:scope] != 'turn'
 
+            item[:temporary] = true if item[:kind] == 'question' && temporary_question?(item[:evidence])
             proposal(item)
           end
 

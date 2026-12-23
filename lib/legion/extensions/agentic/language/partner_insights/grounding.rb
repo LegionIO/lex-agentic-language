@@ -83,6 +83,16 @@ module Legion
               text.match?(COMPACT_SCRIPT) || text.scan(TERMS).size >= limits[:min_evidence_words]
             end
 
+            # A citation can be narrower or wider than the question it supports.
+            def temporary_question?(quote)
+              qualifier = Legion::Extensions::Agentic::Language::PartnerSignals::TEMPORARY
+              @human.split(CLAUSE_BREAK).any? do |clause|
+                next false unless clause.downcase.squeeze(' ').match?(qualifier)
+
+                clause.include?(quote) || (clause.match?(QUESTIONS) && quote.include?(clause.strip))
+              end
+            end
+
             # "I keep losing the reeds — can you help?" contains a report
             # followed by a question. Only the report can support a new fact.
             def supporting_clause(quote)

@@ -20,6 +20,7 @@
 - Shorten partner interpretation and review instructions using the scoped prior records, delivered question and admitted proposals. Preserve the complete human turn, exact evidence, independent votes and response schemas.
 
 ### Fixed
+- Preserve an explicit one-time qualifier on a model-reviewed question so the follow-up forecast can exclude it from future predictions.
 - Run queued dream narration in the local Language runner. Check an immutable host registration before inference and again before offering the result for commit, including when a host reuses the same callback.
 - Return `nil` from a deferred dream write when journal retention is disabled before recording so the host can distinguish a generated reflection from a stored one.
 - Reserve 32,768 output tokens for dreams by default and honor a smaller host maximum. Set `extensions.agentic.language.narrator.dream_max_output_tokens` to `null` to inherit the host limit.

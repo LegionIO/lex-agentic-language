@@ -73,7 +73,7 @@ module Legion
 
           FIELDS = {
             preferences: %i[domain value task operation scope].freeze,
-            signals:     %i[kind domain focus alternative scope veto].freeze,
+            signals:     %i[kind domain focus alternative scope veto temporary].freeze,
             concepts:    %i[kind action scope topic value source].freeze
           }.freeze
           NEGATION = /\b(?:no|not|never|don't|don’t|didn't|didn’t|nunca|jamás|não|pas|jamais|nicht|kein|keine|нет|не)\b|(?:不想|不要|不喜欢|興味がない|必要ない|싫어)/i
