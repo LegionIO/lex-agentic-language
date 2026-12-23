@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.23
+**Version**: 0.1.24
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -351,7 +351,7 @@ reader's decisions before the host checks eligibility to persist them.
 - Supply up to the configured limit of already authorized prior records (ten by default) from this agent, person and project. Each has `id`, `kind`, `scope`, `topic` and `value`. Include `source` when known, and set `same_thread` only on references in the most recent accepted episode in this conversation. Only short aliases such as `p1` go to the model. A previous reply may help distinguish a reference. Only the current human turn supplies evidence.
 - Results keep the original `domain`, `preferences` and `signals` shape and add a free-form `topic`, `cues`, `relevant_ids` and `concepts`. A concept can capture a work preference, interest, need or preparation opportunity. Corrections, confirmations, erasure and goal feedback must identify a prior record. Reporting completion and reporting benefit have distinct actions.
 - The interpreter screens inputs and labels through Defense and Privatecore. It checks exact evidence spans and drops the spans from the result. A topic may be grounded in another sentence of the same turn. The claim itself must retain concrete evidence. Word inflections and multi-character terms help with multilingual matches. Lexical overlap alone cannot establish truth.
-- A model may propose `support` for a new account of the same obstacle. Only independently grounded, reviewed support becomes an inferred assertion carrying the prior reference and meaning. A mention or relevant ID cannot increase confidence by itself. The memory owner checks independence across conversations.
+- A model may propose `support` for a new account of the same obstacle. An inferred need or opportunity returned as a fresh `assert` can also nominate one matching prior in the same scope. The reviewer checks the human's current evidence even when the wording is identical. A positive vote preserves the prior reference and meaning. Ambiguous matches, rejected votes and one-turn priorities add no support. Memory counts independent conversations.
 - A separate check evaluates typed settings, named actions, corroboration and edits against their supporting text. Missing, contradictory or malformed checks withhold affected proposals. A reviewed request to forget is still a proposal for explicit confirmation by GAIA. Permission to execute work never comes from a model.
 - Ineligible input yields no private request. Invalid responses supply no new evidence. The offline `partner_signals` parser remains available independently.
 

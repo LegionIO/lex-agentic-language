@@ -391,8 +391,7 @@ module Legion
 
               item = PRIOR_FIELDS.to_h { |key| [key, field(row, key)] }
               item[:scope] = 'standing' unless row.key?(:scope) || row.key?('scope')
-              source = field(row, :source)
-              item[:source] = source if %w[explicit inferred].include?(source)
+              item[:source] = field(row, :source) if current_human_source?(row: row, inquiry: false)
               item[:same_thread] = true if field(row, :same_thread) == true
               item if valid_reference?(item)
             end
@@ -489,6 +488,9 @@ module Legion
           def concept(raw)
             item = concept_fields(raw)
             return unless item && valid_claim?(item)
+
+            item = repeated_assertion(item: item)
+            return unless item
 
             prior = reference(item[:ref])
             if item[:action] == 'support'

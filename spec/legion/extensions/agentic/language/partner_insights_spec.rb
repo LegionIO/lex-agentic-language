@@ -784,6 +784,91 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
         .to contain_exactly(include(action: 'assert', ref: obstacle[:id], source: 'inferred'))
     end
 
+    context 'when the interpreter describes an earlier obstacle as a fresh inference' do
+      let(:issue) do
+        prior.merge(topic: 'Inventory checks', value: 'Missing inventory checks before shipping',
+                    source: 'inferred', scope: 'standing')
+      end
+      let(:account) { 'Another shipment was delayed today because the warehouse was missing two inventory checks before shipping.' }
+      let(:claim) { need.merge(issue.except(:id), evidence: account, cues: %w[inventory shipping]) }
+
+      def reader_for(item: claim, rows: [issue], project: false, **)
+        reader = described_class.new(content: item[:evidence], prior: rows, project_context: project)
+        reader.interpret(result: result.merge(concepts: [item]))
+        reader
+      end
+
+      def corroborate(reader:, supported: true, **)
+        candidates = reader.review_request.fetch(:input).fetch(:candidates)
+        expect(candidates).to contain_exactly(include(group: 'concepts', purpose: 'corroboration'))
+        reader.reviewed(result: { checks: [{ ref: candidates.first[:ref], supported: supported }] })[:concepts]
+      end
+
+      it 'requires approval for exact, punctuation-only and paraphrased repetitions and keeps the prior meaning' do
+        [issue[:value], "#{issue[:value]}.", 'Shipping delayed by missing inventory checks'].each do |value|
+          reader = reader_for(item: claim.merge(value: value))
+          check = reader.review_request
+          expect(check.dig(:input, :candidates, 0)).to include(evidence: account, prior: issue.except(:id, :source))
+          expect(Legion::JSON.dump(check)).not_to include(issue[:id])
+          expect(reader.reviewed(result: nil)[:concepts]).to be_empty
+          expect(corroborate(reader: reader, supported: false)).to be_empty
+          expect(corroborate(reader: reader)).to contain_exactly(include(ref: issue[:id], source: 'inferred', value: issue[:value]))
+        end
+      end
+
+      it 'matches an expanded multilingual subject across need and opportunity only in the active project' do
+        local = obstacle.merge(scope: 'project')
+        item = claim.merge(topic: 'Cañas de recambio del oboe', value: 'Revisión de las cañas antes del ensayo', evidence: report)
+        reviewed = corroborate(reader: reader_for(item: item, rows: [local], project: true))
+        expect(reviewed).to contain_exactly(include(ref: local[:id], scope: 'project', kind: 'opportunity', value: local[:value]))
+        expect(reader_for(item: item, rows: [local]).reviewed[:concepts]).to contain_exactly(include(ref: nil, scope: 'standing'))
+      end
+
+      it 'does not treat a mention, temporary demand, prior quote or withdrawal as a second vote' do
+        ['Inventory checks.', 'We no longer have missing inventory checks before shipping.', issue[:value],
+         'Did the missing inventory checks delay shipping?'].each do |text|
+          reader = reader_for(item: claim.merge(evidence: text))
+          expect(reader.review_request).to be_nil
+          expect(reader.reviewed[:concepts]).to be_empty
+        end
+        reminder = claim.merge(evidence: 'Please check for missing inventory checks before shipping this time.')
+        expect(corroborate(reader: reader_for(item: reminder), supported: false)).to be_empty
+        temporary = reader_for(item: reminder.merge(scope: 'turn'))
+        expect(temporary.review_request).to be_nil
+        expect(temporary.reviewed[:concepts]).to contain_exactly(include(scope: 'turn', ref: nil))
+      end
+
+      it 'never selects a competing, inactive or truncated subject or bypasses action confidence' do
+        competing = issue.merge(id: other[:id], value: 'Missing inventory checks before loading')
+        [[issue, competing], [issue.merge(paused: true)], [issue.merge(revoked: true)]].each do |rows|
+          reader = reader_for(rows: rows)
+          expect(reader.review_request).to be_nil
+          expect(reader.reviewed[:concepts]).to be_empty
+        end
+        Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: { max_prior: 1 } } } }) do
+          expect(reader_for(rows: [issue, competing]).reviewed[:concepts]).to be_empty
+        end
+        expect(reader_for(item: claim.merge(confidence: 0.74)).reviewed[:concepts]).to be_empty
+      end
+
+      it 'preserves a distinct need, a direct statement and a deliberate correction' do
+        distinct = claim.merge(value: 'Training for seasonal warehouse staff', evidence: 'The seasonal warehouse staff need training on inventory checks.')
+        direct = claim.merge(source: 'explicit', evidence: 'I need a checklist to catch missing inventory checks before shipping.')
+        [distinct, direct].each do |item|
+          reader = reader_for(item: item)
+          expect(reader.review_request).to be_nil
+          expect(reader.reviewed[:concepts]).to contain_exactly(include(value: item[:value], ref: nil))
+        end
+        correction = direct.merge(action: 'correct', ref: 'p1', value: 'Inventory checks before loading',
+                                  evidence: 'I meant inventory checks before loading, not before shipping.')
+        reader = reader_for(item: correction)
+        candidate = reader.review_request.dig(:input, :candidates, 0)
+        expect(candidate).not_to have_key(:purpose)
+        vote = { checks: [{ ref: candidate[:ref], supported: true }] }
+        expect(reader.reviewed(result: vote)[:concepts]).to contain_exactly(include(action: 'correct', ref: issue[:id], value: correction[:value]))
+      end
+    end
+
     it 'rejects a new context, flimsy overlap, contradictions, and copied or ambiguous evidence' do
       [
         'Cañas del oboe.', 'Hoy compré unas cañas del oboe.', '¿Qué sabemos de las cañas del oboe antes del ensayo?',

@@ -67,8 +67,8 @@ module Legion
 
           CORROBORATION = <<~PROMPT
             Corroboration requires fresh independent evidence of the same need or obstacle.
-            Dates and counts may differ. Reject changes of context or requirement, contradictions,
-            mentions, generic assent and echoes of the assistant's suggestion.
+            Dates, wording and counts may differ. Reject changes of context or requirement, contradictions,
+            one-time requests, reminders, mentions, generic assent and echoes of the assistant's suggestion.
           PROMPT
 
           CLARIFICATION = <<~PROMPT

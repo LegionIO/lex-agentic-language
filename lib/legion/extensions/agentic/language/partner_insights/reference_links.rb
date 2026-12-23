@@ -148,6 +148,38 @@ module Legion
               end
             end
 
+            # A second description of a need can arrive as a fresh assertion.
+            # A shared subject only nominates a target. The ordinary support
+            # checks and independent vote still decide whether to retain it.
+            def repeated_assertion(item:, **)
+              return item unless item[:action] == 'assert' && item[:ref] == '' && item[:source] == 'inferred'
+              return item unless NEEDS.include?(item[:kind]) && item[:scope] != 'turn' && @references.any?
+              return unless grounded_fact?(item, nil)
+
+              topic = terms(item[:topic])
+              description = terms(item[:value])
+              matches = @references.select do |_, row|
+                NEEDS.include?(row[:kind]) && row[:scope] == item[:scope] &&
+                  matching_description?(prior: row, topic: topic, description: description)
+              end
+              return item if matches.empty?
+              return unless matches.one?
+
+              ref, target = matches.first
+              return unless target[:source] == 'inferred'
+
+              linked = item.merge(action: 'support', ref: ref)
+              linked if Legion::Extensions::Agentic::Language::PartnerInsights::Contract.valid_confidence?(item: linked)
+            end
+
+            def matching_description?(prior:, topic:, description:, **)
+              subject = terms(prior[:topic])
+              return false unless topic.intersect?(subject)
+
+              details = reference_terms(prior[:value]) - subject
+              details.intersect?(description) || terms(prior[:value]) == description
+            end
+
             # A restatement can be independent support for the same obstacle,
             # including a need paraphrased as an opportunity. Mentioning a
             # record, acknowledging it or relying on the assistant is insufficient.
