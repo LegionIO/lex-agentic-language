@@ -150,7 +150,9 @@ HTTP route, MCP tool or generated subscription for this operation.
 
 ### Decision logs
 
-Language uses the host's Legion logging configuration. At debug level,
+Language uses the host's Legion logging configuration. It requires
+`legion-logging` 1.5.6 or later so queued dream reports can carry the host's
+native `task_id` field. At debug level,
 `partner_interpretation` and `partner_review` report request sizes in UTF-8
 bytes, eligible groups and reasons for skipping work. Info records grounded
 proposal counts and the reviewer's supported and rejected votes. GAIA owns
@@ -317,12 +319,31 @@ History provides no new evidence, instruction, permission or proof of delivery.
 It creates no extra model call or observation. The reader keeps no separate
 transcript after the host discards it.
 
+An identifiable question can produce a `question` signal with `scope: 'turn'`.
+Earlier dialogue may identify the subject when a follow-up asks about one
+of its properties. Only the current question supplies evidence. A request
+to compare options establishes no choice or lasting preference. The
+`alternative` field requires an explicit human choice of one focus over
+another in an `accepted` or `preference` signal.
+
 The reader screens each fragment and keeps the newest contiguous messages.
+A human message must pass Defense's `eligible_text?` and direct prose checks.
+For a host-verified assistant reply, Defense's `eligible_result?` permits
+links, Markdown tables and source code. Both roles retain credential,
+identifier, control and authority checks. An assistant reply is context only.
 A user message can stand alone. A reply stays with its user message. An
 invalid, unsafe or oversized exchange stops selection of older exchanges.
 The current human, prior records, complete candidates, instructions and schema
 take priority. Review may drop additional old exchanges to fit its own budget.
 With no eligible history the request keeps its original shape.
+Language requires `lex-agentic-defense` 0.1.14 or later. Its
+`EpistemicVigilance.conversation_revision` covers the Defense conversation
+limits and Privatecore text policy. If that revision or Language partner
+settings change during a turn, the reader declines pending requests and
+discards outstanding results. A fresh reader screens the current human and
+history under the new limits.
+At debug level, `action=recent_turns` distinguishes `rejected_fragment`,
+`history_budget` and `request_budget` without copying message text.
 
 An explicitly linked `previous_response` keeps its existing limits. The same
 reply appears only once at interpretation. A task-choice review can use its
@@ -386,7 +407,7 @@ The bounds in [settings.rb](lib/legion/extensions/agentic/language/settings.rb) 
 |---|---|
 | `clarifications_enabled` | Defaults to `true`. Set to `false` to omit the question context and disable answer interpretation. |
 | `max_input_bytes`, `max_request_bytes` | Accept 8,192 UTF-8 bytes per human message and 32,768 serialized bytes per extraction or review request. Reject an oversized current turn or required request in full. |
-| `max_recent_messages`, `max_recent_bytes` | Keep up to 8 earlier messages (0–32) and 16,384 UTF-8 bytes (0–32,768) for their encoded JSON array. Set either to zero to disable recent dialogue. Historical replies use the history budget and both Defense screens. |
+| `max_recent_messages`, `max_recent_bytes` | Keep up to 8 earlier messages (0–32) and 16,384 UTF-8 bytes (0–32,768) for their encoded JSON array. Set either to zero to disable recent dialogue. Tighter Defense `text_bytes` limits apply to humans and `result_bytes` to assistant replies. |
 | `max_prior`, `max_previous_response_bytes`, `max_reply_bytes` | Send up to 10 scoped records and 2,048 bytes of prior response. A review can use one matching reply clause of at most 320 bytes. Zero disables the corresponding context. |
 | `max_items`, `max_cues` | Allow 4 proposals per group and 6 cues per list. Relevant IDs cannot exceed either the cue or prior limit. A format choice needs a separate vote. |
 | `max_topic_bytes`, `max_value_bytes`, `max_cue_bytes`, `max_evidence_bytes` | Each topic, concept value, cue and quotation can use 120, 320, 64 and 768 bytes respectively. Never shorten a claim to fit. |

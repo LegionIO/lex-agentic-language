@@ -16,10 +16,14 @@
 - Report inner speech activity, capacity refusals, voice changes and decay counts. Add missing runner read and validation events, with native logging available to standalone clients.
 
 ### Changed
+- Ask both partner stages to recognize focused questions, including follow-ups with a clear subject in recent dialogue. Cite the current question and reserve alternatives for an explicit human choice.
 - Distinguish task priorities expressed in ordinary language from communication settings and lasting workflow details. Clarify how to cite corrections and report proposed, retained and rejected counts during grounding and independent review.
 - Shorten partner interpretation and review instructions using the scoped prior records, delivered question and admitted proposals. Preserve the complete human turn, exact evidence, independent votes and response schemas.
 
 ### Fixed
+- Require `legion-logging` 1.5.6 or later so the logger accepts the native `task_id` field on queued dream outcomes.
+- Require `lex-agentic-defense` 0.1.14 or later. Discard pending interpretation and review work when Defense conversation limits or Privatecore text policy change after screening.
+- Keep verified assistant links, tables and code in recent dialogue when they pass Defense's result checks. Preserve the human input checks and report distinct screening and budget reasons at debug level.
 - Preserve an explicit one-time qualifier on a model-reviewed question so the follow-up forecast can exclude it from future predictions.
 - Run queued dream narration in the local Language runner. Check an immutable host registration before inference and again before offering the result for commit, including when a host reuses the same callback.
 - Return `nil` from a deferred dream write when journal retention is disabled before recording so the host can distinguish a generated reflection from a stored one.

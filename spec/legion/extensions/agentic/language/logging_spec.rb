@@ -23,6 +23,25 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'decision logging' do
     events.select { |severity, _| severity == level }.map { |_, message| message }
   end
 
+  it 'distinguishes recent dialogue screening, encoded history limits and remaining request space' do
+    earlier = { role: :user, content: 'Describe the release report.' }
+    answer = { role: :assistant, content: 'See [details](https://example.org/guide).' }
+    rows = [earlier, answer]
+    empty = described_class.extraction_request(content: human)
+    rejected = [earlier, answer.merge(content: "~~~\ncontact person@example.com\n~~~")]
+    expect(described_class.extraction_request(content: human, recent_turns: rejected)).to eq(empty)
+    [{ max_recent_bytes: Legion::JSON.dump(rows).bytesize - 1 },
+     { max_request_bytes: Legion::JSON.dump(empty).bytesize }].each do |limits|
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: limits } } }) do
+        expect(described_class.extraction_request(content: human, recent_turns: rows)).to eq(empty)
+      end
+    end
+    expect(messages(:debug)).to include(a_string_including('action=recent_turns', 'reason=rejected_fragment role=assistant'),
+                                        a_string_including('action=recent_turns', 'reason=history_budget'),
+                                        a_string_including('action=recent_turns', 'reason=request_budget stage=interpretation'))
+    expect(events.inspect).not_to include(earlier[:content], answer[:content], 'person@example.com')
+  end
+
   it 'reports actual UTF-8 request sizes, admitted groups and independent verdicts' do
     request = reader.request
     reader.interpret(result: proposal)

@@ -32,11 +32,19 @@ module Legion
           PROMPT
 
           SIGNALS = <<~PROMPT
-            Check whether the human's meaning supports this exact task and priority, even if expressed
-            indirectly. A passing mention or a one-time request cannot establish a lasting priority.
-            A veto requires explicit lasting refusal. A question must ask about the named focus.
-            Require a human judgment of the specific choice for acceptance or rejection.
-            Friction needs evidence of repeated difficulty, even in a request for help.
+            For a proposed priority, verify the exact task and priority even if expressed indirectly.
+            A mention, question, recommendation or one-time request alone establishes no lasting priority.
+            A comparison alone selects neither option. Allow an alternative only for accepted or preference
+            when the human explicitly chose the focus over it. Acceptance and rejection need human judgment
+            of that choice. A veto needs explicit lasting refusal. Friction needs evidence of repeated
+            difficulty, even in a request for help.
+          PROMPT
+
+          QUESTIONS = <<~PROMPT
+            For a question require scope turn and evidence from the current question itself.
+            No preference is required. Verify the focus independently. A follow-up may ask about
+            a property of one clear subject identified by earlier dialogue. Reject ambiguous
+            references, guessed choices and recommendations without a human question.
           PROMPT
 
           APPROACH = <<~PROMPT
@@ -85,7 +93,7 @@ module Legion
             @nominations = 0
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
             Legion::Extensions::Agentic::Language.validate_partner!(partner: limits)
-            @settings_revision = limits.hash
+            @settings_revision = Legion::Extensions::Agentic::Language::PartnerInsights.settings_revision(limits: limits)
             return unless human.is_a?(String) && human.bytesize.between?(1, limits[:max_input_bytes]) && human.valid_encoding?
 
             @human = human.dup.freeze
@@ -127,7 +135,7 @@ module Legion
               end
               return
             end
-            if @settings_revision != limits.hash
+            if @settings_revision != Legion::Extensions::Agentic::Language::PartnerInsights.settings_revision(limits: limits)
               log.debug 'action=partner_review status=skipped reason=settings_changed'
               return
             end
@@ -157,7 +165,8 @@ module Legion
           end
 
           def reviewed(result:, **)
-            unless @settings_revision == Legion::Extensions::Agentic::Language.settings[:partner].hash
+            limits = Legion::Extensions::Agentic::Language.settings[:partner]
+            unless @settings_revision == Legion::Extensions::Agentic::Language::PartnerInsights.settings_revision(limits: limits)
               log.debug 'action=partner_review status=discarded reason=settings_changed'
               return neutral
             end
@@ -219,12 +228,14 @@ module Legion
               return SYSTEM + format(CLARIFICATION, use: uses.fetch(items.first[:row][:decision]))
             end
 
+            kinds = items.map { |item| item[:row][:kind] }
             sections = [SYSTEM]
-            sections << CHOICES if groups.include?(:preferences) || items.any? { |item| item[:row][:kind] == 'preference' }
+            sections << CHOICES if groups.include?(:preferences) || kinds.include?('preference')
             sections << SIGNALS if groups.include?(:signals)
+            sections << QUESTIONS if kinds.include?('question')
             sections << APPROACH if groups.include?(:approach)
             sections << CHANGES if items.any? { |item| item[:group] == :concepts && item[:row][:action] != 'assert' }
-            sections << BENEFIT if items.any? { |item| item[:row][:kind] == 'goal' }
+            sections << BENEFIT if kinds.include?('goal')
             sections << CORROBORATION if items.any? { |item| item[:request][:purpose] == 'corroboration' }
             sections.join
           end

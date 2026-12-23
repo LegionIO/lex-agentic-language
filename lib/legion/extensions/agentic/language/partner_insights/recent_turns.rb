@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/json/helper'
+require 'legion/logging/helper'
 require 'legion/extensions/agentic/defense/epistemic_vigilance'
 require 'legion/extensions/agentic/language/partner_insights/grounding'
 
@@ -13,6 +14,7 @@ module Legion
           # A standalone human message or a human and its reply are one unit.
           class RecentTurns
             include Legion::JSON::Helper
+            include Legion::Logging::Helper
             include Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
 
             CONTEXT = <<~PROMPT
@@ -37,7 +39,10 @@ module Legion
                 # fits. Reject it cheaply before screening any candidate pair.
                 bytes = json_dump(unit).bytesize - 2
                 bytes += 1 unless @units.empty?
-                break if bytes > remaining
+                if bytes > remaining
+                  log.debug { "action=recent_turns status=trimmed reason=history_budget unit_bytes=#{bytes} remaining_bytes=#{remaining}" }
+                  break
+                end
                 break unless unit.all? { |row| screened?(row, limits) }
 
                 remaining -= bytes
@@ -61,7 +66,13 @@ module Legion
               selected = []
               @units = @units.take_while do |unit, cost, linked_bytes|
                 cost -= linked_bytes if omit_linked
-                next false if bytes + cost > limits[:max_request_bytes]
+                if bytes + cost > limits[:max_request_bytes]
+                  log.debug do
+                    "action=recent_turns status=trimmed reason=request_budget stage=#{candidates ? :review : :interpretation} " \
+                      "attempted_bytes=#{bytes + cost} limit=#{limits[:max_request_bytes]}"
+                  end
+                  next false
+                end
 
                 selected << (omit_linked && linked_bytes.positive? ? unit.take(1) : unit)
                 bytes += cost
@@ -92,7 +103,12 @@ module Legion
               return unless %i[user assistant].include?(row[:role])
 
               text = row[:content]
-              return unless text.is_a?(String) && text.bytesize.between?(1, remaining)
+              return unless text.is_a?(String) && !text.empty?
+
+              if text.bytesize > remaining
+                log.debug { "action=recent_turns status=trimmed reason=history_budget role=#{row[:role]} remaining_bytes=#{remaining}" }
+                return
+              end
               return unless [Encoding::UTF_8, Encoding::US_ASCII].include?(text.encoding) && text.valid_encoding?
 
               { role: row[:role], content: text.dup.freeze }.freeze
@@ -100,13 +116,16 @@ module Legion
 
             def screened?(row, limits)
               text = row[:content]
-              # A historical answer can be longer than the linked reply
-              # used to resolve an edit. It never becomes previous_response.
-              limit = row[:role] == :user ? limits[:max_input_bytes] : limits[:max_recent_bytes]
               boundary = Legion::Extensions::Agentic::Defense::EpistemicVigilance
-              return false unless boundary.eligible_text?(text: text, max_bytes: limit)
-
-              row[:role] == :user ? direct_prose?(text) : boundary.eligible_result?(text: text, max_bytes: limit)
+              # A verified assistant answer may contain formatted output.
+              # It has the role of context only and never becomes human evidence.
+              accepted = if row[:role] == :assistant
+                           boundary.eligible_result?(text: text, max_bytes: limits[:max_recent_bytes])
+                         else
+                           boundary.eligible_text?(text: text, max_bytes: limits[:max_input_bytes]) && direct_prose?(text)
+                         end
+              log.debug { "action=recent_turns status=trimmed reason=rejected_fragment role=#{row[:role]} bytes=#{text.bytesize}" } unless accepted
+              accepted
             end
           end
         end

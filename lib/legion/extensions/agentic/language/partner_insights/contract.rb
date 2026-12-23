@@ -23,13 +23,17 @@ module Legion
               they define. Use only helpful cues and relevant_ids. Prior and previous_response only resolve
               references. Never invent a prior.ref, broaden scope or turn an unmatched edit into a new fact.
               Use preferences only for explicit communication settings. Leave value empty for revoke
-              and task empty unless restricted. Use signals for a specific task priority or recurring
-              friction. Read meaning across the whole turn. A person can clearly state what matters
-              first without giving an order. For example, “En cada lanzamiento me importa ante todo
-              poder volver atrás” expresses kind preference, domain release_review, focus rollback.
-              Use the precise task and focus when both fit. Leave alternative empty without comparison.
+              and task empty unless restricted. Use signals for questions, task priorities and recurring friction.
+              If the human asks about one identifiable focus, emit kind question, scope turn.
+              Quote the question itself. Include a follow-up asking about a property of one clear subject
+              resolved by earlier dialogue, even if unnamed now. Abstain on ambiguous references.
+              Read priorities by meaning even without an order. “En cada borrador me importa ante todo
+              ver casos concretos” expresses kind preference, domain writing, focus examples.
+              Use the precise task and focus. Leave alternative empty unless kind is accepted or preference
+              and the human explicitly chooses this focus over a different one. A comparison alone selects
+              neither option. An assistant recommendation alone proves no human choice.
               accepted and rejected require human judgment, veto an explicit lasting stop.
-              Use turn for questions, exceptions and temporary requests.
+              Use turn for exceptions and temporary requests.
               Routine questions and one-off tasks establish no lasting claims. Use standing for enduring
               needs, project for explicit project limits and all durable claims when project_context is true.
               Use concepts for work preferences, interests, recurring needs and opportunities for private

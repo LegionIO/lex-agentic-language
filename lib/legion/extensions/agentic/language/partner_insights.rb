@@ -26,6 +26,11 @@ module Legion
           CONCEPT_FIELDS = %i[kind action scope topic value ref cues source confidence evidence].freeze
           PRIOR_FIELDS = %i[id kind scope topic value].freeze
 
+          # Both stages consume text screened under the same conversation limits.
+          def self.settings_revision(limits:, **)
+            [limits, Legion::Extensions::Agentic::Defense::EpistemicVigilance.conversation_revision].hash
+          end
+
           def initialize(content:, prior: [], previous_response: nil, recent_turns: [], domain: nil,
                          project_context: false, clarification: nil, **provenance)
             unless Legion::Extensions::Agentic::Language::PartnerSignals.direct_turn?(content: content, **provenance)
@@ -36,7 +41,7 @@ module Legion
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
             Legion::Extensions::Agentic::Language.validate_partner!(partner: limits)
             # Track changes through review without keeping a second configuration.
-            @settings_revision = limits.hash
+            @settings_revision = self.class.settings_revision(limits: limits)
             unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: content, max_bytes: limits[:max_input_bytes])
               reason = content.bytesize > limits[:max_input_bytes] ? :input_budget : :screened_input
               log.debug { "action=partner_interpretation status=skipped reason=#{reason} human_bytes=#{content.bytesize}" }
@@ -177,7 +182,7 @@ module Legion
           end
 
           def current_settings?(limits)
-            return true if @settings_revision == limits.hash
+            return true if @settings_revision == self.class.settings_revision(limits: limits)
 
             log.debug 'action=partner_interpretation status=skipped reason=settings_changed'
             false

@@ -160,7 +160,10 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
       literal = Legion::Extensions::Agentic::Language.partner_signals(content: text)
       expect(literal).to include(preferences: [], signals: [])
       reader = described_class.new(content: text, project_context: true)
-      expect(reader.request[:system]).to include('kind preference, domain release_review, focus rollback', 'workflow details')
+      expect(reader.request[:system]).to include('kind preference, domain writing, focus examples', 'workflow details')
+      example = signal.merge(domain: 'writing', focus: 'examples', evidence: 'ver casos concretos')
+      reader.interpret(result: neutral.merge(topic: '', signals: [example]))
+      expect(reader.review_request).to be_nil
       reader.interpret(result: neutral.merge(domain: 'code_review', topic: 'PR review', signals: [signal]))
       expect(reader.reviewed[:signals]).to be_empty
       check = reader.review_request
@@ -209,6 +212,68 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
   describe 'reviewed follow-up questions' do
     let(:ordinary) { 'Could I see the sources you relied on?' }
     let(:once) { 'Just this once, could I see the sources you relied on?' }
+
+    it 'asks both stages to resolve an identifiable follow-up and cites only the current human question' do
+      history = [{ role: :user, content: '¿Cómo reproduzco este error?' },
+                 { role: :assistant, content: 'La reproducción mínima necesita dos procesos.' }]
+      text = '¿Funciona también con uno solo?'
+      question = { kind: 'question', domain: 'debugging', focus: 'reproduction', alternative: '', scope: 'turn', evidence: text }
+      reader = described_class.new(content: text, recent_turns: history)
+      extraction = reader.request
+      expect(extraction[:system]).to include('kind question, scope turn', 'the question itself', 'one clear subject')
+      reader.interpret(result: neutral.merge(domain: 'debugging', topic: '', signals: [question]))
+      check = reader.review_request
+      expect(check[:system]).to include('scope turn', 'one clear subject', 'Reject ambiguous')
+      [extraction, check].each { |stage| expect(stage[:input]).to include(human: text, recent_turns: history) }
+      selected = question.except(:alternative, :evidence)
+      candidate = check.dig(:input, :candidates, 0)
+      expect(candidate).to include(group: 'signals', proposal: selected, evidence: text)
+      expect(reader.reviewed(result: { checks: [{ ref: candidate[:ref], supported: false }] })[:signals]).to be_empty
+      approved = reader.reviewed(result: { checks: [{ ref: candidate[:ref], supported: true }] })
+      expect(approved).to include(preferences: [], signals: [selected], concepts: [])
+      reader.interpret(result: neutral.merge(topic: '', signals: [question.merge(evidence: history.last[:content])]))
+      expect(reader.review_request).to be_nil
+    end
+
+    it 'retains no guessed subject when the referent is missing or two subjects remain plausible' do
+      ambiguous = [{ role: :user, content: '¿Qué métodos puedo usar?' },
+                   { role: :assistant, content: 'Tanto la reproducción como la prueba de rendimiento usan dos procesos.' }]
+      text = '¿Funciona también con uno solo?'
+      guess = { kind: 'question', domain: 'debugging', focus: 'reproduction', alternative: '', scope: 'turn', evidence: text }
+      [[], ambiguous].each do |history|
+        reader = described_class.new(content: text, recent_turns: history)
+        extraction = reader.request
+        expect(extraction[:system]).to include('Abstain on ambiguous references')
+        expect(Array(extraction.dig(:input, :recent_turns))).to eq(history)
+        reader.interpret(result: neutral.merge(topic: ''))
+        expect(reader.review_request).to be_nil
+
+        reader.interpret(result: neutral.merge(topic: '', signals: [guess]))
+        review = reader.review_request
+        expect(review[:system]).to include('Reject ambiguous')
+        expect(Array(review.dig(:input, :recent_turns))).to eq(history)
+        ref = review.dig(:input, :candidates, 0, :ref)
+        expect(reader.reviewed(result: { checks: [{ ref: ref, supported: false }] })).to eq(neutral)
+      end
+    end
+
+    it 'keeps comparisons without a selection separate from explicit accepted or preferred alternatives' do
+      question = 'Should we start with risks or action items?'
+      comparison = { kind: 'question', domain: 'planning', focus: 'risks', alternative: 'action_items', scope: 'turn', evidence: question }
+      reader = described_class.new(content: question)
+      expect(reader.request[:system]).to include('Leave alternative empty', 'accepted or preference', 'comparison alone')
+      reader.interpret(result: neutral.merge(topic: '', signals: [comparison]))
+      expect(reader.review_request).to be_nil
+      { 'accepted' => 'We chose risks over action items.', 'preference' => 'I prefer risks over action items.' }.each do |kind, text|
+        choice = described_class.new(content: text)
+        signal = comparison.merge(kind: kind, evidence: text)
+        choice.interpret(result: neutral.merge(topic: '', signals: [signal]))
+        check = choice.review_request
+        expect(check[:system]).to include('accepted or preference', 'comparison alone')
+        expect(check[:system]).not_to include('For a question require')
+        expect(check.dig(:input, :candidates, 0, :proposal)).to eq(signal.except(:evidence))
+      end
+    end
 
     it 'preserves an explicit one-time qualifier through independent review, even with a narrower citation' do
       expect(Legion::Extensions::Agentic::Language.partner_signals(content: once)[:signals]).to be_empty
