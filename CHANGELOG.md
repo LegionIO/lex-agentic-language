@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.21] - 2026-12-23
+
+### Fixed
+- Accept an open question about a direct statement when Memory still classifies that exact subject as needing confirmation. Ask when a preference applies. An answer can record interest or refusal without creating a standing instruction.
+
 ## [0.1.20] - 2026-12-23
 
 ### Added

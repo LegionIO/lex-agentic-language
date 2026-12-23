@@ -52,7 +52,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Helpers::Dream, 'one tenta
     request = calls.first
     expect(request).to include(tools: [], tool_choice: { mode: :none }, debate: false)
     expect(request[:caller][:requested_by]).to include(type: :service)
-    expect(request[:system]).to include('neutral', 'language', 'countercheck', 'empty')
+    expect(request[:system]).to include('neutral', 'language', 'countercheck', 'empty', 'when it applies')
     expect(request[:schema]).to include(type: 'object', additionalProperties: false)
     expect(request[:schema][:required]).to contain_exactly('narrative', 'objective', 'question', 'countercheck')
     expect(Legion::JSON.load(request[:message])).to include(current: { hypotheses: [hypothesis] }, previous_narrations: ['¿Qué falta para el ensayo?'])

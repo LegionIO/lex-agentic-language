@@ -40,6 +40,8 @@ module Legion
                 If asking could materially improve the next decision, use the person's language for three short fields.
                 In objective, identify the uncertainty to resolve. In question, write one neutral open question
                 you could say to the person directly. Avoid suggesting an answer or presuming they agree.
+                For a preference the person has already stated, ask when it applies or what would change it.
+                Avoid repeating their statement or asking them to accept it as a permanent instruction.
                 In countercheck, name a concrete future observation that would contradict the hypothesis.
                 Phrase both the objective and countercheck as statements.
                 Give each field one line, at most %<bytes>d UTF-8 bytes. If there is no useful question,

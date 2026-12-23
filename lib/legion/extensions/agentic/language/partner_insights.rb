@@ -234,7 +234,7 @@ module Legion
             return unless item && item[:delivered] == true && %w[reference hypothesis].include?(item[:decision])
             return unless item[:fact_id].is_a?(String) && item[:fact_id].ascii_only? && item[:fact_id].match?(/\A[0-9a-f]{64}\z/)
 
-            ref = question_reference(records, item[:fact_id])
+            ref = question_reference(records, item[:fact_id], inquiry: item.key?(:question))
             prior = reference(ref)
             return unless valid_subject?(item: item, prior: prior)
 
@@ -248,19 +248,31 @@ module Legion
             return false if prior[:kind] == 'goal' || (item[:decision] == 'reference' && !%w[need opportunity].include?(prior[:kind]))
             return true unless item.key?(:question)
 
-            item[:decision] == 'hypothesis' && prior[:source] == 'inferred' &&
+            item[:decision] == 'hypothesis' &&
               Legion::Extensions::Agentic::Language::PartnerInsights::Grounding.inquiry_question?(text: item[:question])
           end
 
-          def question_reference(records, id)
+          def question_reference(records, id, inquiry: false, **)
             return unless records.is_a?(Array) && !@incomplete_prior
 
             rows = records.select { |row| row.is_a?(Hash) && field(row, :id) == id }
             return unless rows.one? && field(rows.first, :scope) == (@project_context ? 'project' : 'standing')
-            return unless %w[explicit inferred].include?(field(rows.first, :source))
-            return if %i[revoked withdrawn held generated replayed stale].any? { |key| rows.first[key] || rows.first[key.to_s] }
+
+            return unless current_human_source?(row: rows.first, inquiry: inquiry)
 
             @references.find { |_, row| row[:id] == id }&.first
+          end
+
+          def current_human_source?(row:, inquiry:, **)
+            return false if %i[revoked withdrawn held generated replayed stale paused forget_pending].any? { |key| row[key] || row[key.to_s] }
+
+            source = field(row, :source)
+            return false unless %w[explicit inferred].include?(source)
+            return true unless inquiry
+            return true if source == 'inferred' && !row.key?(:reason) && !row.key?('reason')
+
+            # Memory decides which direct statements still need clarification.
+            field(row, :reason) == 'needs_confirmation'
           end
 
           def clarification_answer(raw)

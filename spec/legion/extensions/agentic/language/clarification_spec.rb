@@ -34,6 +34,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'delivere
     let(:subject_record) { prior.merge(kind: 'opportunity', source: 'inferred') }
     let(:context) { question.merge(decision: 'hypothesis', question: open_prompt) }
     let(:answer) { 'Quiero seguir revisando el calendario de riego cada semana.' }
+    let(:tentative) { prior.merge(kind: 'preference', reason: 'needs_confirmation') }
 
     def linked(content: answer, record: subject_record, invitation: context, **)
       reader(content: content, records: [record], context: invitation, **)
@@ -94,6 +95,39 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'delivere
     it 'ignores a proposed answer to a different subject' do
       target = linked
       interpret(target: target, candidate: proposal(ref: 'p2', evidence: answer))
+      expect(target.review_request).to be_nil
+      expect(target.reviewed).to eq(neutral)
+    end
+
+    it 'accepts a linked tentative statement without converting interest into a standing preference' do
+      [tentative, tentative.merge(scope: 'project')].each do |row|
+        target = linked(record: row, project_context: row[:scope] == 'project')
+        expect(target.request.dig(:input, :clarification, :question)).to eq(open_prompt)
+        expect(target.request.dig(:input, :prior, 0)).to include(kind: 'preference', source: 'explicit')
+        expect(interpret(target: target, candidate: proposal(ref: 'p1', evidence: answer))).to eq(neutral)
+        review = target.review_request
+        expect(review.dig(:input, :clarification, :question)).to eq(open_prompt)
+        expect(Legion::JSON.dump([target.request, review])).not_to include('needs_confirmation', row[:id])
+        expect(target.reviewed(result: vote(target: target))).to eq(neutral.merge(clarification: 'confirmed'))
+      end
+    end
+
+    it 'requires a current unambiguous Memory decision for an explicit subject' do
+      [tentative.except(:reason), tentative.merge(reason: 'conflicting_values'), subject_record.merge(reason: 'conflicting_values'),
+       tentative.merge('reason' => 'needs_confirmation'), tentative.merge(paused: true),
+       tentative.merge(forget_pending: true), tentative.merge(revoked: true), tentative.merge(same_thread: false),
+       tentative.merge(scope: 'project')].each do |row|
+        expect(linked(record: row).request[:input]).not_to have_key(:clarification)
+      end
+    end
+
+    it 'withholds a bare affirmation and any competing preference proposed from the same answer' do
+      target = linked(record: tentative, content: 'Sí.')
+      interpret(target: target, candidate: proposal(ref: 'p1', evidence: 'Sí.'))
+      expect(target.review_request).to be_nil
+      target = linked(record: tentative)
+      choice = { domain: 'verbosity', value: 'concise', task: '', scope: 'standing', operation: 'set', evidence: answer }
+      interpret(target: target, candidate: proposal(ref: 'p1', evidence: answer), preferences: [choice])
       expect(target.review_request).to be_nil
       expect(target.reviewed).to eq(neutral)
     end

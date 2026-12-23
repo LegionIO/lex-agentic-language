@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.20
+**Version**: 0.1.21
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -436,9 +436,12 @@ They omit the earlier assistant response. Only a supported review can add
 
 For an open question that originated in a personal dream, pass the exact
 delivered line as `clarification[:question]` with `decision: 'hypothesis'`
-and the matching inferred record. Both stages receive that line as quoted
-context. The person must express interest in pursuing the subject in their
-own words. A bare affirmation or a copy of the question supplies no support.
+and the matching tentative record. For a direct statement the host must
+carry Memory's current `reason: 'needs_confirmation'` on that prior record.
+Language leaves that reason out of the model input. Both stages receive
+the line as quoted context. The person must express interest in pursuing
+the subject in their own words. A bare affirmation or a copy of the question
+supplies no support.
 A brief refusal can still close the question after independent review.
 The returned decision leaves the hypothesis tentative. A separate statement
 from the person follows the ordinary evidence and review rules.
