@@ -2,6 +2,8 @@
 
 ## [0.1.17] - 2026-12-22
 ### Added
+- Use scoped recent dialogue to interpret and independently verify a reference in the current human turn. Keep complete exchanges within the existing request limit and require all new evidence to come from the current human.
+- Configure `max_recent_messages` and `max_recent_bytes` under `extensions.agentic.language.partner`. Defaults are 8 messages and 16,384 encoded bytes. Either limit at zero restores the earlier request shape.
 - Emit one native `log.unknown` call marker with input and system byte counts before each narration or dream model request. Skips and offline fallbacks emit none.
 - Let hosts call `PartnerInsights#eligible?` before queuing interpretation. It reuses the screened turn and checks the settings revision without building the request.
 - Interpret a direct reply to one delivered question in its original language. Require a matching scoped fact, the complete human reply and an independent review. The optional result carries only the decision.

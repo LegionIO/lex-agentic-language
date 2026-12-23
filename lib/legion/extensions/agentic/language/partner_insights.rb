@@ -5,6 +5,7 @@ require 'legion/logging/helper'
 require 'legion/extensions/agentic/defense/epistemic_vigilance'
 require 'legion/extensions/agentic/language/partner_signals'
 require 'legion/extensions/agentic/language/partner_insights/grounding'
+require 'legion/extensions/agentic/language/partner_insights/recent_turns'
 require 'legion/extensions/agentic/language/partner_insights/reference_links'
 
 module Legion
@@ -25,7 +26,8 @@ module Legion
           CONCEPT_FIELDS = %i[kind action scope topic value ref cues source confidence evidence].freeze
           PRIOR_FIELDS = %i[id kind scope topic value].freeze
 
-          def initialize(content:, prior: [], previous_response: nil, domain: nil, project_context: false, clarification: nil, **provenance)
+          def initialize(content:, prior: [], previous_response: nil, recent_turns: [], domain: nil,
+                         project_context: false, clarification: nil, **provenance)
             unless Legion::Extensions::Agentic::Language::PartnerSignals.direct_turn?(content: content, **provenance)
               log.debug 'action=partner_interpretation status=skipped reason=not_direct_turn'
               return
@@ -56,17 +58,7 @@ module Legion
             @hint = Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS.find { |id| id != 'general' && (id == domain || id.to_sym == domain) }
             @references = references(prior)
             @clarification = delivered_question(clarification, prior) if limits[:clarifications_enabled]
-            return if @clarification
-
-            if previous_response.is_a?(String) && previous_response.bytesize > limits[:max_previous_response_bytes]
-              @reply_omitted = true
-              return
-            end
-            return unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_result?(
-              text: previous_response, max_bytes: limits[:max_previous_response_bytes]
-            )
-
-            @previous = previous_response.dup.freeze
+            prepare_dialogue(recent_turns, previous_response, limits) unless @clarification
           end
 
           # A host can decline a screened turn before dispatch. The worker
@@ -87,7 +79,7 @@ module Legion
               input:  input,
               schema: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.schema(clarification: @clarification)
             }
-            bytes = json_dump(arguments).bytesize
+            bytes = @recent ? @recent.attach!(request: arguments, limits: limits) : json_dump(arguments).bytesize
             @request_fits = bytes <= limits[:max_request_bytes]
             unless @request_fits
               log.warn "action=partner_interpretation status=skipped reason=request_budget request_bytes=#{bytes} limit=#{limits[:max_request_bytes]}"
@@ -97,7 +89,7 @@ module Legion
               "action=partner_interpretation status=prepared request_bytes=#{bytes} human_bytes=#{@human.bytesize} " \
                 "prior=#{prior.size} prior_incomplete=#{@incomplete_prior == true} reply_bytes=#{@previous&.bytesize || 0} " \
                 "reply_omitted=#{@reply_omitted == true} project_context=#{@project_context} " \
-                "clarification=#{@clarification&.fetch(:decision) || :none}"
+                "clarification=#{@clarification&.fetch(:decision) || :none} recent_messages=#{arguments.dig(:input, :recent_turns)&.size || 0}"
             end
             arguments
           end
@@ -149,7 +141,7 @@ module Legion
           end
 
           def review_request(**)
-            @reviewer&.review_request
+            @reviewer&.review_request(recent_context: @recent)
           end
 
           def reviewed(result: nil, **)
@@ -157,6 +149,25 @@ module Legion
           end
 
           private
+
+          def prepare_dialogue(turns, previous, limits)
+            unless previous.nil?
+              if previous.is_a?(String) && previous.bytesize > limits[:max_previous_response_bytes]
+                @reply_omitted = true
+                return
+              end
+              return unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_result?(
+                text: previous, max_bytes: limits[:max_previous_response_bytes]
+              )
+
+              @previous = previous.dup.freeze
+            end
+            return unless turns.is_a?(Array) && !turns.empty?
+
+            @recent = Legion::Extensions::Agentic::Language::PartnerInsights::RecentTurns.new(
+              turns: turns, limits: limits, previous_response: @previous
+            )
+          end
 
           def eligible_limits
             return unless @human

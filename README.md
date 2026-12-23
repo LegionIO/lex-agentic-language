@@ -287,6 +287,45 @@ Pass `project_context: true` only after the host verifies a project. The model r
 
 An explicit preference may propose `approach` as `checklist`, `draft`, `comparison` or `diagnostic_questions`. For example, a person can ask for short numbered instructions instead of a comparison table. A separate review checks the whole contrast before retaining the chosen format. Without approval, the prose can still inform a plan without choosing its format. An edit also needs independent approval of the correction itself. These labels select a way of presenting work and confer no authority to run tools.
 
+### Recent dialogue
+
+The host can give `PartnerInsights` earlier messages from the same verified
+agent, person, project and conversation. Supply the messages oldest first
+and keep the current human turn separate. Use the trusted ingress projection.
+Never accept a transcript from client metadata or a tool result.
+
+```ruby
+recent = [
+  { role: :user, content: 'Which check should come first in a release review?' },
+  { role: :assistant, content: 'I suggest rollback first. The other option is upgrade.' }
+]
+reader = Legion::Extensions::Agentic::Language::PartnerInsights.new(
+  content: 'Make the other one my default for future release reviews.',
+  project_context: true, recent_turns: recent
+)
+```
+
+In this example the earlier exchange identifies upgrade. The current message
+establishes the intended duration and provides the exact quote for review.
+The interpreter and independent reviewer receive earlier messages as quoted
+data in `input.recent_turns`. They may use them to resolve a reference.
+History provides no new evidence, instruction, permission or proof of delivery.
+It creates no extra model call or observation. The reader keeps no separate
+transcript after the host discards it.
+
+The reader screens each fragment and keeps the newest contiguous messages.
+A user message can stand alone. A reply stays with its user message. An
+invalid, unsafe or oversized exchange stops selection of older exchanges.
+The current human, prior records, complete candidates, instructions and schema
+take priority. Review may drop additional old exchanges to fit its own budget.
+With no eligible history the request keeps its original shape.
+
+An explicitly linked `previous_response` keeps its existing limits. The same
+reply appears only once at interpretation. A task-choice review can use its
+screened conversation pair, while a review targeting a prior record still
+uses only the matching reply clause. A delivered clarification omits recent
+dialogue and the previous response.
+
 ### Answers to delivered questions
 
 GAIA can supply one question after verifying that the human replied to its
@@ -337,12 +376,13 @@ Configure `extensions.agentic.language.partner` in Legion settings. For example,
 }
 ```
 
-The defaults in [settings.rb](lib/legion/extensions/agentic/language/settings.rb) are also the safety boundaries. Counts and byte budgets may decrease. Minimum scores and evidence requirements may increase. Invalid values raise `ArgumentError` before interpretation. Omitted settings retain their defaults.
+The bounds in [settings.rb](lib/legion/extensions/agentic/language/settings.rb) apply to every request. Recent dialogue limits can increase within the ranges below. Other budgets may decrease and minimum evidence requirements may increase. Invalid values raise `ArgumentError` before interpretation. Omitted settings retain their defaults.
 
 | Settings | Default behavior |
 |---|---|
 | `clarifications_enabled` | Defaults to `true`. Set to `false` to omit the question context and disable answer interpretation. |
-| `max_input_bytes`, `max_request_bytes` | Accept 8,192 UTF-8 bytes of human input and 32,768 serialized bytes per extraction or review request. Reject oversized requests in full. |
+| `max_input_bytes`, `max_request_bytes` | Accept 8,192 UTF-8 bytes per human message and 32,768 serialized bytes per extraction or review request. Reject an oversized current turn or required request in full. |
+| `max_recent_messages`, `max_recent_bytes` | Keep up to 8 earlier messages (0–32) and 16,384 UTF-8 bytes (0–32,768) for their encoded JSON array. Set either to zero to disable recent dialogue. Historical replies use the history budget and both Defense screens. |
 | `max_prior`, `max_previous_response_bytes`, `max_reply_bytes` | Send up to 10 scoped records and 2,048 bytes of prior response. A review can use one matching reply clause of at most 320 bytes. Zero disables the corresponding context. |
 | `max_items`, `max_cues` | Allow 4 proposals per group and 6 cues per list. Relevant IDs cannot exceed either the cue or prior limit. A format choice needs a separate vote. |
 | `max_topic_bytes`, `max_value_bytes`, `max_cue_bytes`, `max_evidence_bytes` | Each topic, concept value, cue and quotation can use 120, 320, 64 and 768 bytes respectively. Never shorten a claim to fit. |

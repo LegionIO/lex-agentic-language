@@ -11,10 +11,11 @@ module Legion
         # No journal may retain more than 500 entries across all scopes.
         JOURNAL_SIZE_RANGE = (0..500)
 
-        # Safety bounds do not change across deployments. Budgets may only
-        # shrink and evidence requirements may only become stricter.
+        # Fixed safety bounds. The recent dialogue defaults leave room to
+        # adjust context within the existing per-request byte ceiling.
         PARTNER_MAXIMUMS = {
           max_input_bytes: (1..8192), max_request_bytes: (1..32_768), max_prior: (0..10),
+          max_recent_messages: (0..32), max_recent_bytes: (0..32_768),
           max_previous_response_bytes: (0..2048), max_reply_bytes: (0..320),
           max_items: (1..4), max_cues: (0..6), max_topic_bytes: (1..120), max_value_bytes: (1..320),
           max_cue_bytes: (1..64), max_evidence_bytes: (1..768),
@@ -67,6 +68,7 @@ module Legion
             },
             partner:  PARTNER_MAXIMUMS.transform_values(&:end).merge(
               PARTNER_MINIMUMS.transform_values(&:begin),
+              max_recent_messages: 8, max_recent_bytes: 16_384,
               stop_words: REQUIRED_STOP_WORDS.dup, reference_stop_words: REQUIRED_REFERENCE_STOP_WORDS.dup, clarifications_enabled: true
             )
           }

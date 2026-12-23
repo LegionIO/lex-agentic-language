@@ -117,7 +117,7 @@ module Legion
             "#<#{self.class.name}>"
           end
 
-          def review_request(**)
+          def review_request(recent_context: nil, **)
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
             @requested = false
             if @candidates.empty?
@@ -136,7 +136,11 @@ module Legion
             groups = items.map { |item| item[:group] }
             input = { human: @human, project_context: @project_context, candidates: items.map { |item| item[:request] } }
             request = { system: instructions(items: items, groups: groups), input: input, schema: schema }
-            bytes = json_dump(request).bytesize
+            bytes = if recent_context.instance_of?(Legion::Extensions::Agentic::Language::PartnerInsights::RecentTurns) && !groups.include?(:clarification)
+                      recent_context.dup.attach!(request: request, limits: limits)
+                    else
+                      json_dump(request).bytesize
+                    end
             if bytes > limits[:max_request_bytes]
               log.warn "action=partner_review status=skipped reason=request_budget candidates=#{@candidates.size} " \
                        "proposed=#{@nominations} retained=0 rejected=#{@nominations} request_bytes=#{bytes} limit=#{limits[:max_request_bytes]}"
@@ -147,7 +151,7 @@ module Legion
             log.debug do
               "action=partner_review status=selected candidates=#{items.size} groups=#{groups.uniq.join(',')} " \
                 "proposed=#{@nominations} retained=#{items.size} rejected=#{@nominations - items.size} base_concepts=#{@base[:concepts].size} " \
-                "request_bytes=#{bytes} project_context=#{@project_context}"
+                "request_bytes=#{bytes} project_context=#{@project_context} recent_messages=#{request.dig(:input, :recent_turns)&.size || 0}"
             end
             copy(request)
           end
