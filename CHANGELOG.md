@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.18] - 2026-12-23
+
+### Added
+- Let a host supply recent, authorized dream entries in chronological order with `prior_narrations:`. A fresh process can compare a current question with previous reasoning and reject a repeated answer.
+- Distinguish reported tool findings and tentative hypotheses from the partner's observations and preferences. Only current items enter the evidence fingerprints.
+- Accept a completed public Imagination journal entry with `prepared_narrative:` and `source: :journal`. Apply the same text screening, repetition and retention rules without starting another inference.
+
 ## [0.1.17] - 2026-12-22
 ### Added
 - Use scoped recent dialogue to interpret and independently verify a reference in the current human turn. Keep complete exchanges within the existing request limit and require all new evidence to come from the current human.

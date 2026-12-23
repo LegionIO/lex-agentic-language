@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.17
+**Version**: 0.1.18
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -33,7 +33,11 @@ current question and proposed check with `source: :mechanical`.
 
 A dream tick with `cognitive_state[:source] == :dream` and an `:evidence`
 projection uses current observations, goals, outcomes, checks, memory
-summaries, agenda questions and conflicts.
+summaries, agenda questions and conflicts. Keep tool findings in
+`tool_observations` and tentative explanations in `hypotheses`. Both accept
+arrays of text. The host verifies the provenance and scope of every item.
+Tool observations use Defense's result screening, so a finding can include
+a link. A tool result or hypothesis cannot establish a human preference.
 A separate part of the request carries previous journal entries in chronological
 order. The narrator can challenge an earlier idea and see which parts of the
 evidence have changed. Numeric counters alone never trigger a dream request.
@@ -110,9 +114,37 @@ For continuity after a restart, the host can pass `prior_fingerprints:` from
 the last committed entry for the same identity, project and learning epoch.
 This map contains only category names and SHA-256 digests of the screened
 items. The prompt names added, changed and removed categories without exposing
-the digests. An earlier narration can appear only when the active in-memory
-journal for this scope matches the supplied history. A new process starts
-with no prior prose.
+the digests. With only this map, the narrator includes local prose when
+the active journal matches the receipt. A new process starts without prose.
+
+The host may also supply `prior_narrations:` as an array of authorized
+journal strings, oldest first. This sequence replaces the in-memory view.
+Use `[]` to begin a fresh sequence. In a personal dream, pass a valid
+`prior_fingerprints:` map from the same authorized history. The host owns
+the identity, project, learning epoch, deletion and durable history checks.
+Language screens the newest entries again against the current limits. It
+uses them for comparison and repetition detection only. Earlier words never
+enter the current fingerprints or become new journal records.
+
+For a public dream whose model request already completed, Imagination can
+pass `prepared_narrative:` with its evidence. The narrator checks the entry
+and returns `source: :journal` when it accepts it. Supplying this keyword,
+even with an unusable value, never starts a second model call. Personal
+dreams and ordinary narration reject that keyword.
+
+```ruby
+client = Legion::Extensions::Agentic::Language::Narrator::Client.new
+evidence = {
+  questions: ['Can the earlier reader open the new record?'],
+  tool_observations: ['The compatibility check still fails on a missing field.'],
+  hypotheses: ['The new writer may have renamed the field.']
+}
+client.narrate(
+  cognitive_state: { source: :dream, evidence: evidence },
+  prior_narrations: ['I thought the writer was ready after the round trip.'],
+  prepared_narrative: 'The round trip used the new reader. I still need to compare the old field names.'
+)
+```
 
 Pass `{}` after deletion or when no prior entry is authorized. A malformed
 map disables comparison for that request. Omit the keyword for standalone

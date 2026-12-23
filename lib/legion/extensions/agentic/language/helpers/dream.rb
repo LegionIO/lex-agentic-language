@@ -21,7 +21,10 @@ module Legion
             extend Legion::JSON::Helper
             extend Legion::Logging::Helper
 
-            FIELDS = %i[observations open_goals questions outcomes conflicts next_checks memories preferences].freeze
+            FIELDS = %i[observations open_goals questions outcomes conflicts next_checks memories preferences tool_observations hypotheses].freeze
+            # A supplied but empty journal reply is a failed preparation. Only
+            # callers omitting the keyword are asking for a new inference.
+            NOT_PREPARED = Object.new.freeze
 
             class << self
               def collect(tick_results:, evidence:, **)
@@ -37,7 +40,13 @@ module Legion
                 screening = { max_bytes: limits[:dream_item_bytes] }.compact
                 FIELDS.each_with_object({}) do |key, result|
                   items = Array(data[key]).lazy.filter_map do |text|
-                    next unless text.is_a?(String) && Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: text, **screening)
+                    next unless text.is_a?(String)
+
+                    if key == :tool_observations
+                      next unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_result?(text: text, **screening)
+                    else
+                      next unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: text, **screening)
+                    end
 
                     text.strip if text.match?(/\p{L}/)
                   end.uniq.take(limits[:dream_item_limit]).to_a
@@ -52,7 +61,10 @@ module Legion
                 data.fetch(:current)
               end
 
-              def narrate(tick_results:, evidence:, journal:, scope:, prior_fingerprints: nil, **)
+              def narrate(tick_results:, evidence:, journal:, scope:, prior_fingerprints: nil, prior_narrations: nil, prepared_narrative: NOT_PREPARED, **, &)
+                prepared = !prepared_narrative.equal?(NOT_PREPARED)
+                return { success: false, status: :skipped, reason: :invalid_journal_context } if prepared && scope
+
                 current, data = pack(tick_results: tick_results, evidence: evidence)
                 if data[:current].empty?
                   reason = current.empty? ? :no_dream_content : :dream_budget
@@ -63,29 +75,39 @@ module Legion
                 limits = settings[:narrator]
                 capacity = limits[:max_journal_size]
                 limit = [limits[:dream_history_limit], capacity].min
-                recent, previous = history_for(journal: journal, scope: scope, limit: limit, prior: prior_fingerprints)
-                history = recent.filter_map { |entry| prose(text: entry[:narrative]) }
-                thought = reflection_input(result: tick_results[:dream_reflection], evidence: evidence, packed: data[:current])
+                recent, previous = history_for(journal: journal, scope: scope, limit: limit, prior: prior_fingerprints, narrations: prior_narrations)
+                history = recent.filter_map { |text| prose(text: text) }
                 fingerprints = data[:current].transform_values { |items| Digest::SHA256.hexdigest(json_dump(items)).freeze }.freeze
-                changes = changed_fields(previous: previous, fingerprints: fingerprints, current: current) if previous
-                prompt = compose(data: data, thought: thought, changes: changes, history: history, budget: limits[:dream_prompt_bytes])
-                result = generate(prompt: prompt, history: history, current: data[:current], capacity: capacity)
+                result = if prepared
+                           log.debug { "action=dream_narration source=journal fields=#{data[:current].size} history_candidates=#{history.size}" }
+                           screened_reply(text: prepared_narrative, history: history, source: :journal)
+                         else
+                           thought = reflection_input(result: tick_results[:dream_reflection], evidence: evidence, packed: data[:current])
+                           changes = changed_fields(previous: previous, fingerprints: fingerprints, current: current) if previous
+                           prompt = compose(data: data, thought: thought, changes: changes, history: history, budget: limits[:dream_prompt_bytes])
+                           generate(prompt: prompt, history: history, current: data[:current], capacity: capacity)
+                         end
                 unless result[:success]
                   log.debug { "action=dream_narration status=#{result[:status]} reason=#{result[:reason]}" }
                   return result
                 end
 
-                entry = result.merge(timestamp: Time.now.utc.freeze, mood: :reflective, sections: { dream: data[:current].keys.freeze }.freeze)
+                start = !prior_narrations.nil? || (!prior_fingerprints.nil? && recent.empty?)
+                journal_entry(result: result, journal: journal, scope: scope, capacity: capacity, fingerprints: fingerprints, history_start: start, &)
+              end
+
+              private
+
+              def journal_entry(result:, journal:, scope:, capacity:, fingerprints:, history_start:, **)
+                entry = result.merge(timestamp: Time.now.utc.freeze, mood: :reflective, sections: { dream: fingerprints.keys.freeze }.freeze)
                 # The host commits only after rechecking the owner and evidence.
                 stored = entry.merge(scope: scope, fingerprints: fingerprints)
-                stored[:history_start] = true if !prior_fingerprints.nil? && recent.empty?
+                stored[:history_start] = true if history_start
                 stored.freeze
                 record = ->(&commit) { journal.append(stored, &commit) if capacity.positive? }
                 block_given? ? yield(record) : record.call
                 entry
               end
-
-              private
 
               def reflection_input(result:, evidence:, packed:, **)
                 reflection = completed(result: result)
@@ -112,17 +134,23 @@ module Legion
                 { tentative: true, field: field, index: index }
               end
 
-              # The host supplies only the last committed digest map for this
-              # identity and scope. Never revive local prose on a cache mismatch.
-              def history_for(journal:, scope:, limit:, prior:, **)
+              # A host-provided sequence replaces the local one, even when
+              # empty. A personal sequence also needs its scoped receipt.
+              def history_for(journal:, scope:, limit:, prior:, narrations:, **)
                 return [[], nil] if limit.zero?
+                return [[], nil] unless prior.nil? || scoped_fingerprints?(scope: scope, prior: prior)
+
+                unless narrations.nil?
+                  return [[], nil] if scope && prior.nil?
+
+                  return [narrations.is_a?(Array) ? narrations.last(limit) : [], prior]
+                end
 
                 recent = journal.recent_dreams(scope: scope, limit: limit)
                 latest = recent.last&.fetch(:fingerprints)
-                return [recent, latest] if prior.nil?
-                return [[], nil] unless scoped_fingerprints?(scope: scope, prior: prior)
+                return [[], prior] if prior && latest != prior
 
-                [latest == prior ? recent : [], prior]
+                [recent.map { |entry| entry[:narrative] }, latest]
               end
 
               def scoped_fingerprints?(scope:, prior:, **)
@@ -195,16 +223,22 @@ module Legion
                 end
                 if Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.available?
                   reply = Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.narrate(dream_prompt: prompt)
-                  text = prose(text: reply)
-                  return { success: false, status: :deferred, reason: :unusable_narration } unless text
-                  return { success: true, narrative: text.freeze, source: :llm } unless repeat?(text: text, history: history)
-                else
-                  log.debug 'action=dream_narration source=mechanical reason=model_offline'
-                  text = fallback_text(current: current, history: history)
-                  return { success: true, narrative: text.freeze, source: :mechanical } if text
+                  return screened_reply(text: reply, history: history, source: :llm)
                 end
 
+                log.debug 'action=dream_narration source=mechanical reason=model_offline'
+                text = fallback_text(current: current, history: history)
+                return { success: true, narrative: text.freeze, source: :mechanical } if text
+
                 { success: false, status: :skipped, reason: :repeated_dream }
+              end
+
+              def screened_reply(text:, history:, source:, **)
+                narrative = prose(text: text)
+                return { success: false, status: :deferred, reason: :unusable_narration } unless narrative
+                return { success: false, status: :skipped, reason: :repeated_dream } if repeat?(text: narrative, history: history)
+
+                { success: true, narrative: narrative.freeze, source: source }
               end
 
               def prose(text:, **)
