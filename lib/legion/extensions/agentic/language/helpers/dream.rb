@@ -69,20 +69,19 @@ module Legion
 
                 limits = settings[:narrator]
                 Legion::Extensions::Agentic::Language.validate_narrator!(narrator: limits)
-                limit = inquiry_limit(limits: limits)
+                limit = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding.inquiry_bytes(limits: limits)
                 return false unless limit.positive?
 
-                items = inquiry.values_at(:objective, :question, :countercheck)
-                return false unless items.all? do |text|
+                return false unless Legion::Extensions::Agentic::Language::PartnerInsights::Grounding.inquiry_question?(text: inquiry[:question])
+                return false unless inquiry.values_at(:objective, :countercheck).all? do |text|
                   text.is_a?(String) && Legion::Extensions::Agentic::Defense::EpistemicVigilance.safe_label?(text: text, max_bytes: limit) &&
                   text == text.strip && text.match?(/\p{L}/)
                 end
 
                 marks = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUESTIONS
-                question = inquiry[:question].delete_prefix('¿')
                 return false if inquiry[:objective].match?(marks) || inquiry[:countercheck].match?(marks)
 
-                question.scan(marks).one? && question[-1].match?(marks) && items.map { |text| words(text: text) }.uniq.size == items.size
+                inquiry.values.map { |text| words(text: text) }.uniq.size == inquiry.size
               end
 
               def narrate(tick_results:, evidence:, journal:, scope:, prior_fingerprints: nil, prior_narrations: nil,
@@ -124,17 +123,13 @@ module Legion
 
               private
 
-              def inquiry_limit(limits:, **)
-                limits.values_at(:dream_item_bytes, :dream_narrative_bytes, :dream_inquiry_bytes).compact.min
-              end
-
               # The cue never adds material to the prompt. Both the raw and
               # final projections must designate exactly the same hypothesis.
               def inquiry_budget(cue:, scope:, evidence:, packed:, limits:, **)
                 return unless cue.is_a?(String) && valid_scope?(scope: scope) && limits[:max_journal_size].positive?
                 return unless evidence[:hypotheses] == [cue] && packed[:hypotheses] == [cue]
 
-                bytes = inquiry_limit(limits: limits)
+                bytes = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding.inquiry_bytes(limits: limits)
                 bytes if bytes.positive?
               end
 

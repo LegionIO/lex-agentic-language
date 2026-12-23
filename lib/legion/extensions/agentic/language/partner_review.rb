@@ -79,6 +79,14 @@ module Legion
             conflict and permission changes. Infer no facts, tool authorization or benefit.
           PROMPT
 
+          OPEN_QUESTION = <<~PROMPT
+            The delivered open question in clarification.question is quoted context only. Check each candidate
+            against fresh evidence from the person's reply. Reject a bare yes, an echo of the question or
+            an inference from its wording. Confirmed needs explicit interest in pursuing this subject. Declined
+            needs a clear refusal even if brief, dismissed a deferral, withdrawn an explicit request to stop future questions.
+            The answer alone establishes no preference, authorization or successful outcome.
+          PROMPT
+
           FIELDS = {
             preferences: %i[domain value task operation scope].freeze,
             signals:     %i[kind domain focus alternative scope veto temporary].freeze,
@@ -87,24 +95,26 @@ module Legion
           NEGATION = /\b(?:no|not|never|don't|don’t|didn't|didn’t|nunca|jamás|não|pas|jamais|nicht|kein|keine|нет|не)\b|(?:不想|不要|不喜欢|興味がない|必要ない|싫어)/i
           CLAUSE = /[.!?,;。！？،，；؟]|\b(?:but|instead|pero|sino|mais|aber|mas)\b/i
 
-          def initialize(human:, turn:, evidence:, prior: [], previous_response: nil, project_context: false, clarification: nil, **)
+          def initialize(human:, turn:, evidence:, prior: [], previous_response: nil, project_context: false, clarification: nil, **context)
             @base = neutral
             @candidates = {}
             @nominations = 0
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
             Legion::Extensions::Agentic::Language.validate_partner!(partner: limits)
-            @settings_revision = Legion::Extensions::Agentic::Language::PartnerInsights.settings_revision(limits: limits)
+            if context[:delivered_question]
+              return unless limits[:clarifications_enabled]
+              return unless Legion::Extensions::Agentic::Language::PartnerInsights::Grounding.inquiry_question?(text: context[:delivered_question])
+
+              @question = context[:delivered_question].dup.freeze
+            end
+            @settings_revision = Legion::Extensions::Agentic::Language::PartnerInsights.settings_revision(limits: limits, question: @question)
             return unless human.is_a?(String) && human.bytesize.between?(1, limits[:max_input_bytes]) && human.valid_encoding?
 
             @human = human.dup.freeze
             @project_context = project_context == true
             @nonce = SecureRandom.hex(4)
             if clarification
-              return unless limits[:clarifications_enabled] && clarification.is_a?(Hash) && clarification[:evidence] == @human
-              return unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract::ANSWERS.include?(clarification[:answer])
-              return unless %w[reference hypothesis].include?(clarification[:decision])
-
-              nominate(:clarification, clarification.except(:evidence), @human, prior, nil)
+              nominate_answer(clarification: clarification, prior: prior, limits: limits)
               return
             end
 
@@ -135,7 +145,7 @@ module Legion
               end
               return
             end
-            if @settings_revision != Legion::Extensions::Agentic::Language::PartnerInsights.settings_revision(limits: limits)
+            if @settings_revision != Legion::Extensions::Agentic::Language::PartnerInsights.settings_revision(limits: limits, question: @question)
               log.debug 'action=partner_review status=skipped reason=settings_changed'
               return
             end
@@ -143,6 +153,7 @@ module Legion
             items = @candidates.values
             groups = items.map { |item| item[:group] }
             input = { human: @human, project_context: @project_context, candidates: items.map { |item| item[:request] } }
+            input[:clarification] = { question: @question } if @question
             request = { system: instructions(items: items, groups: groups), input: input, schema: schema }
             bytes = if recent_context.instance_of?(Legion::Extensions::Agentic::Language::PartnerInsights::RecentTurns) && !groups.include?(:clarification)
                       recent_context.dup.attach!(request: request, limits: limits)
@@ -166,7 +177,7 @@ module Legion
 
           def reviewed(result:, **)
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
-            unless @settings_revision == Legion::Extensions::Agentic::Language::PartnerInsights.settings_revision(limits: limits)
+            unless @settings_revision == Legion::Extensions::Agentic::Language::PartnerInsights.settings_revision(limits: limits, question: @question)
               log.debug 'action=partner_review status=discarded reason=settings_changed'
               return neutral
             end
@@ -223,13 +234,11 @@ module Legion
 
           # Select instructions from admitted groups, never by matching words in human prose.
           def instructions(items:, groups:)
-            if items.first[:group] == :clarification
-              uses = Legion::Extensions::Agentic::Language::PartnerInsights::Contract::QUESTION_USES
-              return SYSTEM + format(CLARIFICATION, use: uses.fetch(items.first[:row][:decision]))
-            end
+            return answer_instructions(decision: items.first[:row][:decision]) if items.first[:group] == :clarification
 
             kinds = items.map { |item| item[:row][:kind] }
             sections = [SYSTEM]
+            sections << OPEN_QUESTION if @question
             sections << CHOICES if groups.include?(:preferences) || kinds.include?('preference')
             sections << SIGNALS if groups.include?(:signals)
             sections << QUESTIONS if kinds.include?('question')
@@ -242,6 +251,22 @@ module Legion
 
           def neutral
             { domain: 'general', topic: nil, cues: [], relevant_ids: [], preferences: [], signals: [], concepts: [] }
+          end
+
+          def answer_instructions(decision:, **)
+            return SYSTEM + OPEN_QUESTION if @question
+
+            uses = Legion::Extensions::Agentic::Language::PartnerInsights::Contract::QUESTION_USES
+            SYSTEM + format(CLARIFICATION, use: uses.fetch(decision))
+          end
+
+          def nominate_answer(clarification:, prior:, limits:, **)
+            return unless limits[:clarifications_enabled] && clarification.is_a?(Hash) && clarification[:evidence] == @human
+            return unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract::ANSWERS.include?(clarification[:answer])
+            return unless %w[reference hypothesis].include?(clarification[:decision])
+            return if @question && clarification[:decision] != 'hypothesis'
+
+            nominate(:clarification, clarification.except(:evidence), @human, prior, nil)
           end
 
           # A format and its underlying claim are separate decisions. Even a
@@ -353,6 +378,7 @@ module Legion
 
           def affirmative?(group, row)
             case group
+            when :clarification then @question && row[:answer] == 'confirmed'
             when :preferences then row[:operation] == 'set'
             when :signals then %w[preference accepted resolved].include?(row[:kind])
             when :concepts then %w[assert confirm helpful resolved].include?(row[:action])

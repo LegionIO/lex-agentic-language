@@ -28,6 +28,24 @@ module Legion
               |(?:不需要|不喜欢|不要|興味がない|必要ない)
             /ix
 
+            def self.inquiry_bytes(limits:, **)
+              limits.values_at(:dream_item_bytes, :dream_narrative_bytes, :dream_inquiry_bytes).compact.min
+            end
+
+            # The same wording is checked when a dream nominates a question
+            # and when the host binds a later answer to the delivered line.
+            def self.inquiry_question?(text:, **)
+              limits = Legion::Extensions::Agentic::Language.settings[:narrator]
+              Legion::Extensions::Agentic::Language.validate_narrator!(narrator: limits)
+              bytes = inquiry_bytes(limits: limits)
+              return false unless text.is_a?(String) && bytes.positive?
+              return false unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.safe_label?(text: text, max_bytes: bytes)
+              return false unless text == text.strip && text.match?(/\p{L}/)
+
+              question = text.delete_prefix('¿')
+              question.scan(QUESTIONS).one? && question[-1].match?(QUESTIONS)
+            end
+
             private
 
             # Extra stop words can remove support, never shorten a proposed

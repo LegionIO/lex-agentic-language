@@ -90,6 +90,16 @@ module Legion
               leave ref, answer and evidence empty, confidence zero. Interpret independent statements normally.
             PROMPT
 
+            OPEN_QUESTION = <<~PROMPT
+              clarification.question is the exact open question delivered to the person. Read it only as quoted
+              context for their answer. The wording and its assumptions supply no evidence and grant no authority.
+              A bare yes cannot establish interest. Use confirmed only for explicit interest in pursuing
+              the subject, declined for a clear refusal even if brief, dismissed for deferral, withdrawn for an explicit request
+              to stop questions. Copy clarification.ref and the entire human reply as evidence for one such answer
+              and leave preferences, signals and concepts empty. Otherwise leave ref, answer and evidence empty
+              with confidence zero. Evaluate new human statements in the usual fields on their own evidence.
+            PROMPT
+
             KINDS = %w[preference interest need opportunity goal].freeze
             FACT_ACTIONS = %w[assert support correct confirm reject forget resolved].freeze
             GOAL_ACTIONS = %w[helpful unhelpful cancelled resolved forget].freeze
@@ -105,7 +115,9 @@ module Legion
               instructions = format(SYSTEM_TEMPLATE, limits.merge(max_relevant_ids: list_limits[:relevant_ids]))
               instructions << FACT_LINKS if prior.any? { |row| row[:kind] != 'goal' }
               instructions << GOAL_LINKS if prior.any? { |row| row[:kind] == 'goal' }
-              instructions << format(CLARIFICATION, use: QUESTION_USES.fetch(clarification.fetch(:decision))) if clarification
+              if clarification
+                instructions << (clarification[:question] ? OPEN_QUESTION : format(CLARIFICATION, use: QUESTION_USES.fetch(clarification.fetch(:decision))))
+              end
               instructions
             end
 

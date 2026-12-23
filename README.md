@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.19
+**Version**: 0.1.20
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -433,6 +433,15 @@ temporary alias and the current human's complete reply in its original language.
 They omit the earlier assistant response. Only a supported review can add
 `clarification` to the returned turn. Its value is `confirmed`, `declined`,
 `dismissed` or `withdrawn` for a request to stop future questions.
+
+For an open question that originated in a personal dream, pass the exact
+delivered line as `clarification[:question]` with `decision: 'hypothesis'`
+and the matching inferred record. Both stages receive that line as quoted
+context. The person must express interest in pursuing the subject in their
+own words. A bare affirmation or a copy of the question supplies no support.
+A brief refusal can still close the question after independent review.
+The returned decision leaves the hypothesis tentative. A separate statement
+from the person follows the ordinary evidence and review rules.
 
 An ambiguous reply, general praise, failed review or conflicting interpretation
 leaves the field absent. A decision grants no new access. The host must recheck

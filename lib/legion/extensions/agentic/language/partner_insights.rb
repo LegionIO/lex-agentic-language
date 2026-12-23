@@ -27,8 +27,13 @@ module Legion
           PRIOR_FIELDS = %i[id kind scope topic value].freeze
 
           # Both stages consume text screened under the same conversation limits.
-          def self.settings_revision(limits:, **)
-            [limits, Legion::Extensions::Agentic::Defense::EpistemicVigilance.conversation_revision].hash
+          def self.settings_revision(limits:, question: nil, **)
+            parts = [limits, Legion::Extensions::Agentic::Defense::EpistemicVigilance.conversation_revision]
+            if question
+              narrator = Legion::Extensions::Agentic::Language.settings[:narrator]
+              parts << narrator.values_at(:dream_inquiry_bytes, :dream_narrative_bytes, :dream_item_bytes)
+            end
+            parts.hash
           end
 
           def initialize(content:, prior: [], previous_response: nil, recent_turns: [], domain: nil,
@@ -41,7 +46,8 @@ module Legion
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
             Legion::Extensions::Agentic::Language.validate_partner!(partner: limits)
             # Track changes through review without keeping a second configuration.
-            @settings_revision = self.class.settings_revision(limits: limits)
+            @question_supplied = clarification.is_a?(Hash) && !field(clarification, :question).nil?
+            @settings_revision = self.class.settings_revision(limits: limits, question: @question_supplied)
             unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: content, max_bytes: limits[:max_input_bytes])
               reason = content.bytesize > limits[:max_input_bytes] ? :input_budget : :screened_input
               log.debug { "action=partner_interpretation status=skipped reason=#{reason} human_bytes=#{content.bytesize}" }
@@ -126,7 +132,7 @@ module Legion
             turn = answer ? neutral : grounded_turn(data, limits)
             reviewer = Legion::Extensions::Agentic::Language::PartnerReview.new(
               human: @human, turn: turn, evidence: @evidence, prior: @references.values, previous_response: @previous,
-              project_context: @project_context, clarification: answer
+              project_context: @project_context, clarification: answer, delivered_question: @clarification&.dig(:question)
             )
             @evidence.clear
             return neutral unless current_settings?(Legion::Extensions::Agentic::Language.settings[:partner])
@@ -134,14 +140,7 @@ module Legion
             @reviewer = reviewer
             # Reserve the actionable annotation for a successful second check.
             turn[:concepts].each { |row| row.delete(:approach) }
-            log.info do
-              proposed = data[:preferences].size + data[:signals].size + data[:concepts].size
-              retained = turn[:preferences].size + turn[:signals].size + turn[:concepts].size
-              "action=partner_interpretation status=grounded domain=#{turn[:domain]} proposed=#{proposed} " \
-                "retained=#{retained} rejected=#{proposed - retained} " \
-                "preferences=#{turn[:preferences].size} signals=#{turn[:signals].size} concepts=#{turn[:concepts].size} " \
-                "references=#{turn[:relevant_ids].size} clarification=#{!answer.nil?}"
-            end
+            log.info { interpretation_summary(data: data, turn: turn, answer: answer) }
             turn
           end
 
@@ -154,6 +153,15 @@ module Legion
           end
 
           private
+
+          def interpretation_summary(data:, turn:, answer:, **)
+            proposed = data[:preferences].size + data[:signals].size + data[:concepts].size
+            retained = turn[:preferences].size + turn[:signals].size + turn[:concepts].size
+            "action=partner_interpretation status=grounded domain=#{turn[:domain]} proposed=#{proposed} " \
+              "retained=#{retained} rejected=#{proposed - retained} " \
+              "preferences=#{turn[:preferences].size} signals=#{turn[:signals].size} concepts=#{turn[:concepts].size} " \
+              "references=#{turn[:relevant_ids].size} clarification=#{!answer.nil?}"
+          end
 
           def prepare_dialogue(turns, previous, limits)
             unless previous.nil?
@@ -177,12 +185,17 @@ module Legion
           def eligible_limits
             return unless @human
 
+            if @clarification&.key?(:question) && repeated_question?(question: @clarification[:question])
+              log.debug 'action=partner_interpretation status=skipped reason=repeated_question'
+              return
+            end
+
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
             limits if current_settings?(limits)
           end
 
           def current_settings?(limits)
-            return true if @settings_revision == self.class.settings_revision(limits: limits)
+            return true if @settings_revision == self.class.settings_revision(limits: limits, question: @question_supplied)
 
             log.debug 'action=partner_interpretation status=skipped reason=settings_changed'
             false
@@ -217,16 +230,26 @@ module Legion
           # The host verifies delivery and correlation. Only its one retained
           # antecedent can be named, using a temporary alias in both requests.
           def delivered_question(raw, records)
-            item = record(raw, %i[delivered fact_id decision])
+            item = record(raw, %i[delivered fact_id decision]) || record(raw, %i[delivered fact_id decision question])
             return unless item && item[:delivered] == true && %w[reference hypothesis].include?(item[:decision])
             return unless item[:fact_id].is_a?(String) && item[:fact_id].ascii_only? && item[:fact_id].match?(/\A[0-9a-f]{64}\z/)
 
             ref = question_reference(records, item[:fact_id])
             prior = reference(ref)
-            return unless prior && prior[:same_thread] == true
-            return if prior[:kind] == 'goal' || (item[:decision] == 'reference' && !%w[need opportunity].include?(prior[:kind]))
+            return unless valid_subject?(item: item, prior: prior)
 
-            { ref: ref, decision: item[:decision].dup.freeze }.freeze
+            context = { ref: ref, decision: item[:decision].dup.freeze }
+            context[:question] = item[:question].dup.freeze if item.key?(:question)
+            context.freeze
+          end
+
+          def valid_subject?(item:, prior:, **)
+            return false unless prior && prior[:same_thread] == true
+            return false if prior[:kind] == 'goal' || (item[:decision] == 'reference' && !%w[need opportunity].include?(prior[:kind]))
+            return true unless item.key?(:question)
+
+            item[:decision] == 'hypothesis' && prior[:source] == 'inferred' &&
+              Legion::Extensions::Agentic::Language::PartnerInsights::Grounding.inquiry_question?(text: item[:question])
           end
 
           def question_reference(records, id)
@@ -248,9 +271,29 @@ module Legion
             return unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract::ANSWERS.include?(item[:answer])
             return unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.valid_confidence?(item: item)
             return unless evidence?(item) && item[:evidence] == @human
+            return if @clarification[:question] && item[:answer] == 'confirmed' && !substantive_reply?
 
             target = reference(item[:ref])
             target.slice(:kind, :scope).merge(ref: target[:id], answer: item[:answer], decision: @clarification[:decision], evidence: item[:evidence])
+          end
+
+          def repeated_question?(question:, **)
+            [question, @human].map do |text|
+              text.unicode_normalize(:nfkc).downcase(:fold).scan(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::TERMS)
+            end.uniq.one?
+          end
+
+          # A simple affirmation can answer a binary offer. An open question
+          # needs a substantive reply. The person can still decline briefly.
+          def substantive_reply?(**)
+            return false if @human.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUESTIONS)
+
+            limits = Legion::Extensions::Agentic::Language.settings[:partner]
+            if @human.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMPACT_SCRIPT)
+              return terms(@human).uniq.size >= limits[:min_restatement_terms]
+            end
+
+            @human.downcase(:fold).scan(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::TERMS).uniq.size >= limits[:min_evidence_words]
           end
 
           def proposal(item)

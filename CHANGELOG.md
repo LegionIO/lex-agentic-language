@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.20] - 2026-12-23
+
+### Added
+- Interpret a direct reply to an open dream question using the exact line supplied by the host. Both interpretation and independent review receive the line as quoted context, and only the current human reply supplies evidence.
+- Require substantive support for continued interest. A person can decline or withdraw briefly. Discard question echoes, mismatched subjects and decisions that no longer meet the configured inquiry limits.
+
 ## [0.1.19] - 2026-12-23
 
 ### Added

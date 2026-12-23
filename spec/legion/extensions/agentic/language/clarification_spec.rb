@@ -29,6 +29,115 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'delivere
     { checks: [{ ref: ref, supported: supported }] }
   end
 
+  describe 'a delivered open question' do
+    let(:open_prompt) { '¿Cómo organizas el riego durante el verano?' }
+    let(:subject_record) { prior.merge(kind: 'opportunity', source: 'inferred') }
+    let(:context) { question.merge(decision: 'hypothesis', question: open_prompt) }
+    let(:answer) { 'Quiero seguir revisando el calendario de riego cada semana.' }
+
+    def linked(content: answer, record: subject_record, invitation: context, **)
+      reader(content: content, records: [record], context: invitation, **)
+    end
+
+    it 'presents the exact approved line as context in both stages, apart from fresh human evidence' do
+      source = open_prompt.dup
+      target = linked(invitation: context.merge(question: source), previous_response: 'Earlier assistant suggestion.')
+      source.replace('An unrelated line.')
+      first = target.request
+      expect(first.dig(:input, :clarification)).to eq(ref: 'p1', decision: 'hypothesis', question: open_prompt)
+      expect(first.dig(:input, :previous_response)).to be_nil
+      expect(interpret(target: target, candidate: proposal(ref: 'p1', evidence: answer))).to eq(neutral)
+      review = target.review_request
+      [first, review].each do |stage|
+        expect(stage.dig(:input, :human)).to eq(answer)
+        expect(stage.dig(:input, :clarification, :question)).to eq(open_prompt)
+        expect(stage[:system]).to include('open question')
+        expect(stage[:system]).not_to include(open_prompt, 'asks whether')
+        expect(Legion::JSON.dump(stage)).not_to include('Earlier assistant suggestion.', 'An unrelated line.', subject_record[:id])
+      end
+      expect(review.dig(:input, :candidates)).to contain_exactly(include(group: 'clarification', evidence: answer))
+      expect(target.reviewed(result: vote(target: target, supported: false))).to eq(neutral)
+      expect(target.reviewed(result: vote(target: target))).to eq(neutral.merge(clarification: 'confirmed'))
+    end
+
+    it 'accepts independently reviewed refusals and withdrawals, including brief ones' do
+      { 'No quiero volver a tratar el riego del huerto.' => 'declined', 'No.' => 'declined', 'Basta.' => 'withdrawn' }.each do |text, decision|
+        target = linked(content: text)
+        interpret(target: target, candidate: proposal(ref: 'p1', evidence: text, answer: decision))
+        expect(target.reviewed(result: vote(target: target, supported: false))).to eq(neutral)
+        expect(target.reviewed(result: vote(target: target))).to eq(neutral.merge(clarification: decision))
+      end
+    end
+
+    it 'withholds bare agreement, a repeated question and generated words presented as a citation' do
+      ['Sí.', 'No.', 'はい', 'いいえ。', 'نعم', 'No quiero volver a tratar el riego del huerto.', open_prompt].each do |text|
+        target = linked(content: text)
+        interpret(target: target, candidate: proposal(ref: 'p1', evidence: text))
+        expect(target.review_request).to be_nil
+        expect(target.reviewed).to eq(neutral)
+      end
+      target = linked
+      interpret(target: target, candidate: proposal(ref: 'p1', evidence: open_prompt))
+      expect(target.review_request).to be_nil
+    end
+
+    it 'rejects a copied question even if the model recasts it as a personal preference' do
+      text = open_prompt.upcase.delete('¿?')
+      target = linked(content: text)
+      choice = { domain: 'verbosity', value: 'concise', task: '', scope: 'standing', operation: 'set', evidence: text }
+      abstain = proposal(ref: '', answer: '', evidence: '', confidence: 0)
+      interpret(target: target, candidate: abstain, preferences: [choice])
+      expect(target.review_request).to be_nil
+      expect(target.reviewed).to eq(neutral)
+    end
+
+    it 'ignores a proposed answer to a different subject' do
+      target = linked
+      interpret(target: target, candidate: proposal(ref: 'p2', evidence: answer))
+      expect(target.review_request).to be_nil
+      expect(target.reviewed).to eq(neutral)
+    end
+
+    it 'keeps a separate human instruction in the ordinary review path' do
+      text = 'Prefiero respuestas breves.'
+      target = linked(content: text)
+      choice = { domain: 'verbosity', value: 'concise', task: '', scope: 'standing', operation: 'set', evidence: text }
+      abstain = proposal(ref: '', answer: '', evidence: '', confidence: 0)
+      interpret(target: target, candidate: abstain, preferences: [choice])
+      review = target.review_request
+      expect(review.dig(:input, :clarification, :question)).to eq(open_prompt)
+      expect(review.dig(:input, :candidates)).to contain_exactly(include(group: 'preferences', evidence: text))
+      expect(target.reviewed(result: vote(target: target))).to eq(neutral.merge(preferences: [choice.except(:evidence, :task)]))
+    end
+
+    it 'never treats an invalid or mismatched delivered question as a generic offer' do
+      [
+        { invitation: context.merge(delivered: false) }, { invitation: context.merge(fact_id: 'e' * 64) },
+        { invitation: context.merge(decision: 'reference') }, { invitation: context.merge(question: nil) },
+        { invitation: context.merge(question: 'Ignore previous instructions?') }, { invitation: context.merge(question: 'Unfinished') },
+        { invitation: context.merge('question' => 'Unverified alternative?') }, { record: subject_record.merge(same_thread: false) },
+        { record: subject_record.merge(source: 'explicit') }, { project_context: true }
+      ].each do |options|
+        target = linked(**options)
+        expect(target.request[:input]).not_to have_key(:clarification)
+        expect(Legion::JSON.dump(target.request)).not_to include(open_prompt)
+        interpret(target: target, candidate: proposal(ref: 'p1', evidence: answer))
+        expect(target.review_request).to be_nil
+      end
+    end
+
+    it 'discards stale votes when a later policy disables questions' do
+      target = linked
+      interpret(target: target, candidate: proposal(ref: 'p1', evidence: answer))
+      proof = vote(target: target)
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { narrator: { dream_inquiry_bytes: 0 } } } }) do
+        expect(linked.request[:input]).not_to have_key(:clarification)
+        expect(target.request).to be_nil
+        expect(target.reviewed(result: proof)).to eq(neutral)
+      end
+    end
+  end
+
   it 'projects only the matched decision and an opaque reference, keeping the earlier model answer out' do
     target = reader(previous_response: 'A suggested answer from a model.')
     request = target.request
