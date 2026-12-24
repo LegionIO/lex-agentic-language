@@ -381,6 +381,9 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
       limits[:max_request_bytes] = size
       expect(request).not_to be_nil
       limits[:max_request_bytes] -= 1
+      expect(request.dig(:schema, :properties)).not_to have_key(:direction)
+      expect(concepts(item: need)).to contain_exactly(include(topic: need[:topic]))
+      limits[:max_request_bytes] = Legion::JSON.dump(request).bytesize - 1
       expect(request).to be_nil
       expect(concepts(item: need)).to be_empty
       { max_evidence_bytes: human, max_topic_bytes: need[:topic], max_value_bytes: need[:value] }.each do |key, text|

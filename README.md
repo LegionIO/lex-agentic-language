@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.24
+**Version**: 0.1.25
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -329,6 +329,14 @@ end
 ```
 
 Language builds and validates each request. GAIA owns inference, permissions and durable state. Keep one reader through interpretation and review, then discard it. Do not log the reader, requests or raw responses. The stateless convenience methods `Legion::Extensions::Agentic::Language.extraction_request` and `Legion::Extensions::Agentic::Language.extract_partner_insights` are suitable for inspecting initial proposals. Use the reader’s `reviewed` result for learning.
+
+### Checks for the current answer
+
+`reader.requires_current_reply?` flags possible edits, withdrawals and feedback that may change the current reply. The host also checks delivery and correlation. Ordinary follow-ups can retain their scoped history when the host schedules interpretation on a worker.
+
+The existing interpretation request can propose a `direction`. Its `check` is a verification question for the answering model. An optional `countercheck` tests a different possibility. Each must name the current subject and add something beyond the person's words. The reader checks the exact evidence against the current input and resolves a supplied prior alias before returning a scoped `ref`. If a review was already necessary, it votes separately on the check. No additional request runs solely for a check.
+
+Use `reader.reviewed[:direction]` only for the originating turn. An absent check leaves the reply unchanged. Neither a check nor its countercheck is evidence about the person, a tool instruction, or authorization to act.
 
 The interpreter always considers new work, preferences and recurring needs in
 the original language. It adds rules for existing facts or goals only when

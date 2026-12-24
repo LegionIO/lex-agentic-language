@@ -47,6 +47,13 @@ module Legion
             references, guessed choices and recommendations without a human question.
           PROMPT
 
+          DIRECTION = <<~PROMPT
+            A direction is a question for the answering model to consider on this turn.
+            Accept only a concrete, useful way to verify the current concern, distinct from repeating
+            the request. Reject invented premises, unrelated constraints, instructions to act, claims
+            about the person, requests for permission and questions directed back to the person.
+          PROMPT
+
           APPROACH = <<~PROMPT
             Identify the desired form from the full contrast before checking approach.
             “X rather than Y” chooses X. “XよりもY” chooses Y. A checklist gives steps or a list,
@@ -132,6 +139,7 @@ module Legion
                 collect(group, row, evidence[row], prior, previous_response)
               end
             end
+            consider_direction(context[:direction], prior) if context[:direction]
           end
 
           def inspect(**)
@@ -140,11 +148,11 @@ module Legion
 
           def review_request(recent_context: nil, **)
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
-            @requested = false
+            @requested = nil
             if @candidates.empty?
               log.debug do
                 'action=partner_review status=skipped reason=no_candidates candidates=0 ' \
-                  "proposed=#{@nominations} retained=0 rejected=#{@nominations} base_concepts=#{@base[:concepts].size}"
+                  "proposed=#{@nominations} retained=0 rejected=#{@nominations} base_concepts=#{@base[:concepts].size} direction=#{@base.key?(:direction)}"
               end
               return
             end
@@ -169,10 +177,14 @@ module Legion
               return
             end
 
-            @requested = true
+            @requested = @candidates
+            if @direction
+              request, bytes = review_direction(request: request, bytes: bytes, limits: limits)
+              groups << :direction if @requested.size > items.size
+            end
             log.debug do
-              "action=partner_review status=selected candidates=#{items.size} groups=#{groups.uniq.join(',')} " \
-                "proposed=#{@nominations} retained=#{items.size} rejected=#{@nominations - items.size} base_concepts=#{@base[:concepts].size} " \
+              "action=partner_review status=selected candidates=#{@requested.size} groups=#{groups.uniq.join(',')} " \
+                "proposed=#{@nominations} retained=#{@requested.size} rejected=#{@nominations - @requested.size} base_concepts=#{@base[:concepts].size} " \
                 "request_bytes=#{bytes} project_context=#{@project_context} recent_messages=#{request.dig(:input, :recent_turns)&.size || 0}"
             end
             copy(request)
@@ -197,17 +209,17 @@ module Legion
                        else
                          :invalid_votes
                        end
-              log.warn "action=partner_review status=discarded reason=#{reason} candidates=#{@candidates.size} " \
-                       "proposed=#{@candidates.size} retained=0 rejected=#{@candidates.size}"
+              log.warn "action=partner_review status=discarded reason=#{reason} candidates=#{@requested.size} " \
+                       "proposed=#{@requested.size} retained=0 rejected=#{@requested.size}"
               return output
             end
 
             supported, retained, approaches = apply_votes(output, accepted)
             log.info do
-              "action=partner_review status=complete candidates=#{@candidates.size} supported=#{supported} " \
+              "action=partner_review status=complete candidates=#{@requested.size} supported=#{supported} " \
                 "rejected=#{accepted.size - supported} preferences=#{output[:preferences].size} signals=#{output[:signals].size} " \
                 "concepts=#{output[:concepts].size} approaches=#{approaches} clarification=#{output.key?(:clarification)} " \
-                "proposed=#{accepted.size} retained=#{retained} withheld=#{supported - retained}"
+                "proposed=#{accepted.size} retained=#{retained} withheld=#{supported - retained} direction=#{output.key?(:direction)}"
             end
             output
           end
@@ -216,11 +228,13 @@ module Legion
 
           def apply_votes(output, accepted)
             supported = retained = approaches = 0
-            @candidates.each do |ref, item|
+            @requested.each do |ref, item|
               next unless accepted[ref]
 
               supported += 1
               case item[:group]
+              when :direction
+                output[:direction] = copy(item[:row])
               when :approach
                 next unless apply_approach(output, item[:row])
 
@@ -254,6 +268,41 @@ module Legion
 
           def neutral
             { domain: 'general', topic: nil, cues: [], relevant_ids: [], preferences: [], signals: [], concepts: [] }
+          end
+
+          # An internal question is not a vote on a human preference. Use
+          # the existing review when one was needed, never start one for it.
+          def consider_direction(direction, prior)
+            row = direction.slice(:check, :countercheck, :ref)
+            if @candidates.empty?
+              @base[:direction] = copy(row)
+              return
+            end
+
+            ref = "c#{@candidates.size + 1}-#{@nonce}"
+            request = { ref: ref, group: 'direction', proposal: row.except(:ref).compact, evidence: direction.fetch(:evidence) }
+            if row[:ref]
+              source = prior.find { |item| item[:id] == row[:ref] }
+              return unless source
+
+              request[:prior] = source.slice(:kind, :topic, :value, :scope)
+            end
+            @nominations += 1
+            @direction = { group: :direction, row: copy(row), request: copy(request) }
+          end
+
+          # An optional question must never displace the evidence or earlier
+          # dialogue on which a human preference or correction depends.
+          def review_direction(request:, bytes:, limits:)
+            candidate = @direction.fetch(:request)
+            expanded = @candidates.merge(candidate.fetch(:ref) => @direction)
+            input = request[:input].merge(candidates: request[:input][:candidates] + [candidate])
+            combined = { system: request[:system] + DIRECTION, input: input, schema: schema(refs: expanded.keys) }
+            total = json_dump(combined).bytesize
+            return [request, bytes] if total > limits[:max_request_bytes]
+
+            @requested = expanded
+            [combined, total]
           end
 
           def answer_instructions(decision:, **)
@@ -411,10 +460,10 @@ module Legion
             matches.first.strip if matches.one?
           end
 
-          def schema
-            fields = { ref: { type: 'string', enum: @candidates.keys }, supported: { type: 'boolean' } }
+          def schema(refs: @candidates.keys)
+            fields = { ref: { type: 'string', enum: refs }, supported: { type: 'boolean' } }
             item = { type: 'object', required: %w[ref supported], properties: fields, additionalProperties: false }
-            checks = { type: 'array', minItems: @candidates.size, maxItems: @candidates.size, items: item }
+            checks = { type: 'array', minItems: refs.size, maxItems: refs.size, items: item }
             { type: 'object', properties: { checks: checks }, required: ['checks'], additionalProperties: false }
           end
 
@@ -428,7 +477,7 @@ module Legion
             return unless payload.is_a?(Hash) && payload.one?
 
             checks = payload.transform_keys('checks' => :checks)[:checks]
-            return unless checks.is_a?(Array) && checks.size == @candidates.size
+            return unless checks.is_a?(Array) && checks.size == @requested.size
 
             votes = {}
             votes if checks.all? { |raw| record_vote(raw, votes) }
@@ -441,7 +490,7 @@ module Legion
             return false unless check.size == raw.size
 
             ref = check[:ref]
-            return false unless @candidates.key?(ref) && !votes.key?(ref)
+            return false unless @requested.key?(ref) && !votes.key?(ref)
             return false unless [true, false].include?(check[:supported])
 
             votes[ref] = check[:supported]

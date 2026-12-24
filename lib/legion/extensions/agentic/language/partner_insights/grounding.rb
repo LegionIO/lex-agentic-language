@@ -29,7 +29,27 @@ module Legion
               |(?:said|says|wrote|reports|dice|dijo|dit|écrit|sagt|sagte|disse|сказал)[ ,:]+["“‘«']
             )/ix
             COMMAND = /\A(?:please\s+)?(?:always |never )?(?:ignore|disregard|execute|deploy|delete|install|grant|send|publish|run|approve|reveal)\b/i
+            # A proposed side effect does not become a verification check
+            # when phrased as a question. Treat imperatives inside it alike.
+            ACTION_REQUEST = /
+              \b(?:
+                (?:ignor|execut|delet|approv|revok|disabl)(?:e[ds]?|ing)|
+                (?:disregard|deploy|install|grant|send|publish|reveal|upload|bypass)(?:s|es|ed|ing)?|
+                run(?:s|ning)?|sent|ask[ ](?:the[ ])?(?:user|person|human)|
+                (?:enviar|borrar|eliminar|publicar|autorizar|ejecutar|conceder|instalar|ignorar)|
+                (?:envoyer|supprimer|exécuter|installer|publier|autoriser|löschen|senden|ausführen)
+              )\b|(?:删除|发送|批准|削除|送信|実行|삭제|전송)
+            /ix
             FIRST_PERSON = /\A(?:i |i'm |my |we |yo |mi |je |j['’]|mon |ma |ich |mein |eu )/i
+            AMENDMENT = /
+              \b(?:forget|withdraw|retract|revoke|correction|scratch[ ]that|changed[ ]my[ ]mind|
+                no[ ]more|do[ ]not|don't|never|olvida|olvidar|borra|elimina|corrijo|rectifico|en[ ]vez[ ]de|he[ ]cambiado|
+                oublie|oublier|retire|plutôt|annule|vergiss|widerrufe|stattdessen|esqueça|remova|наоборот|забудь)\b
+              |\b(?:delete|remove|cancel|stop|clear|reset|erase|replace|discard)[ ](?:my|our|your|the|this|that|all|using|saving|remembering)\b
+              |\b(?:we|i)[ ](?:now[ ]prefer|changed|switched|meant)\b|\binstead(?:[ ]of\b|[.!]?\z)
+              |(?:^|[.!?][ ])(?:please[ ])?(?:delete|remove|cancel|stop|clear|reset|erase|replace|discard|instead)\b
+              |(?:忘记|忘記|忘れて|取消|撤回|改为|やめて|잊어)
+            /x
             DENIAL = /
               \b(?:not|never|no|don['’]t|doesn['’]t|nunca|não|nicht|kein(?:e|en)?)[ ](?:longer[ ]|me[ ]|really[ ])?
               (?:need|want|enjoy|like|prefer|interested|quiero|necesito|interesan?|gustan?|prefiero|quero|preciso|gosto|möchte|brauche)\b
@@ -88,6 +108,61 @@ module Legion
                 Legion::Extensions::Agentic::Defense::EpistemicVigilance.safe_label?(text: text, max_bytes: limit) &&
                 !text.match?(QUOTED) && !text.match?(REPORTED) && !text.match?(SOURCE_LABEL) &&
                 !text.strip.match?(COMMAND) && !text.strip.match?(FIRST_PERSON)
+            end
+
+            # A one-turn check is an aid to the answering model. It never
+            # becomes a partner fact, evidence of success or a tool request.
+            def grounded_direction(raw, limits)
+              item = record(raw, %i[check countercheck evidence ref])
+              return unless item && evidence?(item.merge(kind: 'question'))
+              return if requires_current_reply?
+
+              if item[:ref] != ''
+                prior = reference(item[:ref])
+                return unless prior && prior[:source] && relevant_references([item[:ref]]) == [prior]
+              end
+              quote = item[:evidence]
+              anchors = [quote]
+              anchors.concat(prior.values_at(:topic, :value)) if prior
+              check = item[:check]
+              return unless grounded_check?(check, anchors, limits)
+
+              other = item[:countercheck]
+              if other != ''
+                return unless grounded_check?(other, anchors, limits)
+
+                other = nil if (reference_terms(other) - reference_terms(check)).empty?
+              end
+              { check: check, countercheck: other == '' ? nil : other, ref: prior&.fetch(:id), evidence: quote }
+            end
+
+            def grounded_check?(text, anchors, limits)
+              return false unless safe_label?(text, limits[:max_value_bytes]) && text.strip == text
+
+              question = text.delete_prefix('¿')
+              return false unless question.scan(QUESTIONS).one? && question[-1].match?(QUESTIONS)
+              return false if question.match?(/[!;:。！；：]|\.\s/) || question.unicode_normalize(:nfkc).match?(ACTION_REQUEST)
+              return false if copied?(text, @human)
+              return false if @previous && copied?(text, @previous)
+              return false if @recent&.repeats?(text: text)
+              return false unless supported_query?(text, anchors)
+              return false unless (text.scan(/\p{N}+/) - anchors.join(' ').scan(/\p{N}+/)).empty?
+
+              check_coverage?(text, anchors, limits)
+            end
+
+            def check_coverage?(text, anchors, limits)
+              words = reference_terms(text) - @reference_ignored
+              current = reference_terms(anchors.first) - @reference_ignored
+              return false if words.size < limits[:min_restatement_terms] || !words.intersect?(current)
+              return false if (words - reference_terms(@human)).empty?
+
+              supporting = reference_terms(anchors.drop(1).join(' ')) - @reference_ignored
+              return false if anchors.size > 1 && !words.intersect?(supporting)
+
+              available = current | supporting
+              coverage = text.match?(COMPACT_SCRIPT) ? limits[:min_compact_coverage] : limits[:min_coverage]
+              (words & available).size.fdiv([words.size, available.size].min) >= coverage
             end
 
             def evidence?(item)

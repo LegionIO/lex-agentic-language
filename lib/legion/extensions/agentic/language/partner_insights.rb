@@ -78,6 +78,25 @@ module Legion
             !eligible_limits.nil?
           end
 
+          # Only controls which decisions must precede the answer. A match
+          # cannot change memory, grade a response or authorize an operation.
+          def requires_current_reply?(**)
+            return false unless @human
+            return true if @clarification
+
+            text = @human.unicode_normalize(:nfkc).downcase.tr('’', "'").squeeze(' ').strip
+            signals = Legion::Extensions::Agentic::Language::PartnerSignals
+            return true if text.match?(DENIAL) || text.match?(WITHDRAWN) || text.match?(AMENDMENT)
+            return true if text.match?(signals::RETRACTED) || text.match?(signals::REVISION)
+
+            controls = [signals::REVOKE, signals::REJECT, signals::RENEW, signals::RESOLVED]
+            controls.push(signals::CHOICE, signals::DECLINED, signals::HELPFUL, signals::UNHELPFUL) if @previous || @references.any?
+            text.split(CLAUSE_BREAK).any? do |part|
+              clause = part.strip.sub(/[.!?。！？؟]\z/, '')
+              controls.any? { |pattern| clause.match?(pattern) }
+            end
+          end
+
           def request(**)
             limits = eligible_limits
             return unless limits
@@ -96,10 +115,11 @@ module Legion
               log.warn "action=partner_interpretation status=skipped reason=request_budget request_bytes=#{bytes} limit=#{limits[:max_request_bytes]}"
               return
             end
+            bytes = offer_direction!(request: arguments, bytes: bytes, limit: limits[:max_request_bytes])
             log.debug do
               "action=partner_interpretation status=prepared request_bytes=#{bytes} human_bytes=#{@human.bytesize} " \
                 "prior=#{prior.size} prior_incomplete=#{@incomplete_prior == true} reply_bytes=#{@previous&.bytesize || 0} " \
-                "reply_omitted=#{@reply_omitted == true} project_context=#{@project_context} " \
+                "reply_omitted=#{@reply_omitted == true} project_context=#{@project_context} direction_offered=#{@direction_offered} " \
                 "clarification=#{@clarification&.fetch(:decision) || :none} recent_messages=#{arguments.dig(:input, :recent_turns)&.size || 0}"
             end
             arguments
@@ -109,7 +129,8 @@ module Legion
             "#<#{self.class.name}>"
           end
 
-          # Results are proposals. Persist only the return from reviewed.
+          # Only reviewed observations may be learned. A direction, when
+          # returned, belongs to the answering model on this turn alone.
           def interpret(result:, **)
             @reviewer = nil
             @evidence = {}
@@ -130,9 +151,11 @@ module Legion
             end
 
             turn = answer ? neutral : grounded_turn(data, limits)
+            direction = grounded_direction(data[:direction], limits)
             reviewer = Legion::Extensions::Agentic::Language::PartnerReview.new(
               human: @human, turn: turn, evidence: @evidence, prior: @references.values, previous_response: @previous,
-              project_context: @project_context, clarification: answer, delivered_question: @clarification&.dig(:question)
+              project_context: @project_context, clarification: answer, delivered_question: @clarification&.dig(:question),
+              direction: direction
             )
             @evidence.clear
             return neutral unless current_settings?(Legion::Extensions::Agentic::Language.settings[:partner])
@@ -140,7 +163,7 @@ module Legion
             @reviewer = reviewer
             # Reserve the actionable annotation for a successful second check.
             turn[:concepts].each { |row| row.delete(:approach) }
-            log.info { interpretation_summary(data: data, turn: turn, answer: answer) }
+            log.info { interpretation_summary(data:, turn:, answer:, direction:) }
             turn
           end
 
@@ -154,13 +177,32 @@ module Legion
 
           private
 
-          def interpretation_summary(data:, turn:, answer:, **)
+          # Reserve the full original input and its admitted dialogue first.
+          # A model cannot return a check that was omitted from its schema.
+          def offer_direction!(request:, bytes:, limit:, **)
+            @direction_offered = false
+            return bytes if @clarification
+
+            contract = Legion::Extensions::Agentic::Language::PartnerInsights::Contract
+            schema = request[:schema]
+            extended = schema.merge(properties: schema[:properties].merge(direction: contract.direction))
+            proposal = request.merge(system: request[:system] + contract::DIRECTION, schema: extended)
+            total = json_dump(proposal).bytesize
+            return bytes if total > limit
+
+            request.replace(proposal)
+            @direction_offered = true
+            total
+          end
+
+          def interpretation_summary(data:, turn:, answer:, direction:, **)
             proposed = data[:preferences].size + data[:signals].size + data[:concepts].size
             retained = turn[:preferences].size + turn[:signals].size + turn[:concepts].size
             "action=partner_interpretation status=grounded domain=#{turn[:domain]} proposed=#{proposed} " \
               "retained=#{retained} rejected=#{proposed - retained} " \
               "preferences=#{turn[:preferences].size} signals=#{turn[:signals].size} concepts=#{turn[:concepts].size} " \
-              "references=#{turn[:relevant_ids].size} clarification=#{!answer.nil?}"
+              "references=#{turn[:relevant_ids].size} clarification=#{!answer.nil?} " \
+              "direction_proposed=#{data.key?(:direction)} direction_grounded=#{!direction.nil?}"
           end
 
           def prepare_dialogue(turns, previous, limits)
@@ -207,9 +249,15 @@ module Legion
 
           def interpretation(result)
             fields = @clarification ? SCHEMA_FIELDS + [:clarification] : SCHEMA_FIELDS
-            data = record(unwrap(result), fields)
+            raw = unwrap(result)
+            if !@clarification && raw.is_a?(Hash)
+              direction = field(raw, :direction) if @direction_offered
+              raw = raw.except(:direction, 'direction')
+            end
+            data = record(raw, fields)
             return unless data && Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS.include?(data[:domain])
 
+            data[:direction] = direction if direction
             data if bounded_lists?(data)
           end
 

@@ -233,6 +233,16 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'recent d
       end.join("\n")
     end
 
+    def essential_bytes(rows)
+      full = reader(recent_turns: rows).request
+      limits(max_request_bytes: Legion::JSON.dump(full).bytesize - 1) do
+        required = reader(recent_turns: rows).request
+        expect(required[:input]).to eq(full[:input])
+        expect(required.dig(:schema, :properties)).not_to have_key(:direction)
+        Legion::JSON.dump(required).bytesize
+      end
+    end
+
     it 'carries complete long answers through both stages under the independent history budget' do
       expect(report.bytesize).to be_between(8193, 12_288)
       rows = pair('¿Cómo se comparan las dos versiones?', report)
@@ -240,7 +250,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'recent d
         expect(stage[:input]).to include(human: human, recent_turns: rows)
         expect(Legion::JSON.dump(stage).bytesize).to be <= 32_768
       end
-      cap = Legion::JSON.dump(reader(recent_turns: rows).request).bytesize
+      cap = essential_bytes(rows)
       limits(max_request_bytes: cap - 1) do
         requests(rows).each { |stage| expect(stage[:input]).not_to have_key(:recent_turns) }
       end
@@ -334,7 +344,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'recent d
     end
 
     it 'reserves the whole human, instructions and schema first and never restores a dropped pair at review' do
-      cap = Legion::JSON.dump(reader.request).bytesize
+      cap = essential_bytes(turns)
       limits(max_request_bytes: cap) do
         requests(older + turns).each do |stage|
           expect(stage[:input]).to include(human: human, recent_turns: turns)
@@ -348,7 +358,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'recent d
           expect(stage[:system]).not_to include('recent_turns')
         end
       end
-      cap = Legion::JSON.dump(reader(recent_turns: []).request).bytesize
+      cap = essential_bytes([])
       limits(max_request_bytes: cap - 1) { expect(reader.request).to be_nil }
     end
 

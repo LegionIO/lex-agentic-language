@@ -85,6 +85,10 @@ module Legion
               bytes
             end
 
+            def repeats?(text:, **)
+              @units.any? { |unit,| unit.any? { |row| copied?(text, row[:content]) } }
+            end
+
             private
 
             def newest_unit(pending, remaining)

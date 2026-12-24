@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.25] - 2026-12-24
+
+### Added
+- Give the answering model an optional, grounded check for this turn and a distinct countercheck when useful. Require an exact human citation, resolve relevant references inside the scoped reader and allow the existing independent review to veto a suggestion. Checks never start their own inference request or create partner evidence.
+- Expose `PartnerInsights#requires_current_reply?` so hosts can distinguish corrections, withdrawals and linked feedback from ordinary follow-ups with prior context.
+
 ## [0.1.24] - 2026-12-23
 
 ### Fixed

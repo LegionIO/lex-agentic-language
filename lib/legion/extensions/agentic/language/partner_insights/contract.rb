@@ -59,6 +59,20 @@ module Legion
               Never inflate confidence to qualify.
             PROMPT
 
+            DIRECTION = <<~PROMPT
+              Optionally give the answering model one internal check that would improve this reply.
+              Write a specific verification question in the human's language. Distinguish a plausible
+              failure from a concrete alternative or identify what evidence would change the answer.
+              Do not ask the person, prescribe an action, repeat their request or assume a result.
+              Quote the exact current concern in direction.evidence. Use recent dialogue to resolve
+              references only. If an applicable constraint from prior sharpens the check, cite its ref.
+              Make the check self-contained. Select relevant_ids separately and only when the actual
+              prior context would help answer this human request.
+              Add a countercheck only for a distinct way the first check could mislead.
+              Each check must name the current subject and fit the concept value limit. Leave unused
+              fields empty. Omit direction entirely when it would not improve the answer.
+            PROMPT
+
             FACT_LINKS = <<~PROMPT
               For an existing fact keep its exact ref and scope. Prefer support for fresh independent
               evidence of the same obstacle, even across need and opportunity. Cite new evidence, use
@@ -162,6 +176,10 @@ module Legion
                                                           evidence: string, confidence: { type: 'number' })
               shape[:required] << 'clarification'
               shape
+            end
+
+            def direction(**)
+              fields(check: string, countercheck: string, evidence: string, ref: string)
             end
 
             def preference(**)

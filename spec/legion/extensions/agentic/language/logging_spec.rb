@@ -25,7 +25,7 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'decision logging' do
 
   it 'distinguishes recent dialogue screening, encoded history limits and remaining request space' do
     earlier = { role: :user, content: 'Describe the release report.' }
-    answer = { role: :assistant, content: 'See [details](https://example.org/guide).' }
+    answer = { role: :assistant, content: "#{'Read the deployment report. ' * 50}See [details](https://example.org/guide)." }
     rows = [earlier, answer]
     empty = described_class.extraction_request(content: human)
     rejected = [earlier, answer.merge(content: "~~~\ncontact person@example.com\n~~~")]
@@ -59,6 +59,20 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'decision logging' do
     expect(messages(:info)).to include(a_string_including('status=grounded', 'proposed=1 retained=1 rejected=0'),
                                        a_string_including('status=complete', 'proposed=1 retained=0 withheld=0'))
     expect(events.inspect).not_to include(human, ref, preference[:value])
+  end
+
+  it 'shows whether a current-turn check was offered, grounded and independently supported' do
+    check = '¿Conservan los informes breves las fuentes principales?'
+    direction = { check: check, countercheck: '', ref: '', evidence: human }
+    reader.request
+    reader.interpret(result: proposal.merge(direction: direction))
+    candidates = reader.review_request.fetch(:input).fetch(:candidates)
+    expect(candidates.map { |candidate| candidate[:group] }).to eq(%w[preferences direction])
+    votes = candidates.map { |candidate| { ref: candidate[:ref], supported: candidate[:group] != 'direction' } }
+    reader.reviewed(result: { checks: votes })
+    expect(messages(:debug)).to include(a_string_including('status=prepared', 'direction_offered=true'))
+    expect(messages(:info)).to include(a_string_including('status=grounded', 'direction_proposed=true direction_grounded=true'),
+                                       a_string_including('status=complete', 'direction=false'))
   end
 
   it 'distinguishes an empty answer from failed grounding and a candidate rejected before review' do
