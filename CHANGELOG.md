@@ -2,6 +2,10 @@
 
 ## [0.1.27] - 2026-12-24
 
+### Fixed
+- Keep one grounded proposal when two otherwise identical candidates list the same documents in different orders. Withhold genuine disagreement and reject filename fragments embedded in private paths.
+- Report conceptual blending argument failures through the framework exception handler while preserving the existing error response.
+
 ### Added
 - Retain a separately cited evidence requirement on an explicit need or opportunity. Resolve document labels from the current or authenticated recent human input. Require the ordinary correction review before changing the sources of an existing need.
 

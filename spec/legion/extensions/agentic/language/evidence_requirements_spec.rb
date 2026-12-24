@@ -52,6 +52,30 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'evidence
       .not_to have_key(:evidence_requirement)
   end
 
+  it 'compares required sources without changing their order or combining conflicting instructions' do
+    [requirement.merge(references: names.reverse), requirement.merge(references: names.take(1)),
+     requirement.merge(scope: 'work')].each do |other|
+      view = described_class.new(content: text, recent_turns: history)
+      view.interpret(result: turn.merge(concepts: [claim, claim.merge(evidence_requirement: other)]))
+      if other[:references] == names.reverse
+        expect(view.reviewed[:concepts]).to contain_exactly(include(evidence_requirement: requirement.except(:evidence)))
+      else
+        expect(view.reviewed[:concepts]).to be_empty
+      end
+    end
+  end
+
+  it 'never treats a partial path as a standalone filename in a compact writing system' do
+    labels = ['安全手冊.md']
+    request = claim.merge(evidence_requirement: requirement.merge(references: labels))
+    usable = reader(content: "#{text} See 安全手冊.md.", proposal: request)
+    expect(usable.reviewed[:concepts]).to contain_exactly(include(evidence_requirement: include(references: labels)))
+    ['private/安全手冊.md', 'private／安全手冊.md', '私有安全手冊.md', '安全手冊.md.txt'].each do |name|
+      current = reader(content: "#{text} See #{name}.", proposal: request)
+      expect(current.reviewed[:concepts]).to be_empty
+    end
+  end
+
   it 'rejects ungrounded, quoted, assistant-only, stale and invented source labels' do
     invalid = [requirement.merge(source: 'another manual'), requirement.merge(evidence: 'an earlier question'),
                requirement.merge(grant: true), requirement.merge(scope: 'all'), requirement.merge(references: ['venue.md', 'venue.md']),

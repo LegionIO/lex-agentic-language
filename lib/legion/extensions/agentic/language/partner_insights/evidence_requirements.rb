@@ -21,7 +21,7 @@ module Legion
               return false unless item[:confidence].is_a?(Numeric) && item[:confidence].real? && item[:confidence] >= limits[:min_action_confidence]
               return false unless evidence?(requirement.merge(kind: 'question'))
               return false unless admissible_name?(requirement[:source], limits[:max_topic_bytes])
-              return false unless named_in?(requirement[:source], requirement[:evidence]) && requirement[:evidence] != requirement[:source]
+              return false unless named_in?(requirement[:source], requirement[:evidence], phrase: true) && requirement[:evidence] != requirement[:source]
               return false unless grounded_sources?(requirement, limits)
               return false if source_revision?(item) && item[:evidence] != requirement[:evidence]
 
@@ -59,10 +59,25 @@ module Legion
               end && names.uniq { |name| name.unicode_normalize(:nfkc).downcase(:fold) }.size == names.size
             end
 
-            def named_in?(name, text)
-              return text.include?(name) if name.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMPACT_SCRIPT)
+            def named_in?(name, text, phrase: false, **)
+              return false unless text.include?(name)
+
+              name = name.unicode_normalize(:nfkc)
+              text = text.unicode_normalize(:nfkc)
+              if phrase && !name.include?('.') && name.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMPACT_SCRIPT)
+                return text.match?(%r{(?<![/\\])#{Regexp.escape(name)}(?![/\\])})
+              end
 
               text.match?(%r{(?<![\p{L}\p{M}\p{N}_./\\-])#{Regexp.escape(name)}(?![\p{L}\p{M}\p{N}_/\\-]|\.\p{L})})
+            end
+
+            # Only order is immaterial. Keep the selected proposal's own
+            # order and exact evidence, and abstain on different source sets.
+            def proposal_identity(candidate)
+              requirement = candidate&.dig(:evidence_requirement)
+              return candidate unless requirement
+
+              candidate.merge(evidence_requirement: requirement.merge(references: requirement[:references].sort))
             end
 
             def source_revision?(item)

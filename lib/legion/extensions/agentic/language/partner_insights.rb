@@ -426,7 +426,7 @@ module Legion
           def consistent(raw, dimension, &)
             candidates = raw.grep(Hash).group_by { |row| subject(row, dimension) }
             rows = candidates.values.filter_map do |items|
-              validated = items.map(&).uniq
+              validated = items.map(&).uniq { |candidate| proposal_identity(candidate) }
               validated.first if validated.size == 1
             end
             groups = rows.uniq.group_by do |row|

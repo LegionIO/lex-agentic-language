@@ -18,7 +18,7 @@ module Legion
                 space = engine.create_space(name: name, domain: domain)
                 { success: true, space: space.to_h }
               rescue ArgumentError => e
-                log.debug "[conceptual_blending] create_space failed: #{e.message}"
+                handle_exception(e, level: :warn, operation: :create_mental_space)
                 { success: false, error: e.message }
               end
 
@@ -27,7 +27,7 @@ module Legion
                 engine.add_element_to_space(space_id: space_id, name: name, properties: properties)
                 { success: true, space_id: space_id, element: name }
               rescue ArgumentError => e
-                log.debug "[conceptual_blending] add_element failed: #{e.message}"
+                handle_exception(e, level: :warn, operation: :add_space_element)
                 { success: false, error: e.message }
               end
 
@@ -36,7 +36,7 @@ module Legion
                 engine.add_relation_to_space(space_id: space_id, from: from, to: to, type: type)
                 { success: true, space_id: space_id, relation: { from: from, to: to, type: type } }
               rescue ArgumentError => e
-                log.debug "[conceptual_blending] add_relation failed: #{e.message}"
+                handle_exception(e, level: :warn, operation: :add_space_relation)
                 { success: false, error: e.message }
               end
 
@@ -47,7 +47,7 @@ module Legion
 
                 { success: true, blend: blend.to_h }
               rescue ArgumentError => e
-                log.debug "[conceptual_blending] blend failed: #{e.message}"
+                handle_exception(e, level: :warn, operation: :create_blend)
                 { success: false, error: e.message }
               end
 
@@ -56,7 +56,7 @@ module Legion
                 blend = engine.elaborate_blend(blend_id: blend_id, emergent_property: emergent_property)
                 { success: true, blend: blend.to_h }
               rescue ArgumentError => e
-                log.debug "[conceptual_blending] elaborate failed: #{e.message}"
+                handle_exception(e, level: :warn, operation: :elaborate_blend)
                 { success: false, error: e.message }
               end
 
@@ -65,7 +65,7 @@ module Legion
                 blend = engine.compress_blend(blend_id: blend_id, removed_element: removed_element)
                 { success: true, blend: blend.to_h }
               rescue ArgumentError => e
-                log.debug "[conceptual_blending] compress failed: #{e.message}"
+                handle_exception(e, level: :warn, operation: :compress_blend)
                 { success: false, error: e.message }
               end
 
@@ -80,7 +80,7 @@ module Legion
                 quality = engine.blend_quality(blend_id: blend_id)
                 { success: true }.merge(quality)
               rescue ArgumentError => e
-                log.debug "[conceptual_blending] blend_quality failed: #{e.message}"
+                handle_exception(e, level: :warn, operation: :blend_quality)
                 { success: false, error: e.message }
               end
 
