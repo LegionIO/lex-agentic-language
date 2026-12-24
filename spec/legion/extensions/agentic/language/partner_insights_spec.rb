@@ -26,6 +26,31 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
   end
 
   describe 'private provider contract' do
+    it 'sends an unresolved revision to the existing review before using the corrected judgment' do
+      correction = 'Actually, the rollback check was useless.'
+      text = "The rollback check helped. #{correction}"
+      target = described_class.new(content: text)
+      expect(target.requires_current_reply?).to be(true)
+      signal = { kind: 'rejected', domain: 'release_review', focus: 'rollback', alternative: '', scope: 'standing', evidence: correction }
+      target.interpret(result: neutral.merge(domain: 'release_review', topic: '', signals: [signal]))
+      review = target.review_request
+      expect(review.dig(:input, :human)).to eq(text)
+      proposal = review.dig(:input, :candidates).fetch(0)
+      expect(proposal).to include(evidence: correction, proposal: signal.except(:alternative, :evidence))
+      expect(target.reviewed[:signals]).to be_empty
+      expect(target.reviewed(result: { checks: [{ ref: proposal[:ref], supported: false }] })[:signals]).to be_empty
+      accepted = target.reviewed(result: { checks: [{ ref: proposal[:ref], supported: true }] })
+      expect(accepted[:signals]).to eq([signal.except(:alternative, :evidence)])
+    end
+
+    it 'recognizes a revision boundary after an earlier sentence without treating ordinary prose as a correction' do
+      ['I prefer short answers. Actually, I take that back.', 'The first trial helped. No, that was the other one.',
+       'La prueba fue útil. Corrijo mi respuesta.', '結果を見ました。撤回します。'].each do |text|
+        expect(described_class.new(content: text).requires_current_reply?).to be(true), text
+      end
+      expect(described_class.new(content: 'Does that actually work?').requires_current_reply?).to be(false)
+    end
+
     it 'checks the screened turn before dispatch without rescreening or building a request' do
       reader = described_class.new(content: human, source_type: :human_direct, project_context: true)
       expect(Legion::Extensions::Agentic::Defense::EpistemicVigilance).not_to receive(:eligible_text?)

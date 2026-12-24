@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.27
+**Version**: 0.1.28
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -294,11 +294,18 @@ Legion::Extensions::Agentic::Language.partner_signals(content: 'We keep missing 
 | “For this repo, always use plain text.” | Project preference that requires a verified project |
 | “Forget my format preference for releases.” | Revoke the setting for releases only |
 | “The rollback check helped.” | Reported usefulness of this check |
+| “The rollback check helped. Actually, I take that back.” | No new judgment about the check |
 | “The rollback check passed.” | No evidence about human preference |
 
 Only apply a communication setting within its stated scope and optional task. The `domain:` argument supplies the current task hint. The person must explicitly qualify the setting for it to carry a `task` restriction.
 
 Treat reported outcomes, friction and questions as evidence with their own provenance. A choice between alternatives can inform a later forecast. It never grants authority. A temporary veto (`kind: 'exclude'`) or a question marked `temporary: true` applies only to this turn.
+
+When a person corrects a statement in the same turn, the parser keeps a
+recognized replacement. If it cannot resolve the correction, it withholds
+the preceding claim and keeps independent settings. This leaves the host’s
+reviewed interpretation free to supply a supported replacement. Withholding
+a new claim does not erase earlier evidence.
 
 Literal and model-reviewed questions use the same one-time qualifier rule.
 For example, “Just this once, could I see the sources you relied on?” keeps

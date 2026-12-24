@@ -143,7 +143,7 @@ module Legion
             |(?:he|she|they|it|document|docs?|file|example|user|assistant|tool)[ ](?:said|says?|wrote|reads?)
           )\b/x
           RETRACTED = /\b(?:never ?mind|just kidding|scratch that|ignore that|disregard that|forget that|actually not)\b/
-          REVISION = /\A(?:no|actually|instead), /
+          REVISION = /\A(?:no|actually|instead), | instead(?=[.!?;]?\z)/
           QUALIFIER = /\A(?:(?:except|unless|but only)\b|(?:only )?#{TEMPORARY}[.!]?\z)/
           OUTCOMES = %w[accepted rejected].freeze
 
@@ -181,16 +181,24 @@ module Legion
 
           def evidence(clauses:, topic:, **)
             grouped = {}
+            previous = nil
             clauses.each do |clause|
               # A caption followed by a pasted sentence must not become a
               # preference. Do not look for an instruction after unrelated prose.
               item = parse_clause(clause: clause, topic: topic)
-              break unless item
+              revision = clause.match?(REVISION)
+              unless item
+                # An unresolved correction cannot confirm the claim it
+                # just replaced. Leave that decision to the reviewed turn.
+                grouped.delete(previous) if revision
+                break
+              end
 
               category = OUTCOMES.include?(item[:kind]) ? :outcome : item[:kind]
               key = [item[:scope], item[:task], item[:domain], category]
-              grouped[key] = [] if clause.match?(REVISION)
+              grouped[key] = [] if revision
               (grouped[key] ||= []) << item
+              previous = key
             end
             grouped.values.flat_map do |group|
               distinct = group.uniq

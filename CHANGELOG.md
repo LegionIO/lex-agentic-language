@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.28] - 2026-12-24
+
+### Fixed
+- Withhold a same-turn report or preference when its correction is unclear. Keep independent evidence and flag mid-turn revisions for the host’s existing interpretation and review.
+
 ## [0.1.27] - 2026-12-24
 
 ### Fixed

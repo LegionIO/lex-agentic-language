@@ -94,9 +94,9 @@ module Legion
             text = @human.unicode_normalize(:nfkc).downcase.tr('’', "'").squeeze(' ').strip
             signals = Legion::Extensions::Agentic::Language::PartnerSignals
             return true if text.match?(DENIAL) || text.match?(WITHDRAWN) || text.match?(AMENDMENT)
-            return true if text.match?(signals::RETRACTED) || text.match?(signals::REVISION)
+            return true if text.match?(signals::RETRACTED)
 
-            controls = [signals::REVOKE, signals::REJECT, signals::RENEW, signals::RESOLVED]
+            controls = [signals::REVISION, signals::REVOKE, signals::REJECT, signals::RENEW, signals::RESOLVED]
             controls.push(signals::CHOICE, signals::DECLINED, signals::HELPFUL, signals::UNHELPFUL) if @previous || @references.any?
             text.split(CLAUSE_BREAK).any? do |part|
               clause = part.strip.sub(/[.!?。！？؟]\z/, '')
