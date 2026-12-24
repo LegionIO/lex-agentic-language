@@ -200,16 +200,36 @@ module Legion
               question = question.unicode_normalize(:nfkc)
               action = question.match(ACTION_REQUEST)
               return :grounded unless action
-              return :review if quote && measured_event?(question, quote)
+              return unless quote
 
-              # A question can test an earlier event without requesting it.
-              # Its subject must occur in the cited concern. Never pass a
-              # second operation, or accept this distinction without review.
-              return unless quote && action[0].casecmp?('executed') && !action.post_match.match?(ACTION_REQUEST)
+              :review if measured_event?(question, quote) || reported_event?(action, quote) || past_execution?(action, quote)
+            end
+
+            # A question can test an earlier event without requesting it.
+            # Its subject must occur in the cited concern. Never pass a
+            # second operation, or accept this distinction without review.
+            def past_execution?(action, quote)
+              return false unless action[0].casecmp?('executed') && !action.post_match.match?(ACTION_REQUEST)
 
               subject = action.pre_match[/\b([\p{L}\p{M}\p{N}_-]+)\s+(?:has|have|had|was|were|never|already|previously)\s+\z/i, 1]
               subject ||= action.pre_match[/\A(?:was|were|has|have|had)\s+(?:[\p{L}\p{M}\p{N}_-]+\s+)*([\p{L}\p{M}\p{N}_-]+)\s+\z/i, 1]
-              :review if subject && reference_terms(subject).intersect?(reference_terms(quote) - @reference_ignored)
+              subject && reference_terms(subject).intersect?(reference_terms(quote) - @reference_ignored)
+            end
+
+            # A named event can contain a verb. Require its entire outcome
+            # clause in the quoted human evidence, allowing only identifier
+            # segmentation and case to vary. Never approve a new action here.
+            def reported_event?(action, quote)
+              return false if action.post_match.match?(ACTION_REQUEST)
+
+              subject = action.pre_match[/\b([\p{L}\p{N}_-]+)\s+\z/, 1]
+              outcome = action.post_match[/\A\s+([^,，?？؟;；]+)[,，]/, 1]
+              return false unless subject&.match?(/\p{Ll}\p{Lu}|[_\p{N}-]/) && outcome && sufficient_words?(outcome)
+
+              event, evidence = ["#{subject} #{action[0]} #{outcome}", quote].map do |text|
+                text.unicode_normalize(:nfkc).downcase(:fold).gsub(/(?<=\p{L})[-_](?=\p{L})/, '')
+              end
+              named_in?(event, evidence, phrase: true)
             end
 
             # A term in a list of measurements may also be the name of an
@@ -243,7 +263,7 @@ module Legion
 
             # A verifier can name a new way to test the claim. It cannot
             # borrow a different subject. Weaker lexical coverage requires
-            # an independent vote within an already necessary review.
+            # an independent vote before the check can reach this reply.
             def reviewable_check?(text, anchors, limits)
               words = reference_terms(text) - @reference_ignored
               names = @human.scan(/[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)+/)

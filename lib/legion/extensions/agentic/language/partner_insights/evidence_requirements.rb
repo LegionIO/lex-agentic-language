@@ -21,7 +21,7 @@ module Legion
                 item.delete(:evidence_requirement)
                 return true
               end
-              return false unless %w[item work].include?(requirement[:scope])
+              return false unless %w[item work none].include?(requirement[:scope])
 
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
               return false unless explicit_work?(item, limits)
@@ -30,8 +30,7 @@ module Legion
               # need, especially when the proof request itself is malformed.
               @qualified_work = true
               return false unless evidence?(requirement.merge(kind: 'question'))
-
-              return false if item[:scope] == 'turn' && requirement[:source] == item[:source] && !document_clause!(requirement, limits)
+              return false unless align_source!(item, requirement, limits)
               return false if denied?(requirement[:evidence])
               return false unless admissible_name?(requirement[:source], limits[:max_topic_bytes])
               return false unless cited_source!(requirement, limits)
@@ -40,6 +39,45 @@ module Legion
 
               item[:evidence_requirement] = requirement.except(:evidence)
               true
+            end
+
+            def align_source!(item, requirement, limits)
+              return propose_source_scope!(item, requirement, limits) if requirement[:scope] == 'none'
+              return true unless item[:scope] == 'turn' && requirement[:source] == item[:source]
+
+              document_clause!(requirement, limits)
+            end
+
+            # A nonempty quotation with a contradictory abstention cannot
+            # qualify work directly. The task and citation must overlap,
+            # with a single complete document list in the current turn.
+            def propose_source_scope!(item, requirement, limits)
+              return false unless item[:scope] != 'turn' && item[:action] == 'assert' && item[:ref] == ''
+              return false unless evidence?(item.merge(kind: 'question'))
+
+              names = requirement[:references]
+              quote = requirement[:evidence]
+              return false unless names.is_a?(Array) && names.include?(requirement[:source])
+              return false unless quote.scan(DOCUMENT) == names && @human.scan(DOCUMENT) == names
+
+              return false unless overlapping_task?(item[:evidence], quote)
+
+              source = document_span(names, quote, limits)
+              return false unless source
+
+              requirement[:scope] = 'work'
+              requirement[:source] = source
+              item[:pending_source_scope] = true
+            end
+
+            def overlapping_task?(task, quote)
+              return false unless @human.scan(task).one?
+
+              left = @human.index(task)
+              right = @human.index(quote)
+              first = [left, right].max
+              last = [left + task.length, right + quote.length].min
+              first < last && reference_terms(@human[first...last]).any?
             end
 
             def explicit_work?(item, limits)

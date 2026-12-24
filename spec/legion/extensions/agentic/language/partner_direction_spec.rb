@@ -186,11 +186,13 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
       expect(verdict(inspect_check(ref: '', context: [])).dig(:direction, :check)).to eq(proposed)
     end
 
-    it 'never turns a one-time claim into a durable need or starts a review for its optional check' do
+    it 'can review the only check without turning a one-time claim into a durable need' do
       view = inspect_check(signals: [])
-      expect(view.review_request).to be_nil
+      expect(view.review_request.dig(:input, :candidates)).to contain_exactly(include(group: 'direction'))
       expect(view.reviewed[:concepts]).to be_empty
       expect(view.reviewed).not_to have_key(:direction)
+      expect(verdict(view, accept: false)).not_to have_key(:direction)
+      expect(verdict(view).dig(:direction, :check)).to end_with(primary)
       expect(verdict(inspect_check(context: []))).not_to have_key(:direction)
       expect(verdict(inspect_check(context: [prior]))).not_to have_key(:direction)
       expect(verdict(inspect_check(context: [linked.merge(held: true)]))).not_to have_key(:direction)
@@ -327,8 +329,15 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
     proposal = draft.merge(check: primary, ref: 'p1', evidence: quote,
                            countercheck: 'Does the process require an independent confirmation by somebody else?')
     standalone = interpret(content: text, direction: proposal, prior: context)
-    expect(standalone.review_request).to be_nil
+    ballot = standalone.review_request
+    expect(ballot[:system]).to include('A direction is a question')
+    expect(ballot.dig(:input, :candidates)).to contain_exactly(include(group: 'direction', proposal: { check: primary }))
     expect(standalone.reviewed).not_to have_key(:direction)
+    key = ballot.dig(:input, :candidates, 0, :ref)
+    expect(standalone.reviewed(result: { checks: [{ ref: 'unknown', supported: true }] })).not_to have_key(:direction)
+    expect(standalone.reviewed(result: { checks: [{ ref: key, supported: false }] })).not_to have_key(:direction)
+    expect(standalone.reviewed(result: { checks: [{ ref: key, supported: true }] })[:direction])
+      .to eq(check: primary, countercheck: nil, ref: prior[:id])
 
     reader = interpret(content: text, direction: proposal, prior: context, proposals: turn.merge(signals: [signal]))
     rows = reader.review_request.fetch(:input).fetch(:candidates)
@@ -339,6 +348,25 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
     expect(reader.reviewed(result: { checks: proof })).not_to have_key(:direction)
     expect(reader.reviewed(result: { checks: proof.map { |row| row.merge(supported: true) } })[:direction])
       .to eq(check: primary, countercheck: nil, ref: prior[:id])
+  end
+
+  it 'requires review when a named event and its outcome repeat the supplied evidence' do
+    evidence = 'The completed transfer records show an invoice-sync publish was unroutable'
+    question = 'If the InvoiceSync publish was unroutable, did transfer completion precede the routing attempt?'
+    direction = draft.merge(check: question, countercheck: '', evidence: evidence)
+    view = interpret(content: "#{evidence}.", direction: direction)
+    rows = view.review_request.dig(:input, :candidates)
+    expect(rows).to contain_exactly(include(group: 'direction', proposal: { check: question }, evidence: evidence))
+    expect(view.reviewed).not_to have_key(:direction)
+    expect(view.reviewed(result: { checks: [{ ref: rows.first[:ref], supported: true }] }).dig(:direction, :check)).to eq(question)
+
+    [question.sub('InvoiceSync', 'PaymentSync'), question.sub('was unroutable', 'was confirmed'),
+     'Should InvoiceSync publish the transfer now?',
+     'If the InvoiceSync publish was unroutable, should we run the transfer again?'].each do |test|
+      denied = interpret(content: evidence, direction: direction.merge(check: test))
+      expect(denied.review_request).to be_nil, test
+      expect(denied.reviewed).not_to have_key(:direction)
+    end
   end
 
   it 'accepts direct verification of a prompt or transmitted bytes without treating reported commands as checks' do

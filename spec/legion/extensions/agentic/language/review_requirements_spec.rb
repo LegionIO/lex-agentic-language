@@ -174,4 +174,46 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'independ
       end
     end
   end
+
+  context 'when a scope abstention contradicts explicit current document names' do
+    let(:opening) { 'I need a reusable shipment receipt checklist with citations from each dispatch manual' }
+    let(:source_quote) { 'with citations from each dispatch manual, dock.md and cargo.md' }
+    let(:request) { "#{opening}, dock.md and cargo.md. #{challenge}" }
+    let(:condition) { source.merge(source: 'dock.md', scope: 'none', evidence: source_quote) }
+    let(:work) { item.merge(evidence_requirement: condition, evidence: opening) }
+
+    it 'requires an affirmative scope decision even if no other review is pending' do
+      [work, work.except(:review_requirement)].each do |entry|
+        view = propose(entries: [entry], content: request)
+        ballot = view.review_request
+        expect(ballot[:system]).to include('proposed scope')
+        candidates = ballot.dig(:input, :candidates)
+        expect(candidates).to contain_exactly(include(group:    'concepts',
+                                                      proposal: include(evidence_requirement: source.except(:evidence))))
+        expect(view.reviewed[:concepts]).to be_empty
+        expect(vote(view, supported: false)[:concepts]).to be_empty
+        approved = vote(view)[:concepts]
+        expect(approved).to contain_exactly(include(evidence_requirement: source.except(:evidence)))
+        expect(approved.first[:review_requirement]).to eq(entry[:review_requirement]&.except(:evidence))
+        expect(approved.first.keys).to match_array(entry.keys - [:evidence])
+      end
+    end
+
+    it 'never proposes a guessed source list or a condition from another task' do
+      [condition.merge(source: 'manuals'), condition.merge(references: ['dock.md']),
+       condition.merge(references: %w[cargo.md dock.md]), condition.merge(source: ''),
+       condition.merge(evidence: 'dock.md and cargo.md'), condition.merge(references: ['dock.md', 'other.md']),
+       condition.merge(references: [])].each do |invalid|
+        view = propose(entries: [work.merge(evidence_requirement: invalid)], content: request)
+        expect(view.review_request).to be_nil
+        expect(view.reviewed[:concepts]).to be_empty
+      end
+      [request.sub('dock.md', 'docs/dock.md'), "#{request} Check spare.md too.",
+       "#{opening}. A different shipment #{source_quote}. #{challenge}"].each do |body|
+        view = propose(entries: [work], content: body)
+        expect(view.review_request).to be_nil
+        expect(view.reviewed[:concepts]).to be_empty
+      end
+    end
+  end
 end

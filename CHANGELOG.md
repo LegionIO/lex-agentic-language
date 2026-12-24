@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.34] - 2026-12-24
+
+### Fixed
+- Review a grounded diagnostic question even when it is the only proposal that needs a vote. Keep directly supported checks eligible after interpretation alone.
+- Distinguish a named event and its quoted outcome from a request to act. Preserve the complete question only after independent review.
+- Withhold a need when empty source scope conflicts with named documents. Require a separate vote on one complete list anchored to the same human request.
+
 ## [0.1.33] - 2026-12-24
 
 ### Added

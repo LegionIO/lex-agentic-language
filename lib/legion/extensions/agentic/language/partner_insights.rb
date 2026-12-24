@@ -176,7 +176,7 @@ module Legion
             @reviewer = reviewer
             # Reserve these proposals for a successful second check. Do
             # not return the underlying work without its required review.
-            turn[:concepts].reject! { |row| row[:review_requirement] }
+            turn[:concepts].reject! { |row| row[:review_requirement] || row[:pending_source_scope] }
             turn[:concepts].each { |row| row.delete(:approach) }
             log.info { interpretation_summary(data:, turn:, answer:, direction:) }
             turn

@@ -346,15 +346,15 @@ empty strings when there is no grounded check to add.
 
 `reader.requires_current_reply?` flags possible edits, withdrawals and feedback that may change the current reply. The host also checks delivery and correlation. Ordinary follow-ups can retain their scoped history when the host schedules interpretation on a worker.
 
-The existing interpretation request can propose a `direction`. Its `check` is a verification question for the answering model. An optional `countercheck` tests a different possibility. Each must name the current subject and add something beyond the person's words. The reader checks the exact evidence against the current input and resolves a supplied prior alias before returning a scoped `ref`. If a review was already necessary, it votes separately on the check. No additional request runs solely for a check.
+The interpretation request can propose a `direction`. Its `check` is a verification question for the answering model. An optional `countercheck` tests a different possibility. Each must name the current subject and add something beyond the person's words. The reader checks the exact evidence against the current input and resolves a supplied prior alias before returning a scoped `ref`.
 
 Use `reader.reviewed[:direction]` only for the originating turn. An absent check leaves the reply unchanged. Neither a check nor its countercheck is evidence about the person, a tool instruction, or authorization to act.
 
-Both questions together must fit `max_value_bytes`. A proposed method may introduce new diagnostic terms. When ordinary lexical support is insufficient, the reviewer must independently support it. The reader abstains if no review was already needed.
+Both questions together must fit `max_value_bytes`. A directly grounded question can stand alone after interpretation. If a new diagnostic method or the description of a past event requires a semantic decision, the check enters the ordinary review even as the sole candidate. When other proposals need review, they share one request and receive separate votes. Missing or rejected votes withhold the check.
 
 For a one-time sourced task, Language can attach the named documents to a
 question about that same task. The complete question and document names
-must fit the same budget. An existing review must approve them together.
+must fit the same budget. The reviewer must approve them together.
 The same rule applies to questions about whether a named subject previously
 executed. A request to perform an operation stays excluded. The one-time
 task creates no standing need or preference.
@@ -392,6 +392,11 @@ appears in that single quotation. The stored source keeps the person's
 wording. An incomplete list, a path fragment or an unsupported requirement
 withholds the qualified need. The debug log records
 `reason=invalid_evidence_requirement` without the text.
+
+When an empty scope conflicts with a complete document list, the task and
+citation quotes must overlap in the current human input. Only one exact set
+of labels may occur. The reviewer decides whether every named document is
+required for the whole work. Language withholds the need pending approval.
 
 Keep a claim to test or a request for critique in the work description.
 If the model presents a detail of sourced work as a separate ongoing need,

@@ -100,8 +100,16 @@ module Legion
             unrelated reviews and temporary requests. Require every named source on the same work.
             A proposed check is not proof, permission or a completed assessment.
           PROMPT
+
+          SOURCE_SCOPE = <<~PROMPT
+            For source_scope, document names conflicted with an empty scope. Verify the proposed scope
+            independently. Require the person to request every named document on this same lasting work.
+            Reject uncertainty, unrelated sources and conditions that apply to individual items only.
+            If review_requirement is present, also require an explicit request for a separate assessment
+            of the exact claim on this work. A proposal grants no access and proves no result.
+          PROMPT
           PURPOSES = { 'corroboration' => CORROBORATION, 'independent_work' => INDEPENDENT_WORK,
-                       'independent_challenge' => INDEPENDENT_CHALLENGE }.freeze
+                       'independent_challenge' => INDEPENDENT_CHALLENGE, 'source_scope' => SOURCE_SCOPE }.freeze
 
           CLARIFICATION = <<~PROMPT
             The delivered question asks whether to %<use>s.
@@ -290,6 +298,7 @@ module Legion
             sections << CHOICES if groups.include?(:preferences) || kinds.include?('preference')
             sections << SIGNALS if groups.include?(:signals)
             sections << QUESTIONS if kinds.include?('question')
+            sections << DIRECTION if groups.include?(:direction)
             sections << APPROACH if groups.include?(:approach)
             sections << CHANGES if items.any? { |item| item[:group] == :concepts && item[:row][:action] != 'assert' }
             sections << BENEFIT if kinds.include?('goal')
@@ -301,13 +310,11 @@ module Legion
             { domain: 'general', topic: nil, cues: [], relevant_ids: [], preferences: [], signals: [], concepts: [] }
           end
 
-          # An internal question is not a vote on a human preference. Use
-          # the existing review when one was needed, never start one for it.
+          # A grounded check can stand alone. When it needs a semantic
+          # decision, it may be the only candidate in the ordinary review.
           def consider_guidance(group, candidate, prior)
             row = candidate.except(:evidence, :review_only)
-            if @candidates.empty?
-              return if candidate[:review_only]
-
+            if @candidates.empty? && !candidate[:review_only]
               if group == :work_request
                 @base[:requested_goal_id] = row[:ref].dup
               else
@@ -325,7 +332,12 @@ module Legion
               request[:prior] = source.slice(:kind, :topic, :value, :scope)
             end
             @nominations += 1
-            @guidance = { group: group, row: copy(row), request: copy(request) }
+            item = { group: group, row: copy(row), request: copy(request) }
+            if @candidates.empty?
+              @candidates[ref] = item
+            else
+              @guidance = item
+            end
           end
 
           # An optional question must never displace the evidence or earlier
@@ -369,7 +381,9 @@ module Legion
             return unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.valid_confidence?(item: row)
             return if evidence.is_a?(String) && evidence.bytesize > Legion::Extensions::Agentic::Language.settings[:partner][:max_evidence_bytes]
 
-            claim = row.except(:approach)
+            claim = row.except(:approach, :pending_source_scope)
+            return nominate(group, claim, evidence, prior, previous, purpose: 'source_scope') if row[:pending_source_scope]
+
             return nominate(group, claim, evidence, prior, previous, purpose: 'independent_challenge') if claim[:review_requirement] && claim[:ref].nil?
             return nominate(group, claim, evidence, prior, previous, purpose: 'independent_work') if independent_work?(claim)
 
