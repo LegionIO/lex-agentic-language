@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.48] - 2026-12-24
+
+### Added
+- Let compatible hosts request exact passages beside checklist items. Keep ordinary references unchanged and require both judgments to agree on the complete product.
+
+### Fixed
+- Compare feedback with complete quoted text, checklist rows and labeled statements in an assistant reply. Keep apostrophes, numbers and signs intact, and preserve independent corrections.
+
 ## [0.1.47] - 2026-12-24
 
 ### Fixed

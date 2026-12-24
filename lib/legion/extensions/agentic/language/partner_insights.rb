@@ -67,6 +67,8 @@ module Legion
             end
 
             @project_context = project_context
+            # Only a compatible host can announce support for this shape.
+            @quoted_checklists = provenance[:quoted_checklists].equal?(true)
             @human = content.dup.freeze
             @reference_cues = {}
             prepare_vocabulary
@@ -167,10 +169,11 @@ module Legion
             prior = @references.map { |ref, row| row.except(:id).merge(ref: ref) }
             input = { human: @human, domain: @hint || 'general', prior: prior, previous_response: @previous, project_context: @project_context }
             input[:clarification] = @clarification.dup if @clarification
+            options = { clarification: @clarification, quoted_checklists: @quoted_checklists }
             arguments = {
-              system: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.system(prior: prior, clarification: @clarification),
+              system: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.system(prior: prior, **options),
               input:  input,
-              schema: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.schema(clarification: @clarification)
+              schema: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.schema(**options)
             }
             bytes = @recent ? @recent.attach!(request: arguments, limits: limits) : json_dump(arguments).bytesize
             @request_fits = bytes <= limits[:max_request_bytes]
@@ -219,6 +222,7 @@ module Legion
 
             turn = answer ? neutral : grounded_turn(data, limits)
             @question_task = complete_question_task(turn) unless @hint || answer
+            preserve_quoted_work!(turn, data[:concepts])
             propose_combined_work!(turn, data[:concepts], limits)
             current = take_turn_work!(turn)
             direction = grounded_direction(data[:direction], limits, work: current, concepts: turn[:concepts], nominated: data[:relevant_ids])
@@ -226,7 +230,7 @@ module Legion
               human: @human, turn: turn, evidence: @evidence, prior: @references.values, previous_response: @previous,
               project_context: @project_context, clarification: answer, delivered_question: @clarification&.dig(:question),
               direction: direction, work_request: requested_work(data[:work_request], turn), qualified_work: @qualified_work,
-              joint_work: joint_work(turn, limits)
+              joint_work: joint_work(turn, limits), quoted_checklists: @quoted_checklists
             )
             @evidence.clear
             return neutral unless current_settings?(Legion::Extensions::Agentic::Language.settings[:partner])

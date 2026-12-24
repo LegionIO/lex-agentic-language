@@ -89,6 +89,83 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'need-spe
     let(:entry) { claim.merge(evidence_requirement: citations, review_requirement: review) }
     let(:reader) { inspect_work(entry) }
 
+    context 'when a host can display a quoted checklist' do
+      let(:statement) { 'Show a literal passage from dock.md or cargo.md beside every check.' }
+      let(:message) { [instructions, statement, challenge].join(' ') }
+      let(:marked) { citations.merge(coverage: 'quoted_each_item', evidence: statement) }
+      let(:product) { entry.merge(evidence_requirement: marked, deliverable_requirement: [condition]) }
+
+      def check_request(proposed = product, **)
+        inspect_work(proposed, content: message, quoted_checklists: true, **)
+      end
+
+      it 'requires the same supported quotation decision on one complete product' do
+        view = check_request
+        ballot = view.review_request
+        ref = ballot.dig(:input, :coverage_ref)
+        expect(ballot.dig(:schema, :properties, :coverage, :enum)).to include('quoted_each_item')
+        expect(ballot.dig(:input, :candidates, 0, :evidence_by_requirement, :evidence_requirement)).to eq(statement)
+        expect(view.reviewed[:concepts]).to be_empty
+        accepted = { checks: [{ ref: ref, supported: true }], coverage: 'quoted_each_item' }
+        approved = view.reviewed(result: accepted)
+        expect(approved[:concepts]).to contain_exactly(
+          include(kind: 'need', scope: 'standing', evidence_requirement: { source: 'dock.md or cargo.md', references: documents[:references],
+                                                                          scope: 'item', display: 'verbatim' },
+                  review_requirement: review.except(:evidence), deliverable_requirement: condition.except(:evidence))
+        )
+        expect(approved.inspect).not_to include(statement, 'quoted_each_item')
+        expect(approved[:preferences]).to be_empty
+        other = check_request
+        other.review_request
+        expect(other.reviewed(result: accepted)[:concepts]).to be_empty
+        [accepted.except(:coverage), accepted.merge(checks: [{ ref: ref, supported: false }]),
+         *%w[each_item whole_work none unsupported].map { |choice| accepted.merge(coverage: choice) }].each do |denied|
+          expect(view.reviewed(result: denied)[:concepts]).to be_empty
+        end
+      end
+
+      it 'withholds a bare duplicate even when the first product is invalid and screens separate work independently' do
+        bare = claim.except(:deliverable_requirement).merge(topic: 'shipment dispatch')
+        separate = bare.merge(topic: 'catalogue', value: 'Weekly catalogue of garden seedlings',
+                              evidence: 'I need a garden catalogue of every seedling each week.')
+        [product, product.merge(deliverable_requirement: [])].each do |marked_work|
+          [marked_work, bare].permutation.each do |pair|
+            view = described_class.new(content: "#{message} #{separate[:evidence]}", quoted_checklists: true)
+            view.interpret(result: proposal.merge(concepts: pair + [separate]))
+            ballot = view.review_request.fetch(:input)
+            items = ballot.fetch(:candidates)
+            expect(items.map { |row| row.dig(:proposal, :topic) }).not_to include(bare[:topic])
+            expect(view.reviewed[:concepts]).to be_empty
+            verdict = { checks: items.map { |row| { ref: row[:ref], supported: row[:purpose] == 'independent_work' } } }
+            verdict[:coverage] = 'quoted_each_item' if ballot[:coverage_ref]
+            expect(view.reviewed(result: verdict)[:concepts]).to contain_exactly(include(topic: separate[:topic]))
+          end
+        end
+      end
+
+      it 'keeps legacy requests and unsupported or one-sided changes out of display mode' do
+        [inspect_work(product, content: message), inspect_work(product, content: message, quoted_checklists: 'true'),
+         check_request(product.merge(scope: 'turn')), check_request(product.merge(scope: 'project')),
+         check_request(product.merge(source: 'inferred')), check_request(product.merge(confidence: 0.2)),
+         check_request(product.merge(action: 'correct', ref: 'p1'), prior: [record]),
+         check_request(product.merge(evidence_requirement: marked.merge(references: ['cargo.md']))),
+         check_request(product.merge(evidence_requirement: marked.merge(evidence: 'A different request.'))),
+         check_request(product.merge(evidence_requirement: documents.merge(display: 'verbatim'))),
+         check_request(product.merge(deliverable_requirement: [])),
+         check_request(product.merge(deliverable_requirement: [condition.merge(format: 'draft')]))].each do |view|
+          expect(view.review_request).to be_nil
+          expect(view.reviewed[:concepts]).to be_empty
+        end
+        [reader, check_request(entry.merge(evidence_requirement: marked.merge(coverage: 'each_item')))].each do |view|
+          input = view.review_request.fetch(:input)
+          injected = { coverage: 'quoted_each_item', checks: [{ ref: input.fetch(:coverage_ref), supported: true }] }
+          expect(view.reviewed(result: injected)[:concepts]).to be_empty
+          regular = view.reviewed(result: injected.merge(coverage: 'each_item'))
+          expect(regular.fetch(:concepts).first.fetch(:evidence_requirement)).not_to have_key(:display)
+        end
+      end
+    end
+
     it 'binds one coverage choice to one complete product on the same ballot' do
       request = reader.review_request
       work = request.dig(:input, :candidates, 0)

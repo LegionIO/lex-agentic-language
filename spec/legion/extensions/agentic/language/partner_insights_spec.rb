@@ -64,6 +64,66 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
       end
     end
 
+    it 'compares the whole comment with a label value or balanced quotation in the delivered line' do
+      grounding = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+      phrase = 'La lista de cañas del oboe me ayudó.'
+      ["Ejemplo del ensayo: #{phrase}", "Un avis «#{phrase}»", "The line was “#{phrase}”",
+       "Un extrait \"#{phrase}\"", "記録「#{phrase}」", "تقرير: #{phrase}"].each do |reply|
+        expect(grounding.echo_match?(text: reply, comment: phrase.chop.unicode_normalize(:nfd))).to be(true)
+        expect(grounding.echo_match?(text: reply, comment: "#{phrase} Faltó una pieza.")).to be(false)
+        expect(grounding.echo_match?(text: reply, comment: phrase.sub('me ayudó', 'no me ayudó'))).to be(false)
+      end
+      expect(grounding.echo_match?(text: '記録：確認できた。', comment: '確認できた')).to be(true)
+    end
+
+    it 'does not infer a quote or collapse punctuation, numbers, comparisons or units' do
+      grounding = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+      [['Time 12: 30 minutes.', '30 minutes.'], ['A ratio 3: 1.', '1.'], ['Stored «That helped.”', 'That helped.'],
+       ['The reply was helpful.', 'helpful.'], ['Result: That helped?', 'That helped.'], ['Result: That helped...', 'That helped.'],
+       ['Report: It took -2.5 mW.', 'It took 2.5 mW.'], ['“It took 2 mW.”', 'It took 2 MW.'],
+       ['“Limit ≤ 15.”', 'Limit ≥ 15.'], ['Measure: Use 3 – 5 g.', 'Use 3'], ['Name: S.A.', 'S']].each do |reply, comment|
+        expect(grounding.echo_match?(text: reply, comment: comment)).to be(false), [reply, comment].inspect
+      end
+    end
+
+    it 'keeps apostrophes inside a balanced quotation and compares the whole supplied comment' do
+      grounding = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+      [['Elle a dit ‘Le calendrier m’a aidé.’', 'Le calendrier m’a aidé.', 'Le calendrier m'],
+       ["She wrote 'That's useful.'", "That's useful.", 'That'],
+       ['Ha detto ‘L’idea è utile.’', 'L’idea è utile.', 'L']].each do |reply, text, fragment|
+        expect(grounding.echo_match?(text: reply, comment: text)).to be(true)
+        expect(grounding.echo_match?(text: reply, comment: fragment)).to be(false)
+        expect(grounding.echo_match?(text: reply, comment: "#{text} Merci.")).to be(false)
+      end
+      expect(grounding.echo_match?(text: "Aren't we pleased they didn't go?", comment: 't we pleased they didn')).to be(false)
+    end
+
+    it 'compares complete labeled measurements without losing signs or making numerical fragments into labels' do
+      grounding = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+      [['3 of 1000 cases failed.', '3 of 2000 cases failed.'], ['−3 mW passed.', '+3 mW passed.'],
+       ['5 % des cas.', '5 ‰ des cas.'], ['2.5 mW.', '2.5 MW.']].each do |original, independent|
+        reply = "Result: #{original}"
+        expect(grounding.echo_match?(text: reply, comment: original)).to be(true)
+        expect(grounding.echo_match?(text: reply, comment: independent)).to be(false)
+      end
+      expect(grounding.echo_match?(text: 'Time: 14:30.', comment: '30.')).to be(false)
+      expect(grounding.echo_match?(text: 'Ratio: 3:1.', comment: '3:1.')).to be(false)
+    end
+
+    it 'matches the first sentence of a rendered check without stripping a sign or the human comment' do
+      grounding = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+      text = 'Compare a cor do tecido com a amostra para cada lote.'
+      reply = "- [ ] #{text} — A cor deve coincidir. [cor.md · 1]"
+      expect(grounding.echo_match?(text: reply, comment: text)).to be(true)
+      expect(grounding.echo_match?(text: reply, comment: "- [ ] #{text}")).to be(true)
+      expect(grounding.echo_match?(text: reply, comment: "- [x] #{text}")).to be(false)
+      expect(grounding.echo_match?(text: reply, comment: "#{text} A caixa ficou vazia.")).to be(false)
+      ["- [x] #{text}", "- #{text}", "Exemplo. - [ ] #{text}"].each do |different|
+        expect(grounding.echo_match?(text: different, comment: text)).to be(false)
+      end
+      expect(grounding.echo_match?(text: '- [ ] −5 °C.', comment: '5 °C.')).to be(false)
+    end
+
     it 'lets the host stop on a complete match without accumulating the rest of the reply' do
       found = described_class::Grounding.each_assistant_span(text: "One.\nTwo.\nThree.") do |span|
         break span if span == 'Two.'
@@ -836,6 +896,32 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
             expect(target.review_request).to be_nil
             expect(target.reviewed[:concepts]).to be_empty
           end
+        end
+      end
+    end
+
+    it 'rejects a copied label or quotation before review and leaves genuine changes to the reviewer' do
+      goal = other.merge(kind: 'goal', scope: 'standing', topic: 'calendrier', source: 'explicit', value: 'Préparer le calendrier du concert.')
+      examples = [
+        ['Elle a dit ‘Le calendrier m’a aidé.’', 'Le calendrier m’a aidé.', 'Le calendrier ne m’a pas aidé.', 'unhelpful'],
+        ['Bilan: 3 cases du calendrier sont utiles.', '3 cases du calendrier sont utiles.', '5 cases du calendrier sont utiles.', 'helpful']
+      ]
+      examples.each do |reply, repeated, fresh, action|
+        dialogue = [{ role: :user, content: 'Mon calendrier est prêt.' }, { role: :assistant, content: reply }]
+        [{ previous_response: reply }, { recent_turns: dialogue }].each do |context|
+          copy = described_class.new(content: repeated, prior: [goal], **context)
+          event = need.merge(kind: 'goal', action: 'helpful', ref: 'p1', topic: '', value: '', evidence: repeated, cues: [])
+          copy.interpret(result: neutral.merge(topic: '', relevant_ids: ['p1'], concepts: [event]))
+          expect(copy.review_request).to be_nil
+          expect(copy.reviewed[:concepts]).to be_empty
+
+          change = described_class.new(content: fresh, prior: [goal], **context)
+          change.interpret(result: neutral.merge(topic: '', relevant_ids: ['p1'], concepts: [event.merge(action: action, evidence: fresh)]))
+          ref = change.review_request.dig(:input, :candidates, 0, :ref)
+          expect(change.reviewed[:concepts]).to be_empty
+          expect(change.reviewed(result: { checks: [{ ref: ref, supported: false }] })[:concepts]).to be_empty
+          approved = change.reviewed(result: { checks: [{ ref: ref, supported: true }] })
+          expect(approved[:concepts]).to contain_exactly(include(action: action, ref: goal[:id]))
         end
       end
     end

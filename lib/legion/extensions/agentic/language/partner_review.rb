@@ -182,6 +182,11 @@ module Legion
             in the product as a whole is whole_work. Per-item checks alone do not extend citations.
             Judge that complete product with the chosen coverage. If unclear choose none and reject.
           PROMPT
+          QUOTED_CHECKLISTS = <<~PROMPT
+            Choose quoted_each_item only for a checklist explicitly requesting exact passages beside
+            each check. Ordinary references use each_item. Reject missing or conflicting quotation
+            requirements. No choice grants permission to read or display a source.
+          PROMPT
           JOINT_WORK = <<~PROMPT
             For joint_work evaluate each member_refs condition against its own evidence, then vote on
             assigning all conditions to the one named prior. Require the current human to request
@@ -240,6 +245,7 @@ module Legion
             @human = human.dup.freeze
             @project_context = project_context == true
             @qualified_work = context[:qualified_work] == true
+            @quoted_checklists = context[:quoted_checklists].equal?(true)
             @nonce = SecureRandom.hex(4)
             if clarification
               nominate_answer(clarification: clarification, prior: prior, limits: limits)
@@ -417,6 +423,7 @@ module Legion
             sections = items.filter_map { |item| PURPOSES[item[:request][:purpose]] }.uniq
             sections << RECURRENCE if @recurrence_ref
             sections << COVERAGE if @coverage_ref
+            sections << QUOTED_CHECKLISTS if @coverage_ref && @quoted_checklists
             sections << CONDITION if items.any? { |item| item[:condition] }
             sections
           end
@@ -738,6 +745,8 @@ module Legion
           end
 
           def coverage_options
+            return Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::QUOTED_COVERAGE if @quoted_checklists
+
             Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::COVERAGE
           end
 
@@ -816,10 +825,22 @@ module Legion
 
               votes[@coverage_ref] = false if scope == 'none'
             end
+            check_display!(votes, fields)
             return unless apply_intent!(fields, votes)
             return unless apply_format!(fields[:format_choice], scope, votes)
 
             [votes, scope, fields[:format_choice]]
+          end
+
+          def check_display!(votes, fields)
+            @requested.each do |ref, item|
+              scope = item.dig(:row, :evidence_requirement)
+              next unless scope&.key?(:display) || (ref == @coverage_ref && fields[:coverage] == 'quoted_each_item')
+
+              format = item.dig(:row, :deliverable_requirement, :format) || item.dig(:request, :format_candidate, :format)
+              votes[ref] = false unless ref == @coverage_ref && fields[:coverage] == 'quoted_each_item' &&
+                                        scope&.values_at(:scope, :display) == %w[item verbatim] && format == 'checklist'
+            end
           end
 
           def apply_intent!(fields, votes)

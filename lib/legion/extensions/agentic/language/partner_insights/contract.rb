@@ -132,6 +132,11 @@ module Legion
               with confidence zero. Evaluate new human statements in the usual fields on their own evidence.
             PROMPT
 
+            QUOTED_CHECKLISTS = <<~PROMPT
+              For a checklist that explicitly requests exact source passages beside each check,
+              use quoted_each_item instead of each_item. References alone do not request quotations.
+            PROMPT
+
             KINDS = %w[preference interest need opportunity goal].freeze
             FACT_ACTIONS = %w[assert support correct confirm reject forget resolved].freeze
             GOAL_ACTIONS = %w[helpful unhelpful cancelled resolved forget].freeze
@@ -142,9 +147,10 @@ module Legion
 
             module_function
 
-            def system(prior: [], clarification: nil, **)
+            def system(prior: [], clarification: nil, quoted_checklists: false, **)
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
               instructions = format(SYSTEM_TEMPLATE, limits.merge(max_relevant_ids: list_limits[:relevant_ids]))
+              instructions << QUOTED_CHECKLISTS if quoted_checklists.equal?(true)
               instructions << FACT_LINKS if prior.any? { |row| row[:kind] != 'goal' }
               instructions << GOAL_LINKS if prior.any? { |row| row[:kind] == 'goal' }
               if clarification
@@ -177,12 +183,12 @@ module Legion
                 )
             end
 
-            def schema(clarification: nil, **)
+            def schema(clarification: nil, quoted_checklists: false, **)
               counts = list_limits
               shape = fields(domain: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS), topic: string,
                              cues: list(items: string, limit: counts[:cues]), relevant_ids: list(items: string, limit: counts[:relevant_ids]),
                              preferences: list(items: preference, limit: counts[:preferences]), signals: list(items: signal, limit: counts[:signals]),
-                             concepts: list(items: concept, limit: counts[:concepts]))
+                             concepts: list(items: concept(quoted_checklists: quoted_checklists), limit: counts[:concepts]))
               return shape unless clarification
 
               shape[:properties][:clarification] = fields(ref: string(values: [clarification[:ref], '']), answer: string(values: ANSWERS + ['']),
@@ -217,7 +223,7 @@ module Legion
                      scope: string(values: SCOPES), evidence: string)
             end
 
-            def concept(**)
+            def concept(quoted_checklists: false, **)
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
               shape = fields(kind: string(values: KINDS), action: string(values: FACT_ACTIONS | GOAL_ACTIONS), scope: string(values: SCOPES),
                              topic: string, value: string, ref: string, cues: list(items: string, limit: limits[:max_cues]),
@@ -226,8 +232,10 @@ module Legion
               # be proposed. Omission must never turn into a guessed format.
               shape[:properties][:approach] = string(values: APPROACHES + [''])
               shape[:required].push('evidence_requirement', 'review_requirement', 'deliverable_requirement')
+              coverage = %w[each_item whole_work none]
+              coverage.insert(1, 'quoted_each_item') if quoted_checklists.equal?(true)
               shape[:properties][:evidence_requirement] = fields(
-                source_phrase: string, coverage: string(values: %w[each_item whole_work none]), evidence: string,
+                source_phrase: string, coverage: string(values: coverage), evidence: string,
                 references: list(items: string, limit: limits[:max_cues])
               )
               shape[:properties][:review_requirement] = fields(kind:     string(values: %w[none independent_challenge]),

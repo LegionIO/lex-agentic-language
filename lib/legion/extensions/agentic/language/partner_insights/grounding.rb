@@ -15,6 +15,16 @@ module Legion
             # range or a dotted identifier in the verified answer.
             ASSISTANT_BREAK = /(?<=\.)(?=[[:space:]]|\z)|(?<=[!?;。！？؟؛；])|(?<=[[:space:]])[—–](?=[[:space:]]+\p{L})|\s(?=¿)/
             TERMS = /[\p{L}\p{M}\p{N}]+/
+            # Only the assistant side can supply a quoted or labelled span.
+            # Never shorten the person's comment or split numeric ratios.
+            ASSISTANT_LABEL = /\A\p{L}[\p{L}\p{M}\p{Zs}\t-]*[:：](?:[[:blank:]]+|(?=#{COMPACT_SCRIPT}))/
+            ASSISTANT_CHECK = '- [ ] '
+            ASSISTANT_QUOTE = /
+              "([^"\r\n]+)"|“([^“”\r\n]+)”|„([^„“\r\n]+)“|«([^«»\r\n]+)»|
+              「([^「」\r\n]+)」|『([^『』\r\n]+)』|
+              ‘((?:[^‘’\r\n]|(?<=[\p{L}\p{M}])’(?=\p{L}))++)’(?![\p{L}\p{M}\p{N}])|
+              (?<![\p{L}\p{M}\p{N}])'((?:[^'\r\n]|(?<=[\p{L}\p{M}])'(?=\p{L}))++)'(?![\p{L}\p{M}\p{N}])
+            /x
             # A copied inquiry may lose its question marks, but a different
             # inequality, numeric sign or scale can change the actual question.
             INQUIRY_TERMS = Regexp.union(TERMS, %r{[\p{Sm}\p{Sc}°%‰٪/]|-(?=\p{Zs}*\p{N})|(?<=\p{N})[.,٫٬](?=\p{N})}).freeze
@@ -115,7 +125,7 @@ module Legion
 
             # Both the host's delivery receipt and an in-memory comparison
             # must consider exactly the same spans of a verified reply.
-            def self.each_assistant_span(text:, **)
+            def self.each_assistant_span(text:, **, &)
               return enum_for(__method__, text: text, **) unless block_given?
               return unless text.is_a?(String) && [Encoding::UTF_8, Encoding::US_ASCII].include?(text.encoding) && text.valid_encoding?
 
@@ -124,13 +134,38 @@ module Legion
 
               yield reply
               text.each_line do |line|
-                line.split(ASSISTANT_BREAK) do |part|
-                  span = part.strip
-                  yield span unless span.empty?
+                each_assistant_clause(line: line, &)
+                line.scan(ASSISTANT_QUOTE) do |parts|
+                  quoted = parts.compact.first.strip
+                  yield quoted if quoted.match?(/\p{L}/)
                 end
               end
               nil
             end
+
+            # The host can prefix a checklist line with one empty box.
+            # Keep the original span and only expose the assistant's first
+            # statement separately. Signs and checked boxes stay intact.
+            def self.each_assistant_clause(line:, **)
+              checkbox = line.start_with?(ASSISTANT_CHECK)
+              line.split(ASSISTANT_BREAK) do |part|
+                span = part.strip
+                next if span.empty?
+
+                yield span
+                if checkbox
+                  checkbox = false
+                  span = span.delete_prefix(ASSISTANT_CHECK)
+                  yield span if span.match?(/\p{L}/)
+                end
+                label = ASSISTANT_LABEL.match(span)
+                next unless label
+
+                statement = label.post_match
+                yield statement if statement.match?(/\p{L}/)
+              end
+            end
+            private_class_method :each_assistant_clause
 
             private
 

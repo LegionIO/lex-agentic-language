@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.47
+**Version**: 0.1.48
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 Request budgets use compact JSON. Language requires `legion-json` 1.3.3
@@ -420,8 +420,8 @@ task creates no standing need or preference.
 
 ### Evidence for prepared work
 
-Every generated concept has an evidence decision. Document `coverage`
-can be `whole_work` or `each_item`. Copy exact filenames into `references`
+Every generated concept has an evidence decision. By default, document
+`coverage` can be `whole_work` or `each_item`. Copy exact filenames into `references`
 with the full citation request in `evidence`. Use `source_phrase` for a
 described source when no filename is available. An absent requirement uses
 `coverage: 'none'`, empty `source_phrase` and `evidence` strings and `references: []`.
@@ -429,6 +429,30 @@ The reader removes that empty decision and still accepts older records
 that omit the field. A nonempty requirement needs a separate continuous
 quote from the current human input. Never join separated excerpts into
 one quote.
+
+A host that can retain and deliver exact passages may opt in with
+`Legion::Extensions::Agentic::Language::PartnerInsights.new(content: text, quoted_checklists: true)`.
+The default keeps the original request and review schemas. The trusted
+caller supplies this option directly. A message or model output cannot enable it.
+Only a new checklist with an explicit request for the literal passage
+beside each check can use `quoted_each_item`. The independent reviewer
+must agree on that choice and approve the complete assignment. A missing
+or conflicting decision withholds the work. Ordinary per-item references remain
+`each_item`.
+
+The stored requirement adds `display: 'verbatim'` to `scope: 'item'`.
+It contains no passage text or permission. At delivery the host must
+verify the requesting owner, project, current source grants, revisions
+and exact passages for the selected product.
+
+**Upgrade and rollback.** Before enabling this option, upgrade every
+reader and worker sharing the store to at least GAIA 0.13.24, Language
+0.1.48, Memory 0.2.18 and Executive 0.2.21. GAIA 0.13.23 keeps the
+original behavior when used with this Language release. Once a quoted
+requirement is stored, keep the compatible versions during rollback.
+Memory 0.2.17 rejects the entire snapshot containing the new field,
+including unrelated facts. Disabling the option leaves existing records
+unchanged.
 
 When someone explicitly requests proof for a recurring need, the optional
 `evidence_requirement` on that concept records the source phrase, a `scope`
@@ -628,6 +652,11 @@ still go through the regular review.
 
 For a verified, bounded reply, `PartnerInsights::Grounding.each_assistant_span(text: reply)`
 yields the entire reply first, then the nonempty clauses on each line.
+It also yields complete statements following a text label and balanced
+quotations on one line. A checklist line starting with `- [ ] ` also
+supplies its first statement without the empty box. The original line stays
+available. A word containing an apostrophe remains intact.
+A receipt made before this change cannot acquire missing spans by itself.
 It strips surrounding whitespace and preserves spelling and punctuation.
 The host can use these same spans for a scoped delivery receipt without
 reintroducing the earlier answer into the model request. The host verifies

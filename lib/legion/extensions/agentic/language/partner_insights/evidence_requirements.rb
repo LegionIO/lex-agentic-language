@@ -10,6 +10,7 @@ module Legion
           module EvidenceRequirements
             EVIDENCE_FOCI = %w[sources evidence].freeze
             COVERAGE = { 'whole_work' => 'work', 'each_item' => 'item', 'none' => 'none' }.freeze
+            QUOTED_COVERAGE = COVERAGE.merge('quoted_each_item' => 'item').freeze
             DOCUMENT = /(?<![\p{L}\p{N}_-])[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)+/
 
             private
@@ -22,9 +23,10 @@ module Legion
               return legacy if legacy
 
               item = record(raw, %i[source_phrase coverage references evidence])
-              return unless item && COVERAGE.key?(item[:coverage])
+              options = @quoted_checklists ? QUOTED_COVERAGE : COVERAGE
+              return unless item && options.key?(item[:coverage])
 
-              scope = COVERAGE.fetch(item[:coverage])
+              scope = options.fetch(item[:coverage])
               quote = item[:evidence]
               names = item[:references]
               source = item[:source_phrase]
@@ -35,7 +37,40 @@ module Legion
                 source = document_span(names, quote, Legion::Extensions::Agentic::Language.settings[:partner])
                 return unless source
               end
-              { source: source, scope: scope, evidence: quote, references: names }
+              requirement = { source: source, scope: scope, evidence: quote, references: names }
+              requirement[:display] = 'verbatim' if item[:coverage] == 'quoted_each_item'
+              requirement
+            end
+
+            # A second summary cannot discard the request for passages
+            # when the product or source labels on the first one fail.
+            # Separate work still needs its own evidence and review.
+            def preserve_quoted_work!(turn, rows)
+              return unless @quoted_checklists && rows.size > 1
+
+              quotes = rows.grep(Hash).filter_map do |row|
+                source = field(row, :evidence_requirement)
+                next unless source.is_a?(Hash) && field(source, :coverage) == 'quoted_each_item'
+
+                text = field(row, :evidence)
+                text if evidence?(kind: 'question', evidence: text)
+              end
+              return if quotes.empty?
+
+              @qualified_work = true
+              turn[:concepts].reject! do |item|
+                item[:action] == 'assert' && Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks::NEEDS.include?(item[:kind]) &&
+                  !item.dig(:evidence_requirement, :display) && quotes.include?(@evidence[item])
+              end
+            end
+
+            def valid_display?(item, requirement)
+              return true unless requirement[:display]
+              return false unless item[:action] == 'assert' && item[:ref] == ''
+              return false unless item[:scope] == 'standing' || (@project_context && item[:scope] == 'project')
+
+              product = item[:deliverable_requirement]
+              product.is_a?(Hash) && field(product, :format) == 'checklist'
             end
 
             # Keep the legacy whole-work object on its original ballot.
@@ -53,6 +88,7 @@ module Legion
                 return true
               end
               return false unless %w[item work none].include?(requirement[:scope])
+              return false unless valid_display?(item, requirement)
 
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
               return false unless explicit_work?(item, limits)
@@ -374,7 +410,8 @@ module Legion
             def source_follow_up?
               scope = @project_context ? 'project' : 'standing'
               prior = @references.values.select do |row|
-                row[:source] == 'explicit' && row[:scope] == scope && ReferenceLinks::NEEDS.include?(row[:kind])
+                row[:source] == 'explicit' && row[:scope] == scope &&
+                  Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks::NEEDS.include?(row[:kind])
               end
               return true if documented_amendment?(prior)
 

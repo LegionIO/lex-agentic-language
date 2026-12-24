@@ -221,7 +221,7 @@ module Legion
               proof = record(item[:evidence_requirement], %i[source_phrase coverage references evidence])
               challenge = record(item[:review_requirement], %i[kind claim evidence])
               return false unless challenge && challenge[:kind] == 'independent_challenge'
-              return false unless proof && %w[whole_work each_item].include?(proof[:coverage])
+              return false unless proof && %w[whole_work each_item quoted_each_item].include?(proof[:coverage])
               return false unless evidence?(proof.merge(kind: 'question'))
 
               names = proof[:references]
@@ -492,7 +492,7 @@ module Legion
 
               item = concept_fields(raw)
               return unless item && item.values_at(:scope, :source, :topic, :value) == [scope, 'inferred', '', '']
-              return unless ReferenceLinks::NEEDS.include?(item[:kind])
+              return unless Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks::NEEDS.include?(item[:kind])
               return unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.valid_confidence?(item: item)
 
               return unless evidence?(item.merge(kind: 'question'))

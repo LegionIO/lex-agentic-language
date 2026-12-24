@@ -28,6 +28,32 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'evidence
     result
   end
 
+  it 'keeps exact checklist passages out of requests from an older host' do
+    original = reader.request
+    [nil, false, 'true', 1].each do |option|
+      expect(reader(quoted_checklists: option).request).to eq(original)
+    end
+    modern = reader(quoted_checklists: true).request
+    schema = modern.dig(:schema, :properties, :concepts, :items, :properties, :evidence_requirement)
+    expect(schema.dig(:properties, :coverage, :enum)).to match_array(%w[each_item quoted_each_item whole_work none])
+    expect(modern[:system]).to include('quoted_each_item')
+    expect(original[:system]).not_to include('quoted_each_item')
+    expect(modern[:input]).to eq(original[:input])
+  end
+
+  it 'enables the same mode on direct contract helpers only for a literal true' do
+    contract = Legion::Extensions::Agentic::Language::PartnerInsights::Contract
+    [nil, false, 'true', 1, :enabled, [], {}].each do |flag|
+      expect(contract.system(quoted_checklists: flag)).to eq(contract.system)
+      expect(contract.schema(quoted_checklists: flag)).to eq(contract.schema)
+      expect(contract.concept(quoted_checklists: flag)).to eq(contract.concept)
+    end
+    expect(contract.system(quoted_checklists: true)).to include('quoted_each_item')
+    concept = contract.schema(quoted_checklists: true).dig(:properties, :concepts, :items)
+    expect(concept).to eq(contract.concept(quoted_checklists: true))
+    expect(concept.dig(:properties, :evidence_requirement, :properties, :coverage, :enum)).to include('quoted_each_item')
+  end
+
   it 'retains only an explicit bounded requirement and sources from verified human turns' do
     view = reader
     request = view.request
