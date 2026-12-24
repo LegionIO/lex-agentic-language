@@ -502,8 +502,8 @@ as a completed review.
 
 ### Feedback on delivered work
 
-An exact repeat of a verified assistant sentence alone cannot rate a goal
-as helpful or unhelpful. An independent comment about the same work can
+A repeated assistant sentence alone cannot rate a goal as helpful or
+unhelpful. A separate comment or correction about the same work can
 still go through the regular review.
 
 For a verified, bounded reply, `PartnerInsights::Grounding.each_assistant_span(text: reply)`
@@ -512,6 +512,13 @@ It strips surrounding whitespace and preserves spelling and punctuation.
 The host can use these same spans for a scoped delivery receipt without
 reintroducing the earlier answer into the model request. The host verifies
 the source of the reply and controls receipt size and retention.
+
+Use `Grounding.echo_text(text:)` for local comparison. It normalizes
+canonical Unicode composition, whitespace and a single final full stop.
+`Grounding.echo_match?(text:, comment:)` compares the complete comment
+with the reply and its intact spans. These comparisons preserve case,
+negation, units, signs, decimal marks, ranges and version numbers.
+They leave the original reply and the person's words unchanged.
 
 ### Requests for prepared work
 

@@ -11,6 +11,9 @@ module Legion
             COMPACT_SCRIPT = /[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Thai}]/
             QUESTIONS = /[?？؟¿]/
             CLAUSE_BREAK = /(?<=[.!?;。！？؟؛；])|[—–]|\s(?=¿)/
+            # Never extract a verdict from a fragment of a number, a
+            # range or a dotted identifier in the verified answer.
+            ASSISTANT_BREAK = /(?<=\.)(?=[[:space:]]|\z)|(?<=[!?;。！？؟؛；])|(?<=[[:space:]])[—–](?=[[:space:]]+\p{L})|\s(?=¿)/
             TERMS = /[\p{L}\p{M}\p{N}]+/
             QUANTITY = /[+−-]?\p{N}+(?:[.,٫٬]\p{N}+)*[%‰٪]?/
             QUOTED = /["“”„«»「」『』\x60]|(?<![\p{L}\p{M}])['‘][^'’\n]+['’](?![\p{L}\p{M}])/
@@ -76,6 +79,27 @@ module Legion
               question.scan(QUESTIONS).one? && question[-1].match?(QUESTIONS)
             end
 
+            # Compare only the presentation of a complete reply or sentence.
+            # Keep case, units, signs, internal punctuation and all added words.
+            def self.echo_text(text:, **)
+              return unless text.is_a?(String) && [Encoding::UTF_8, Encoding::US_ASCII].include?(text.encoding) && text.valid_encoding?
+
+              value = text.unicode_normalize(:nfc).gsub(/[[:space:]]+/, ' ').strip
+              return if value.empty?
+
+              value.sub(/(?<=[\p{L}\p{M}\p{N}])[.。．۔]\z/, '')
+            end
+
+            def self.echo_match?(text:, comment:, **)
+              expected = echo_text(text: comment)
+              return false unless expected
+
+              each_assistant_span(text: text) do |span|
+                return true if echo_text(text: span) == expected
+              end
+              false
+            end
+
             # Both the host's delivery receipt and an in-memory comparison
             # must consider exactly the same spans of a verified reply.
             def self.each_assistant_span(text:, **)
@@ -87,7 +111,7 @@ module Legion
 
               yield reply
               text.each_line do |line|
-                line.split(CLAUSE_BREAK) do |part|
+                line.split(ASSISTANT_BREAK) do |part|
                   span = part.strip
                   yield span unless span.empty?
                 end
@@ -420,8 +444,7 @@ module Legion
             # A verbatim assistant sentence cannot independently grade the work.
             # Compare the entire current comment, never a shared topic or phrase.
             def assistant_echo?
-              comment = @human.strip
-              matches = ->(reply) { Grounding.each_assistant_span(text: reply).include?(comment) }
+              matches = ->(reply) { Grounding.echo_match?(text: reply, comment: @human) }
               (@previous && matches.call(@previous)) || @recent&.assistant_match?(&matches)
             end
 

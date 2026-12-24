@@ -32,6 +32,38 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
       expect(spans.to_a).to eq([reply.strip, 'El calendario me sirvió.', '¿Y ayer?', '役に立った。', '次は？', 'C’était utile', 'merci'])
     end
 
+    it 'normalizes only presentation changes without modifying either source' do
+      grounding = described_class::Grounding
+      phrase = 'La lista de cañas del oboe me ayudó mucho.'
+      comment = phrase.unicode_normalize(:nfd).chop.gsub(' ', "\u00a0 \t").freeze
+      reply = "El informe está listo.\nUna nota. #{phrase}".freeze
+      expect(grounding.echo_text(text: comment)).to eq(phrase.chop)
+      expect(grounding.echo_match?(text: reply, comment: comment)).to be(true)
+      expect(grounding.echo_match?(text: reply, comment: phrase.sub('me ayudó', 'no me ayudó'))).to be(false)
+      expect(grounding.echo_match?(text: reply, comment: "#{phrase} Encontré mis piezas.")).to be(false)
+      expect(grounding.echo_match?(text: '解決できました。次は？', comment: '解決できました')).to be(true)
+      [nil, 123, " \t\n ", "\xFF", 'Text.'.b].each do |text|
+        expect(grounding.echo_text(text: text)).to be_nil
+        expect(grounding.echo_match?(text: reply, comment: text)).to be(false)
+      end
+    end
+
+    it 'preserves numbers, operators, units, accent differences and alternative readings' do
+      grounding = described_class::Grounding
+      cases = [
+        ['The result was 1.25 seconds.', 'The result was 1'], ['The result was 1.25 seconds.', '25 seconds'],
+        ['Upgrade to v1.3.2.', 'Upgrade to v1'], ['Use 3–5 mL.', '5 mL'], ['Use 3 – 5 mL.', 'Use 3'],
+        ['3.5%', '35%'], ['<3', '>3'], ['–2', '2'], ['+3', '-3'], ['x + 2', 'x − 2'],
+        ['Size 10 MB.', 'Size 10 Mb.'], ['5 mg', '5 g'], ['x²', 'x2'], ['cañas', 'canas'],
+        ['That helped.', 'That helped?'], ['That helped...', 'That helped.']
+      ]
+      cases.each do |reply, comment|
+        expect(grounding.echo_match?(text: reply, comment: comment)).to be(false), [reply, comment].inspect
+        normalized = grounding.echo_text(text: reply)
+        expect(grounding.echo_text(text: normalized)).to eq(normalized)
+      end
+    end
+
     it 'lets the host stop on a complete match without accumulating the rest of the reply' do
       found = described_class::Grounding.each_assistant_span(text: "One.\nTwo.\nThree.") do |span|
         break span if span == 'Two.'
@@ -786,6 +818,23 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
           target.interpret(result: neutral.merge(topic: '', concepts: [event]))
           expect(target.review_request).to be_nil
           expect(target.reviewed[:concepts]).to be_empty
+        end
+      end
+    end
+
+    it 'blocks the same assistant verdict despite accent decomposition, spacing or one final stop' do
+      goal = other.merge(kind: 'goal', scope: 'standing', source: 'explicit')
+      { 'helpful' => 'El calendario me sirvió.', 'unhelpful' => 'El calendario no me sirvió.' }.each do |action, text|
+        reply = "Aquí está el calendario. #{text}"
+        dialogue = [{ role: :user, content: 'Necesito un calendario.' }, { role: :assistant, content: reply }]
+        [text.unicode_normalize(:nfd), text.chop, text.gsub(' ', '  '), text.tr(' ', "\u00a0")].each do |copy|
+          event = need.merge(kind: 'goal', action: action, ref: 'p1', topic: '', value: '', evidence: copy, cues: [])
+          [{ previous_response: reply }, { recent_turns: dialogue }].each do |context|
+            target = described_class.new(content: copy, prior: [goal], **context)
+            target.interpret(result: neutral.merge(topic: '', concepts: [event]))
+            expect(target.review_request).to be_nil
+            expect(target.reviewed[:concepts]).to be_empty
+          end
         end
       end
     end

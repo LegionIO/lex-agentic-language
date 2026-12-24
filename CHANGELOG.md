@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.39] - 2026-12-24
+
+### Fixed
+- Withhold copied assistant feedback even when whitespace, Unicode composition or a single final full stop changes. Share the same comparison with the host and preserve independent comments, decimal values, versions and ranges.
+
 ## [0.1.38] - 2026-12-24
 
 ### Fixed
