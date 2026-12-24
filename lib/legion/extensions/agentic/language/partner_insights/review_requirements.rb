@@ -114,7 +114,7 @@ module Legion
             # An empty array sometimes accompanies an explicit request for
             # a named product. Offer only the existing format that appears
             # in both the task and its summary. The reviewer decides it.
-            def quoted_product(item)
+            def quoted_product(item, supplied: nil)
               return unless fresh_documented_work?(item)
               return unless evidence?(item.merge(kind: 'question')) && !denied?(item[:evidence])
 
@@ -126,8 +126,9 @@ module Legion
               summary = "#{item[:topic]} #{item[:value]}".downcase(:fold)
               return unless format && named_in?(format, summary)
 
-              proof = quoted_task(quote, format)
+              proof = task_statement(quote) { |part| named_in?(format, part.downcase(:fold)) }
               return unless proof
+              return if supplied && supplied.values_at(:format, :evidence) != [format, proof]
 
               item[:review_recurrence] = recurring_subjects(item, proof)
               { format: format, criteria: [], evidence: proof }
@@ -140,9 +141,9 @@ module Legion
               words.select { |word| reference_terms(word).intersect?(subject) }.uniq
             end
 
-            def quoted_task(quote, format)
+            def task_statement(quote, &)
               intervals = quote.split(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::ASSISTANT_BREAK)
-              matches = intervals.select { |part| named_in?(format, part.downcase(:fold)) }
+              matches = intervals.select(&)
               return unless matches.one?
 
               proof = matches.first.strip
@@ -196,6 +197,67 @@ module Legion
 
               product = { format: proposed[:format], criteria: criteria }
               bind_requirement(item, :deliverable_requirement, product, proposed[:evidence])
+            end
+
+            # A person can describe what to include without choosing a
+            # format. Only offer the same work without a format when its
+            # value preserves the whole description and every criterion.
+            def review_description!(item, raw)
+              return unless separate_format?(item, raw)
+
+              proof = @evidence.fetch(item[:deliverable_requirement])
+              return unless complete_description?(item, proof, field(raw, :deliverable_requirement))
+
+              task = task_statement(item[:evidence]) { |part| part.include?(proof) }
+              return unless task && task != proof && @human.scan(proof).one?
+              return unless complete_request?(task, @evidence.fetch(item[:evidence_requirement]))
+
+              subjects = recurring_subjects(item, task) & task.sub(proof, '').scan(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::TERMS)
+              return if subjects.empty?
+
+              item[:review_recurrence] = subjects
+              item[:review_description] = task
+            end
+
+            def separate_format?(item, raw)
+              return false unless @no_prior && @single_concept && item[:review_coverage]
+              return false unless item[:scope] == (@project_context ? 'project' : 'standing')
+              return false if item[:review_requirement] || item[:pending_condition] || assistant_echo? || control_turn?
+              return false unless [nil, ''].include?(field(raw, :approach))
+
+              names = item[:evidence_requirement][:references]
+              names.any? && @human.scan(Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::DOCUMENT) == names
+            end
+
+            # Keep supplementary statements out of a recovered assignment.
+            # A separate question about the cited work may accompany it.
+            def complete_request?(task, citation, challenge = nil)
+              remaining = @human.sub(task, '')
+              [citation, challenge].compact.each do |quote|
+                return false unless remaining.scan(quote).one?
+
+                remaining = remaining.sub(quote, '')
+              end
+              grammar = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+              remaining.split(grammar::ASSISTANT_BREAK).all? do |clause|
+                !clause.match?(grammar::TERMS) || (challenge && clause.match?(grammar::QUESTIONS))
+              end
+            end
+
+            def complete_description?(item, proof, proposed)
+              return false unless proposed.is_a?(Array) && proposed.one?
+
+              criteria = item[:deliverable_requirement][:criteria]
+              return false unless criteria.any? && criteria == field(proposed.first, :criteria)
+              return false unless criteria.all? { |part| named_in?(part, proof, phrase: true) && named_in?(part, item[:value], phrase: true) }
+
+              wording = [@human, item[:topic], item[:value]].join(' ').downcase(:fold)
+              return false if Legion::Extensions::Agentic::Language::PartnerInsights::Contract::APPROACHES.any? { |format| named_in?(format, wording) }
+
+              words = terms(proof)
+              return false if (words - terms(criteria.join(' '))).empty?
+
+              terms(item[:value]).each_cons(words.size).include?(words)
             end
 
             def product_evidence?(item, proof)

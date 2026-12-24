@@ -68,6 +68,34 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'reviewin
     end
   end
 
+  it 'reviews the same copied source label on a fully quoted product and keeps its literal criteria' do
+    specified = { format: 'checklist', criteria: ['failed parcel transfer', 'reusable'], evidence: task }
+    proposed = item.merge(deliverable_requirement: [specified])
+    [proof, proof.downcase].each do |label|
+      entry = proposed.merge(evidence_requirement: citation.merge(source_phrase: label))
+      view = read(entry: entry, project_context: true)
+      input = view.review_request.fetch(:input)
+      target = input.fetch(:candidates).first
+      expect(input.values_at(:recurrence_ref, :coverage_ref)).to eq([target[:ref], target[:ref]])
+      expect(target[:evidence_by_requirement]).to eq(evidence_requirement: proof, review_requirement: challenge, deliverable_requirement: task)
+      expect(view.reviewed(result: vote(view).except(:recurrence))[:concepts]).to be_empty
+      expect(view.reviewed(result: vote(view, timing: 'one_event'))[:concepts]).to be_empty
+      expect(view.reviewed(result: vote(view, supported: false))[:concepts]).to be_empty
+      expect(view.reviewed(result: vote(view))[:concepts]).to contain_exactly(include(scope: 'project', evidence_requirement: retained_source,
+                                                                                      review_requirement: assessment.except(:evidence),
+                                                                                      deliverable_requirement: specified.except(:evidence)))
+    end
+
+    sources = citation.merge(source_phrase: proof.downcase)
+    claim = proposed.merge(evidence_requirement: sources)
+    expect(read(entry: claim, content: "#{text} Include the loading dock location.").review_request).to be_nil
+    [claim.merge(scope: 'turn'), claim.merge(evidence_requirement: sources.merge(references: documents.reverse)),
+     claim.merge(deliverable_requirement: [specified.merge(format: 'draft')]),
+     claim.merge(deliverable_requirement: [specified.merge(evidence: 'a failed parcel transfer')])].each do |invalid|
+      expect(read(entry: invalid).review_request).to be_nil
+    end
+  end
+
   it 'keeps an independent question when the corresponding need is only temporary or hypothetical' do
     signal = { kind: 'question', scope: 'turn', domain: 'general', focus: 'sources', alternative: '', evidence: question }
     request = base.merge(signals: [signal])

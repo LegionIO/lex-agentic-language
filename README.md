@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.43
+**Version**: 0.1.44
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 Request budgets use compact JSON. Language requires `legion-json` 1.3.3
@@ -506,6 +506,33 @@ coverage and affirmative approval can retain this proposed work.
 The alternatives are `one_event`, `hypothetical`, `withdrawn` and
 `unclear`. A one-turn proposal stays one-turn. This decision cannot change
 the person’s project, set a general preference or grant access.
+
+The same citation check is available when the interpreter already supplied
+the format. It must match the explicitly named product and quote the complete
+task. The reader verifies the named sources, the separate challenge and
+each literal criterion. Additional statements outside those requests
+prevent recovery of a mistaken source label.
+
+Sometimes a person specifies the information they need without choosing a
+presentation. For one new need with no prior records, a whole-work citation
+and no other conditions, the reviewer can consider the exact description
+separately from a suggested format. The task and named source request must
+account for the entire turn. The proposed value must preserve the content
+in order and contain every criterion verbatim. A literally named supported
+format keeps its ordinary review.
+
+For this decision, `format_candidate` is separate from the need. The same
+review must confirm recurring use, quote the occasion, resolve citation
+coverage, decide `format_choice` and approve the complete work.
+
+| Decision | Effect after approval |
+| --- | --- |
+| `proposed_format` | Keep the requested format, including its equivalent in the person's language, and the literal criteria |
+| `content_only` | Keep the original need with its whole-work source requirement and leave the presentation open |
+| `other_format` or `unclear` | Withhold the entire assignment |
+
+A missing or negative vote always withholds this work. A method chosen during
+planning creates no user preference, format requirement or access grant.
 
 For one new product with explicit citation coverage in either direction,
 `coverage_ref` identifies the candidate. The response must include one

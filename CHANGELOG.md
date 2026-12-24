@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.44] - 2026-12-24
+
+### Fixed
+- Check a proposed format separately when a recurring need already preserves the requested content and every criterion. Keep the named sources and withhold a different required format or an uncertain assignment.
+- Apply the same citation and recurrence checks to a supplied product when an interpreter copies the source request into its label. Preserve the literal criteria and independent challenge.
+
 ## [0.1.43] - 2026-12-24
 
 ### Fixed

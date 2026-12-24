@@ -175,8 +175,6 @@ module Legion
             # labels were also supplied, use their exact contiguous span
             # only on work which must undergo an independent review.
             def quoted_document_request!(item, requirement, limits)
-              return false unless item[:review_recurrence]
-
               requested = requirement[:evidence]
               redundant = requirement[:source]
               return false unless named_in?(redundant.downcase(:fold), requested.downcase(:fold), phrase: true)
@@ -189,9 +187,27 @@ module Legion
 
               source = document_span(names, requested, limits)
               return false unless source && requested.sub(source, '').match?(/\p{L}/)
+              return false unless require_document_review!(item, requested)
 
               requirement[:source] = source
               cited_source!(requirement, limits)
+            end
+
+            # The same complete task can be supplied by the interpreter.
+            # Require an exact match and the same independent timing check.
+            # The supplied criteria still undergo normal qualification.
+            def require_document_review!(item, requested)
+              return true if item[:review_recurrence]
+
+              product = record(item[:deliverable_requirement], %i[format criteria evidence])
+              return false unless product
+
+              return false unless quoted_product(item, supplied: product)
+
+              challenge = record(item[:review_requirement], %i[kind claim evidence])
+              return false unless challenge && evidence?(challenge.merge(kind: 'question'))
+
+              complete_request?(product[:evidence], requested, challenge[:evidence])
             end
 
             def literal_list(source, names, proof, limits)

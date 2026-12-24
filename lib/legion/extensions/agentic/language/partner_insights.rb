@@ -637,6 +637,7 @@ module Legion
               return unless (prior && item[:action] == 'assert') || grounded_work?(item, prior)
               return if item[:review_requirement] && !supported_challenge?(item)
 
+              review_description!(item, raw)
               item[:cues] = cues(item[:cues], [item[:evidence], item[:topic], item[:value]])
             else
               # The existing record defines the target. A model cannot change a
