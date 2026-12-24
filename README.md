@@ -440,6 +440,22 @@ must agree on that choice and approve the complete assignment. A missing
 or conflicting decision withholds the work. Ordinary per-item references remain
 `each_item`.
 
+If the interpreter lists every filename but quotes only the display request,
+the reader can recover the complete clause from the current human message.
+The filenames must appear together in the supplied order, in the same clause
+as the unique quoted request. The reviewer still receives the whole message.
+
+When one literal criterion appears only in the interpreter's original
+citation quote, the same review can include `criterion_candidate` for
+`coverage_ref`. The reviewer must choose `criterion_role`. A `product`
+decision keeps the criterion in its original position. A `display_only`
+decision records the condition once in the display requirement only when
+both judgments agree on `quoted_each_item` and the reviewer approves the
+complete assignment. A missing or unclear decision withholds the work.
+Numeric limits and conditions elsewhere in the clause remain in the
+ordered checklist criteria. The existing review makes both decisions in
+one call.
+
 The stored requirement adds `display: 'verbatim'` to `scope: 'item'`.
 It contains no passage text or permission. At delivery the host must
 verify the requesting owner, project, current source grants, revisions

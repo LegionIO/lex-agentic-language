@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.49] - 2026-12-24
+
+### Fixed
+- Show the reviewer the complete citation clause when the interpreter quotes a checklist’s display request separately from the filenames. Require a single unambiguous clause in the current human message.
+- Count a repeated quotation instruction once when the reviewer agrees it only describes how to display sources. Preserve additional checklist conditions in order and withhold the work if the decision is unclear.
+
 ## [0.1.48] - 2026-12-24
 
 ### Added

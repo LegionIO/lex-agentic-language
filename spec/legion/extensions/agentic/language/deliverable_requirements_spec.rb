@@ -99,6 +99,163 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'need-spe
         inspect_work(proposed, content: message, quoted_checklists: true, **)
       end
 
+      context 'when the citation quote omits the named files' do
+        let(:display) { 'an exact passage beside each check' }
+        let(:span) { "show #{display}" }
+        let(:statement) { "Use dock.md and cargo.md, then #{span}." }
+        let(:conditions) { [criteria.first, display, criteria.last] }
+        let(:entry) do
+          claim.merge(evidence_requirement: marked.merge(evidence: span), review_requirement: review,
+                      deliverable_requirement: [condition.merge(criteria: conditions)])
+        end
+
+        def ballot(view)
+          ref = view.review_request.dig(:input, :coverage_ref)
+          { checks: [{ ref: ref, supported: true }], coverage: 'quoted_each_item', criterion_role: 'display_only' }
+        end
+
+        it 'reviews the complete clause and preserves every criterion until an explicit decision' do
+          view = check_request(entry, project_context: true)
+          review_request = view.review_request
+          input = review_request.fetch(:input)
+          row = input[:candidates].first
+          expect(input).to include(human: message, project_context: true, criterion_candidate: display, coverage_ref: row[:ref])
+          expect(row[:evidence_by_requirement]).to eq(evidence_requirement: statement, deliverable_requirement: instructions, review_requirement: challenge)
+          expect(row.dig(:proposal, :deliverable_requirement, :criteria)).to eq(conditions)
+          expect(review_request.dig(:schema, :required)).to match_array(%w[coverage criterion_role checks])
+          expect(review_request.dig(:schema, :properties, :criterion_role, :enum)).to match_array(%w[product display_only unclear])
+          expect(view.reviewed[:concepts]).to be_empty
+
+          vote = ballot(view)
+          output = view.reviewed(result: { success: true, data: vote.transform_keys(&:to_s) })
+          expect(output[:concepts]).to contain_exactly(
+            include(scope: 'project', deliverable_requirement: { format: 'checklist', criteria: criteria },
+                    evidence_requirement: { scope: 'item', display: 'verbatim', source: 'dock.md and cargo.md', references: documents[:references] },
+                    review_requirement: review.except(:evidence))
+          )
+          expect(output.inspect).not_to include(display, statement, 'criterion_role', 'criterion_candidate')
+          expect(output[:preferences]).to be_empty
+          expect(view.reviewed(result: vote.merge(criterion_role: 'product')).dig(:concepts, 0, :deliverable_requirement, :criteria)).to eq(conditions)
+          expect(entry.dig(:deliverable_requirement, 0, :criteria)).to eq(conditions)
+        end
+
+        it 'withholds the work when support, criterion role or quotation coverage fails' do
+          view = check_request(entry)
+          vote = ballot(view)
+          [vote.except(:criterion_role), vote.except(:coverage), vote.merge('criterion_role' => 'product'),
+           vote.merge(checks: [vote[:checks].first.merge(supported: false)]), ballot(check_request(entry)),
+           *%w[each_item whole_work none].map { |coverage| vote.merge(coverage:) },
+           *[nil, true, 'unclear', 'omit'].map { |role| vote.merge(criterion_role: role) }].each do |unsupported|
+            expect(view.reviewed(result: unsupported)[:concepts]).to be_empty
+          end
+        end
+
+        it 'uses the exact ordered labels and a single clause in either order or language' do
+          [
+            ['Utilise quai.md et colis.md et montre un passage exact pour chaque étape.', 'montre un passage exact pour chaque étape',
+             'quai.md et colis.md', %w[quai.md colis.md]],
+            ['Cita un pasaje en cada paso de guía.md y salida.md.', 'Cita un pasaje en cada paso', 'guía.md y salida.md', %w[guía.md salida.md]],
+            ['資料は 倉庫.md、荷物.md から各項目に原文を添える。', '各項目に原文を添える', '倉庫.md、荷物.md', %w[倉庫.md 荷物.md]]
+          ].each do |sentence, snippet, source_label, files|
+            proposed = product.merge(evidence_requirement: marked.merge(evidence: snippet, references: files))
+            [instructions, sentence, challenge].permutation.each do |order|
+              view = inspect_work(proposed, content: order.join(' '), quoted_checklists: true)
+              input = view.review_request.fetch(:input)
+              expect(input.dig(:candidates, 0, :evidence_by_requirement, :evidence_requirement)).to eq(sentence)
+              expect(input).not_to have_key(:criterion_candidate)
+              proof = { coverage: 'quoted_each_item', checks: [{ ref: input[:coverage_ref], supported: true }] }
+              result = view.reviewed(result: proof)
+              expect(result.dig(:concepts, 0, :evidence_requirement)).to eq(source: source_label, references: files, scope: 'item', display: 'verbatim')
+              expect(result.dig(:concepts, 0, :deliverable_requirement, :criteria)).to eq(criteria)
+            end
+          end
+        end
+
+        it 'refuses to splice, reassign, negate or invent document evidence' do
+          invalid = ['. ', '; ', ' — ', "\n", "\r", "\u2028", '。', '؟ ', '۔ '].map { |separator| "Use dock.md and cargo.md#{separator}#{span}." }
+          invalid.push("Do not use dock.md and cargo.md and #{span}.", "Use dock.md and cargo.md, then #{span}?",
+                       "Use dock.md and private/cargo.md to #{span}.", "Use dock.md and cargo.md, then re#{span}.",
+                       "#{statement} Again #{span}.", "#{statement} Another text mentions cargo.md.", "Use cargo.md and dock.md to #{span}.")
+          invalid.each do |sentence|
+            view = inspect_work(entry, content: [instructions, sentence, challenge].join(' '), quoted_checklists: true)
+            expect(view.review_request).to be_nil, sentence
+            expect(view.reviewed[:concepts]).to be_empty
+          end
+          proof = entry.fetch(:evidence_requirement)
+          [proof.merge(evidence: 'cargo.md, then show an exact passage'), proof.merge(references: ['dock.md']),
+           proof.merge(references: %w[dock.md absent.md]), proof.merge(references: proof[:references].reverse),
+           proof.merge(coverage: 'whole_work'), proof.merge(coverage: 'each_item')].each do |other|
+            expect(check_request(entry.merge(evidence_requirement: other)).review_request).to be_nil
+          end
+          expect(inspect_work(entry, content: message).review_request).to be_nil
+        end
+
+        it 'keeps a separate condition inside the restored clause in its original position' do
+          extra = 'include the delivery zone'
+          words = message.sub(span, "#{extra} and #{span}")
+          work = condition.merge(criteria: [criteria.first, display, extra, criteria.last])
+          view = inspect_work(entry.merge(deliverable_requirement: [work]), content: words, quoted_checklists: true)
+          expect(view.review_request.dig(:input, :criterion_candidate)).to eq(display)
+          proof = ballot(view)
+          expected = [criteria.first, extra, criteria.last]
+          expect(view.reviewed(result: proof).dig(:concepts, 0, :deliverable_requirement, :criteria)).to eq(expected)
+
+          work = condition.merge(criteria: expected)
+          view = inspect_work(entry.merge(deliverable_requirement: [work]), content: words, quoted_checklists: true)
+          expect(view.review_request[:input]).not_to have_key(:criterion_candidate)
+          expect(view.reviewed(result: ballot(view))[:concepts]).to be_empty
+          expect(view.reviewed(result: ballot(view).except(:criterion_role)).dig(:concepts, 0, :deliverable_requirement, :criteria)).to eq(expected)
+        end
+
+        it 'never uses a single role to remove one of two conditions in the original citation quote' do
+          detail = 'include the delivery zone'
+          citation = "#{detail} and #{span}"
+          work = condition.merge(criteria: [detail, display])
+          offered = entry.merge(evidence_requirement: marked.merge(evidence: citation), deliverable_requirement: [work])
+          view = inspect_work(offered, content: message.sub(span, citation), quoted_checklists: true)
+          review_request = view.review_request
+          expect(review_request[:input]).not_to have_key(:criterion_candidate)
+          expect(review_request.dig(:schema, :required)).to match_array(%w[checks coverage])
+          expect(view.reviewed(result: ballot(view))[:concepts]).to be_empty
+          proof = ballot(view).except(:criterion_role)
+          expect(view.reviewed(result: proof).dig(:concepts, 0, :deliverable_requirement, :criteria)).to eq([detail, display])
+        end
+
+        it 'binds the role to the original criterion even if a local caller edits its copy' do
+          view = check_request(entry)
+          vote = ballot(view)
+          input = view.review_request.fetch(:input)
+          input[:criterion_candidate].replace(criteria.first)
+          input.dig(:candidates, 0, :proposal, :deliverable_requirement, :criteria).clear
+          expect(view.reviewed(result: vote).dig(:concepts, 0, :deliverable_requirement, :criteria)).to eq(criteria)
+          expect(view.review_request.dig(:input, :criterion_candidate)).to eq(display)
+        end
+
+        it 'withholds oversized clauses and ambiguous assignments without accepting a shortened alternative' do
+          long = message.sub('Use dock.md', "#{'Manual ' * 120}Use dock.md")
+          expect(inspect_work(entry, content: long, quoted_checklists: true).review_request).to be_nil
+          view = described_class.new(content: message, quoted_checklists: true)
+          expect(view.interpret(result: proposal.merge(concepts: [entry, entry]))[:concepts]).to be_empty
+          expect(view.review_request).to be_nil
+          expect(view.reviewed[:concepts]).to be_empty
+          expect(check_request(entry.merge(review_criterion: display)).review_request).to be_nil
+        end
+
+        it 'keeps literal limits and rejects an unsupported criterion instead of dropping it' do
+          limited = "at least 2 lines and #{display}"
+          words = message.sub(display, limited)
+          proposed = entry.merge(evidence_requirement:    marked.merge(evidence: "show #{limited}"),
+                                 deliverable_requirement: [condition.merge(criteria: [limited])])
+          view = inspect_work(proposed, content: words, quoted_checklists: true)
+          expect(view.review_request[:input]).not_to have_key(:criterion_candidate)
+          expect(view.reviewed(result: ballot(view))[:concepts]).to be_empty
+          proof = ballot(view).except(:criterion_role)
+          expect(view.reviewed(result: proof).dig(:concepts, 0, :deliverable_requirement, :criteria)).to eq([limited])
+          invented = entry.merge(deliverable_requirement: [condition.merge(criteria: conditions + ['Unstated deadline'])])
+          expect(check_request(invented).review_request).to be_nil
+        end
+      end
+
       it 'requires the same supported quotation decision on one complete product' do
         view = check_request
         ballot = view.review_request

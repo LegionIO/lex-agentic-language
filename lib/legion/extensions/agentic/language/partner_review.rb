@@ -187,6 +187,14 @@ module Legion
             each check. Ordinary references use each_item. Reject missing or conflicting quotation
             requirements. No choice grants permission to read or display a source.
           PROMPT
+          CRITERION_ROLES = %w[product display_only unclear].freeze
+          CRITERION_ROLE = <<~PROMPT
+            For coverage_ref, classify criterion_candidate in the full human request.
+            Use display_only when the entire criterion repeats the requirement to show
+            exact passages beside each check. This keeps that obligation in citation coverage.
+            Choose product to retain any additional content, condition or limit verbatim.
+            If unsure choose unclear and reject the assignment.
+          PROMPT
           JOINT_WORK = <<~PROMPT
             For joint_work evaluate each member_refs condition against its own evidence, then vote on
             assigning all conditions to the one named prior. Require the current human to request
@@ -266,6 +274,7 @@ module Legion
             end
             nominate_joint_work(context[:joint_work], prior, previous_response)
             @coverage_ref = proposed_coverage
+            @criterion_candidate = @candidates.dig(@coverage_ref, :criterion)
             consider_guidance(:direction, context[:direction], prior) if context[:direction]
             consider_guidance(:work_request, context[:work_request], prior) if context[:work_request]
           ensure
@@ -329,7 +338,7 @@ module Legion
             output = copy(@base)
             return output unless @requested
 
-            accepted, scope, form = decisions(result)
+            accepted, scope, choices = decisions(result)
             unless accepted
               reason = if result.nil?
                          :missing_proof
@@ -343,7 +352,7 @@ module Legion
               return output
             end
 
-            supported, retained, approaches = apply_votes(output, accepted, scope, form)
+            supported, retained, approaches = apply_votes(output, accepted, scope, choices)
             log.info do
               "action=partner_review status=complete candidates=#{@requested.size} supported=#{supported} " \
                 "rejected=#{accepted.size - supported} preferences=#{output[:preferences].size} signals=#{output[:signals].size} " \
@@ -361,11 +370,12 @@ module Legion
             input[:intent_ref] = @intent_ref if @intent_ref
             input[:recurrence_ref] = @recurrence_ref if @recurrence_ref
             input[:coverage_ref] = @coverage_ref if @coverage_ref
+            input[:criterion_candidate] = @criterion_candidate if @criterion_candidate
             input[:clarification] = { question: @question } if @question
             input
           end
 
-          def apply_votes(output, accepted, scope, form)
+          def apply_votes(output, accepted, scope, choices)
             supported = retained = approaches = 0
             @requested.each do |ref, item|
               next unless accepted[ref]
@@ -386,18 +396,21 @@ module Legion
               when :clarification
                 output[:clarification] = item[:row][:answer].dup
               else
-                output[item[:group]] << approved_claim(ref, item, scope, form)
+                output[item[:group]] << approved_claim(ref, item, scope, choices)
               end
               retained += 1
             end
             [supported, retained, approaches]
           end
 
-          def approved_claim(ref, item, scope, form)
+          def approved_claim(ref, item, scope, choices)
             claim = copy(item[:row])
             claim[:kind] = 'need' if ref == @intent_ref
             claim[:evidence_requirement][:scope] = scope.dup if ref == @coverage_ref
-            claim[:deliverable_requirement] = copy(item[:request].fetch(:format_candidate)) if ref == @recurrence_ref && form == 'proposed_format'
+            if ref == @recurrence_ref && choices[:format_choice] == 'proposed_format'
+              claim[:deliverable_requirement] = copy(item[:request].fetch(:format_candidate))
+            end
+            claim[:deliverable_requirement][:criteria].delete(@criterion_candidate) if ref == @coverage_ref && choices[:criterion_role] == 'display_only'
             claim
           end
 
@@ -424,6 +437,7 @@ module Legion
             sections << RECURRENCE if @recurrence_ref
             sections << COVERAGE if @coverage_ref
             sections << QUOTED_CHECKLISTS if @coverage_ref && @quoted_checklists
+            sections << Legion::Extensions::Agentic::Language::PartnerReview::CRITERION_ROLE if @criterion_candidate
             sections << CONDITION if items.any? { |item| item[:condition] }
             sections
           end
@@ -608,7 +622,7 @@ module Legion
           def register_candidate(ref, group, row, request)
             condition = row[:pending_condition]
             request[:condition_evidence] = condition if condition.is_a?(Hash)
-            candidate = row.except(:pending_condition, :review_coverage, :review_recurrence, :review_description, :review_intent)
+            candidate = row.except(:pending_condition, :review_coverage, :review_recurrence, :review_description, :review_intent, :review_criterion)
             if request[:purpose] == 'work_intent'
               request[:proposal].delete(:kind)
               @intent_task = copy(row.fetch(:review_intent))
@@ -623,7 +637,7 @@ module Legion
               @recurrence_ref = ref
               @recurrence_words = copy(row.fetch(:review_recurrence))
             end
-            @candidates[ref] = { group: group, row: copy(candidate), request: copy(request),
+            @candidates[ref] = { group: group, row: copy(candidate), request: copy(request), criterion: copy(row[:review_criterion]),
                                  condition: !!condition, review_coverage: row[:review_coverage] == true }
           end
 
@@ -740,6 +754,9 @@ module Legion
             end
             properties[:format_choice] = { type: 'string', enum: FORM_CHOICES } if @description_task
             properties[:coverage] = { type: 'string', enum: coverage_options.keys } if @coverage_ref
+            if @criterion_candidate
+              properties[:criterion_role] = { type: 'string', enum: Legion::Extensions::Agentic::Language::PartnerReview::CRITERION_ROLES }
+            end
             properties[:checks] = checks
             { type: 'object', properties: properties, required: properties.keys.map(&:to_s), additionalProperties: false }
           end
@@ -793,6 +810,7 @@ module Legion
               names['challenge_link'] = :challenge_link
             end
             names['coverage'] = :coverage if @coverage_ref
+            names['criterion_role'] = :criterion_role if @criterion_candidate
             names['format_choice'] = :format_choice if @description_task
             if @recurrence_ref
               names['recurrence'] = :recurrence
@@ -825,14 +843,19 @@ module Legion
 
               votes[@coverage_ref] = false if scope == 'none'
             end
-            check_display!(votes, fields)
+            return unless check_display!(votes, fields)
             return unless apply_intent!(fields, votes)
             return unless apply_format!(fields[:format_choice], scope, votes)
 
-            [votes, scope, fields[:format_choice]]
+            [votes, scope, fields]
           end
 
           def check_display!(votes, fields)
+            if @criterion_candidate
+              return false unless Legion::Extensions::Agentic::Language::PartnerReview::CRITERION_ROLES.include?(fields[:criterion_role])
+
+              votes[@coverage_ref] = false unless fields[:coverage] == 'quoted_each_item' && fields[:criterion_role] != 'unclear'
+            end
             @requested.each do |ref, item|
               scope = item.dig(:row, :evidence_requirement)
               next unless scope&.key?(:display) || (ref == @coverage_ref && fields[:coverage] == 'quoted_each_item')
@@ -841,6 +864,7 @@ module Legion
               votes[ref] = false unless ref == @coverage_ref && fields[:coverage] == 'quoted_each_item' &&
                                         scope&.values_at(:scope, :display) == %w[item verbatim] && format == 'checklist'
             end
+            true
           end
 
           def apply_intent!(fields, votes)

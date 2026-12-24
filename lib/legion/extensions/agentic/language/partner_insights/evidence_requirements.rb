@@ -31,8 +31,8 @@ module Legion
               names = item[:references]
               source = item[:source_phrase]
               if source == '' && scope != 'none'
-                return unless names.is_a?(Array) && names.any? && evidence?(item.merge(kind: 'question'))
-                return unless quote.scan(DOCUMENT) == names
+                quote = document_evidence(item, names)
+                return unless quote
 
                 source = document_span(names, quote, Legion::Extensions::Agentic::Language.settings[:partner])
                 return unless source
@@ -40,6 +40,40 @@ module Legion
               requirement = { source: source, scope: scope, evidence: quote, references: names }
               requirement[:display] = 'verbatim' if item[:coverage] == 'quoted_each_item'
               requirement
+            end
+
+            def document_evidence(item, names)
+              return unless names.is_a?(Array) && names.any? && evidence?(item.merge(kind: 'question'))
+
+              document = Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::DOCUMENT
+              quote = item[:evidence]
+              return quote if quote.scan(document) == names
+              return unless item[:coverage] == 'quoted_each_item' && !quote.match?(document) && sufficient_words?(quote)
+
+              clause = checklist_clause(quote, names)
+              clause if clause && clause.scan(document) == names
+            end
+
+            # A citation can name the documents before or after the request
+            # for passages. Keep the entire human clause, including qualifiers.
+            # A partial list, a second occurrence or another task is ambiguous.
+            def checklist_clause(quote, names)
+              return unless @single_concept && !assistant_echo? && !control_turn?
+
+              document = Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::DOCUMENT
+              return unless @human.scan(document) == names && @human.index(quote) == @human.rindex(quote)
+
+              boundary = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::ASSISTANT_BREAK
+              clauses = @human.split(/\R/).flat_map { |line| line.split(boundary) }
+              clause = clauses.find { |part| part.include?(quote) }&.strip
+              return unless clause && named_in?(quote, clause, phrase: true)
+
+              prose = clause.gsub(document, ' ')
+              return if prose.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUESTIONS)
+              return if prose.match?(Legion::Extensions::Agentic::Language::PartnerReview::NEGATION)
+              return if prose[...-1].match?(/\p{Sentence_Terminal}/)
+
+              clause if prose.split(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::CLAUSE_BREAK).one?
             end
 
             # A second summary cannot discard the request for passages

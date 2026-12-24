@@ -98,7 +98,27 @@ module Legion
 
             def screen_work!(item)
               item[:review_intent] = true if disputed_kind?(item)
-              unpack_product!(item) && qualify_requirements!(item)
+              source = item[:evidence_requirement]
+              return false unless unpack_product!(item) && qualify_requirements!(item)
+
+              review_criterion!(item, source) if @single_concept && !item[:review_intent] && item.dig(:evidence_requirement, :display)
+              true
+            end
+
+            # Ask about one literal criterion exclusive to the original
+            # citation quote. Expanding that quote cannot nominate a condition.
+            def review_criterion!(item, source)
+              quote = field(source, :evidence)
+              product = item.fetch(:deliverable_requirement)
+              matches = product[:criteria].select { |text| named_in?(text, quote, phrase: true) }
+              return unless matches.one?
+
+              text = matches.first
+              return if text.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUANTITY)
+              return unless sufficient_words?(text) && @human.index(text) == @human.rindex(text)
+              return if [item[:evidence], @evidence[product], @evidence[item[:review_requirement]]].compact.any? { |part| part.include?(text) }
+
+              item[:review_criterion] = text
             end
 
             # A proposed personal preference cannot carry work requirements.
@@ -244,7 +264,7 @@ module Legion
               return false unless Contract::APPROACHES.include?(proposed[:format])
               return false unless evidence?(proposed.merge(kind: 'question')) && !denied?(proposed[:evidence])
 
-              criteria = current_criteria(proposed[:criteria], limits)
+              criteria = current_criteria(proposed[:criteria], limits, complete: item.dig(:evidence_requirement, :display) == 'verbatim')
               return false unless criteria && product_evidence?(item, proposed[:evidence])
               return false if source_revision?(item) && !item[:evidence_requirement] && !item[:review_requirement] && item[:evidence] != proposed[:evidence]
 
@@ -418,13 +438,15 @@ module Legion
               item[:deliverable_requirement] = { format: format, criteria: [], evidence: quote }
             end
 
-            def current_criteria(items, limits)
+            def current_criteria(items, limits, complete: false)
               return unless items.is_a?(Array) && items.size <= limits[:max_items]
               return unless items.all? { |text| safe_label?(text, limits[:max_value_bytes], check: true) && text == text.strip }
               return unless items.uniq { |text| text.unicode_normalize(:nfkc).downcase(:fold).gsub(/[[:space:]]+/, ' ') }.size == items.size
 
               criteria = items.select { |text| named_in?(text, @human, phrase: true) && !denied?(text) }
               log.debug { "action=partner_interpretation reason=unsupported_criterion withheld=#{items.size - criteria.size}" } if criteria.size < items.size
+              return if complete && criteria.size != items.size
+
               criteria
             end
 
