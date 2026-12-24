@@ -72,6 +72,8 @@ module Legion
             # single new product can supply it without rewriting the claim.
             def supported_challenge?(item)
               return true if supported?(item[:review_requirement][:claim], item[:value])
+              # A recovered format cannot itself supply a missing subject.
+              return false if item[:review_recurrence]
               return false if @incomplete_prior || item[:action] != 'assert' || item[:ref] != ''
               return true if current_product_subject?(item)
               return false unless item[:deliverable_requirement] && item[:evidence_requirement]
@@ -105,8 +107,72 @@ module Legion
                 return false unless Contract::APPROACHES.include?(field(proposed.first, :format))
               end
 
-              item[:deliverable_requirement] = proposed.first || EMPTY_PRODUCT
+              item[:deliverable_requirement] = proposed.first || quoted_product(item) || EMPTY_PRODUCT
               true
+            end
+
+            # An empty array sometimes accompanies an explicit request for
+            # a named product. Offer only the existing format that appears
+            # in both the task and its summary. The reviewer decides it.
+            def quoted_product(item)
+              return unless fresh_documented_work?(item)
+              return unless evidence?(item.merge(kind: 'question')) && !denied?(item[:evidence])
+
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
+              return unless safe_label?(item[:topic], limits[:max_topic_bytes]) && safe_label?(item[:value], limits[:max_value_bytes])
+
+              quote = item[:evidence]
+              format = requested_format(quote, quote)
+              summary = "#{item[:topic]} #{item[:value]}".downcase(:fold)
+              return unless format && named_in?(format, summary)
+
+              proof = quoted_task(quote, format)
+              return unless proof
+
+              item[:review_recurrence] = recurring_subjects(item, proof)
+              { format: format, criteria: [], evidence: proof }
+            end
+
+            def recurring_subjects(item, proof)
+              context = [item[:topic], item[:value], @human.sub(proof, '')]
+              subject = context.flat_map { |text| reference_terms(text) } - @reference_ignored
+              words = proof.scan(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::TERMS)
+              words.select { |word| reference_terms(word).intersect?(subject) }.uniq
+            end
+
+            def quoted_task(quote, format)
+              intervals = quote.split(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::ASSISTANT_BREAK)
+              matches = intervals.select { |part| named_in?(format, part.downcase(:fold)) }
+              return unless matches.one?
+
+              proof = matches.first.strip
+              return unless @human.scan(proof).one?
+              return if proof.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUESTIONS)
+              return if proof.match?(Legion::Extensions::Agentic::Language::PartnerReview::NEGATION)
+              return if proof.downcase(:fold).squeeze(' ').match?(Legion::Extensions::Agentic::Language::PartnerSignals::TEMPORARY)
+
+              proof
+            end
+
+            def fresh_documented_work?(item)
+              return false unless @no_prior && @single_concept
+              return false unless item.values_at(:kind, :action, :ref, :source) == ['need', 'assert', '', 'explicit']
+              return false unless item[:scope] == 'standing' || (@project_context && item[:scope] == 'project')
+              return false unless [nil, ''].include?(item[:approach]) && named_review_request?(item)
+
+              !assistant_echo? && !control_turn?
+            end
+
+            def named_review_request?(item)
+              proof = record(item[:evidence_requirement], %i[source_phrase coverage references evidence])
+              challenge = record(item[:review_requirement], %i[kind claim evidence])
+              return false unless challenge && challenge[:kind] == 'independent_challenge'
+              return false unless proof && %w[whole_work each_item].include?(proof[:coverage])
+              return false unless evidence?(proof.merge(kind: 'question'))
+
+              names = proof[:references]
+              names.is_a?(Array) && names.any? &&
+                proof[:evidence].scan(Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::DOCUMENT) == names
             end
 
             # A requested product belongs to one durable need. It cannot set

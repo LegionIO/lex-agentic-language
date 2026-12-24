@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.42
+**Version**: 0.1.43
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 Request budgets use compact JSON. Language requires `legion-json` 1.3.3
@@ -487,6 +487,25 @@ For qualified work, `evidence_by_requirement` supplies the reviewer with
 each verified source, challenge and product quote alongside the claim.
 The reviewer accepts or rejects the whole assignment. No quoted instructions
 are saved with it.
+
+An empty product array can be an omission. For one new, explicit durable
+need with no prior records, a named product may still go to review when
+the same supported format appears literally in the task and its topic or
+summary. The person must have requested named sources and an independent
+challenge. The summary must support the challenged subject on its own.
+No criterion is invented. If the model put the citation request in the
+source label, Language can use the exact contiguous filenames only when
+the current quote and supplied list agree.
+
+For that candidate alone, `recurrence_ref` and `coverage_ref` refer to the
+same work. The existing review must return `recurrence` and a verbatim
+`recurrence_evidence` span from the task. One document can cover many
+occasions. A reusable format or per-item citation alone cannot establish
+repeated use. Only `repeated_events` with a matching occasion, valid
+coverage and affirmative approval can retain this proposed work.
+The alternatives are `one_event`, `hypothetical`, `withdrawn` and
+`unclear`. A one-turn proposal stays one-turn. This decision cannot change
+the person’s project, set a general preference or grant access.
 
 For one new product with explicit citation coverage in either direction,
 `coverage_ref` identifies the candidate. The response must include one

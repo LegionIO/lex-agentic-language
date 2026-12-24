@@ -132,6 +132,19 @@ module Legion
             this same work. A challenge requires an explicit request to test the exact claim.
             Its truth remains open. Reject missing conditions or changes on another target.
           PROMPT
+          REQUEST_TIMINGS = %w[one_event hypothetical withdrawn unclear repeated_events].freeze
+          RECURRENCE = <<~PROMPT
+            For recurrence_ref, classify the occasions the person wants the work to cover.
+            One document in one project can cover many events. Count intended uses, never
+            documents, messages or scheduled jobs. Choose repeated_events for a present
+            request that applies whenever a particular event occurs. The event itself
+            may be uncertain. Choose one_event for one occasion, even for a reusable object.
+            Choose hypothetical if the person might ask later, withdrawn for a retraction,
+            or unclear if uncertain. Check the whole turn for limits on the request.
+            Only repeated_events may be supported. Quote the shortest exact span naming
+            frequency and occasion in recurrence_evidence. Otherwise return an empty
+            string and refuse that work. Item-by-item citations cannot prove repeated use.
+          PROMPT
           COVERAGE = <<~PROMPT
             Only for coverage_ref, decide citation coverage once from the person's request.
             Choose each_item only for explicit item-by-item sourcing. A request to cite sources
@@ -244,6 +257,7 @@ module Legion
             items = @candidates.values
             groups = items.map { |item| item[:group] }
             input = { human: @human, project_context: @project_context, candidates: items.map { |item| item[:request] } }
+            input[:recurrence_ref] = @recurrence_ref if @recurrence_ref
             input[:coverage_ref] = @coverage_ref if @coverage_ref
             input[:clarification] = { question: @question } if @question
             request = { system: instructions(items: items, groups: groups), input: input, schema: schema }
@@ -358,6 +372,7 @@ module Legion
 
           def work_instructions(items)
             sections = items.filter_map { |item| PURPOSES[item[:request][:purpose]] }.uniq
+            sections << RECURRENCE if @recurrence_ref
             sections << COVERAGE if @coverage_ref
             sections << CONDITION if items.any? { |item| item[:condition] }
             sections
@@ -533,9 +548,19 @@ module Legion
               request[:purpose] = 'corroboration' if corroboration
               request[:purpose] ||= 'independent_challenge' if row[:review_requirement]
             end
+            register_candidate(ref, group, row, request)
+          end
+
+          # Review-only witnesses belong to this reader. They must not
+          # become retained fields or cross into a different candidate.
+          def register_candidate(ref, group, row, request)
             condition = row[:pending_condition]
             request[:condition_evidence] = condition if condition.is_a?(Hash)
-            @candidates[ref] = { group: group, row: copy(row.except(:pending_condition, :review_coverage)), request: copy(request),
+            if request[:purpose] == 'deliverable' && row[:review_recurrence]
+              @recurrence_ref = ref
+              @recurrence_words = copy(row.fetch(:review_recurrence))
+            end
+            @candidates[ref] = { group: group, row: copy(row.except(:pending_condition, :review_coverage, :review_recurrence)), request: copy(request),
                                  condition: !!condition, review_coverage: row[:review_coverage] == true }
           end
 
@@ -642,6 +667,10 @@ module Legion
             item = { type: 'object', required: %w[ref supported], properties: fields, additionalProperties: false }
             checks = { type: 'array', minItems: refs.size, maxItems: refs.size, items: item }
             properties = {}
+            if @recurrence_ref
+              properties[:recurrence] = { type: 'string', enum: REQUEST_TIMINGS }
+              properties[:recurrence_evidence] = { type: 'string' }
+            end
             properties[:coverage] = { type: 'string', enum: coverage_options.keys } if @coverage_ref
             properties[:checks] = checks
             { type: 'object', properties: properties, required: properties.keys.map(&:to_s), additionalProperties: false }
@@ -651,22 +680,67 @@ module Legion
             Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::COVERAGE
           end
 
-          def decisions(result)
+          def supported_recurrence?(fields)
+            return false unless fields[:recurrence] == 'repeated_events'
+
+            candidate = @requested.fetch(@recurrence_ref).fetch(:request)
+            task = candidate.dig(:evidence_by_requirement, :deliverable_requirement)
+            witness = fields[:recurrence_evidence]
+            return false unless occurrence_quote?(witness, task)
+            return false unless @human.scan(witness).one? && task.scan(witness).one?
+
+            words = witness.scan(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::TERMS)
+            return false unless words.intersect?(@recurrence_words)
+
+            format = candidate.dig(:proposal, :deliverable_requirement, :format)
+            task.sub(witness, '').downcase(:fold).include?(format)
+          end
+
+          def occurrence_quote?(text, task)
+            return false unless text.is_a?(String) && text.bytesize.between?(1, task.bytesize - 1)
+            return false unless [Encoding::UTF_8, Encoding::US_ASCII].include?(text.encoding) && text.valid_encoding? && text == text.strip
+
+            minimum = Legion::Extensions::Agentic::Language.settings[:partner][:min_evidence_words]
+            grounding = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+            return false unless text.match?(grounding::COMPACT_SCRIPT) || text.scan(grounding::TERMS).size >= minimum
+
+            task.match?(/(?<![\p{L}\p{M}\p{N}])#{Regexp.escape(text)}(?![\p{L}\p{M}\p{N}])/)
+          end
+
+          def review_fields(result)
             return unless result.is_a?(Hash)
 
             outer = result.transform_keys('success' => :success, 'data' => :data)
             return unless outer.size == result.size
 
             payload = outer[:success] == true && outer.size == 2 ? outer[:data] : result
-            return unless payload.is_a?(Hash) && payload.size == (@coverage_ref ? 2 : 1)
+            names = { 'checks' => :checks }
+            names['coverage'] = :coverage if @coverage_ref
+            if @recurrence_ref
+              names['recurrence'] = :recurrence
+              names['recurrence_evidence'] = :recurrence_evidence
+            end
+            return unless payload.is_a?(Hash) && payload.size == names.size
 
-            fields = payload.transform_keys('checks' => :checks, 'coverage' => :coverage)
+            fields = payload.transform_keys(names)
+            fields if fields.size == names.size && (fields.keys - names.values).empty?
+          end
+
+          def decisions(result)
+            fields = review_fields(result)
+            return unless fields
+
             checks = fields[:checks]
             return unless checks.is_a?(Array) && checks.size == @requested.size
 
             votes = {}
             return unless checks.all? { |raw| record_vote(raw, votes) }
 
+            if @recurrence_ref
+              return unless REQUEST_TIMINGS.include?(fields[:recurrence])
+
+              votes[@recurrence_ref] = false unless supported_recurrence?(fields)
+            end
             if @coverage_ref
               scope = coverage_options[fields[:coverage]]
               return unless scope

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.43] - 2026-12-24
+
+### Fixed
+- Recover an omitted, explicitly named product for independent review on one fresh recurring need with sources and a separate challenge. Require exact evidence of repeated use, source coverage and approval together.
+- Preserve the original filenames when the proposed source label repeats the citation request. Keep the full quotation available to the reviewer and retain the existing project and confidence checks.
+
 ## [0.1.42] - 2026-12-24
 
 ### Fixed

@@ -71,6 +71,7 @@ module Legion
             @reference_cues = {}
             prepare_vocabulary
             @hint = Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS.find { |id| id != 'general' && (id == domain || id.to_sym == domain) }
+            @no_prior = prior.is_a?(Array) && prior.empty? && clarification.nil?
             @references = references(prior)
             @clarification = delivered_question(clarification, prior) if limits[:clarifications_enabled]
             match_requested_titles(prior, limits)

@@ -64,7 +64,7 @@ module Legion
               return false unless align_source!(item, requirement, limits)
               return false if denied?(requirement[:evidence])
               return false unless admissible_name?(requirement[:source], limits[:max_topic_bytes])
-              return false unless cited_source!(requirement, limits)
+              return false unless cited_source!(requirement, limits) || quoted_document_request!(item, requirement, limits)
               return false unless grounded_sources?(requirement, limits)
               return false if source_revision?(item) && item[:evidence] != requirement[:evidence]
 
@@ -169,6 +169,29 @@ module Legion
 
               requirement[:references] = names if labels.empty?
               names.all? { |name| named_in?(name, proof) }
+            end
+
+            # A complete citation request is not a source label. When all
+            # labels were also supplied, use their exact contiguous span
+            # only on work which must undergo an independent review.
+            def quoted_document_request!(item, requirement, limits)
+              return false unless item[:review_recurrence]
+
+              requested = requirement[:evidence]
+              redundant = requirement[:source]
+              return false unless named_in?(redundant.downcase(:fold), requested.downcase(:fold), phrase: true)
+              return false unless @human.scan(requested).one?
+              return false if requested.match?(Legion::Extensions::Agentic::Language::PartnerReview::NEGATION)
+
+              names = requirement[:references]
+              return false unless names.is_a?(Array) && names.size.between?(1, limits[:max_cues])
+              return false unless redundant.scan(DOCUMENT) == names && requested.scan(DOCUMENT) == names && @human.scan(DOCUMENT) == names
+
+              source = document_span(names, requested, limits)
+              return false unless source && requested.sub(source, '').match?(/\p{L}/)
+
+              requirement[:source] = source
+              cited_source!(requirement, limits)
             end
 
             def literal_list(source, names, proof, limits)
