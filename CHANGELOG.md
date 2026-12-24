@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.35] - 2026-12-24
+
+### Fixed
+- Recognize a direct request for a prepared result by its complete verified title, including when the planning objective used different words. Keep title matching separate from ordinary references and withhold ambiguous or unauthorized selections.
+
 ## [0.1.34] - 2026-12-24
 
 ### Fixed

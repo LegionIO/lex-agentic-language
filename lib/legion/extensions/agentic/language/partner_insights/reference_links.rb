@@ -36,16 +36,66 @@ module Legion
             /ix
             CONFLICT = /\b(?:not|never|don't|instead|unless|except|no|nunca|salvo|pero|pas|nicht|nein|não)\b|(?:不要|别|別|ないで)/i
 
+            # This is only a wording check. The host verifies ownership,
+            # readiness and current source receipts before supplying a title.
+            def self.requested_title?(content:, title:, **origin)
+              return false unless Legion::Extensions::Agentic::Language::PartnerSignals.direct_turn?(content:, **origin)
+
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
+              boundary = Legion::Extensions::Agentic::Defense::EpistemicVigilance
+              return false unless boundary.eligible_text?(text: content, max_bytes: limits[:max_input_bytes])
+              return false unless boundary.safe_label?(text: title, max_bytes: limits[:max_value_bytes])
+              return false unless title == title.strip && prepared_request?(text: content.strip)
+
+              label, text = [title, content].map { |value| value.unicode_normalize(:nfkc).downcase(:fold) }
+              pattern = Regexp.escape(label)
+              phrase = if label.match?(Grounding::COMPACT_SCRIPT)
+                         %r{(?<![/\\])#{pattern}(?![/\\])}
+                       else
+                         %r{(?<![\p{L}\p{M}\p{N}_./\\-])#{pattern}(?![\p{L}\p{M}\p{N}_/\\-]|\.\p{L})}
+                       end
+              # The title itself cannot supply the request to show saved work.
+              remaining = text.sub(phrase, ' ')
+              remaining != text && prepared_request?(text: remaining.strip)
+            end
+
+            def self.prepared_request?(text:, **)
+              text.match?(RETRIEVAL) && text.match?(PREPARED) && !text.match?(CONFLICT) &&
+                !text.match?(Grounding::QUOTED) && text.split(Grounding::CLAUSE_BREAK).size == 1
+            end
+
             private
 
             # Asking about a subject alone never requests earlier work.
             def work_requested?
               return false if @incomplete_prior || @clarification || @references.values.none? { |row| row[:kind] == 'goal' }
 
-              text = @human.strip
-              boundary = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
-              text.match?(RETRIEVAL) && text.match?(PREPARED) && !text.match?(CONFLICT) &&
-                !text.match?(boundary::QUOTED) && text.split(boundary::CLAUSE_BREAK).size == 1
+              ReferenceLinks.prepared_request?(text: @human.strip)
+            end
+
+            # Use the title only for the person who supplied it in this
+            # request. Do not add title terms to ordinary product ranking.
+            def match_requested_titles(prior, limits)
+              return unless work_requested?
+
+              matches = prior.each_with_index.filter_map do |raw, index|
+                ref = "p#{index + 1}"
+                row = @references[ref]
+                next unless row && row[:kind] == 'goal' && row[:source] && row[:scope] == (@project_context ? 'project' : 'standing')
+
+                title = field(raw, :verified_title)
+                next unless safe_label?(title, limits[:max_value_bytes])
+                next unless ReferenceLinks.requested_title?(content: @human, title: title)
+
+                [ref, title]
+              end
+              return if matches.empty?
+
+              if matches.one?
+                ref, title = matches.first
+                @references[ref] = @references.fetch(ref).merge(value: title.dup.freeze)
+              end
+              @titled_goals = matches.map { |ref,| @references.fetch(ref) }
             end
 
             def requested_work(raw, turn)
@@ -62,6 +112,8 @@ module Legion
             end
 
             def matching_products
+              return @titled_goals if @titled_goals
+
               query = reference_terms(@human) - @reference_ignored
               goals = @references.values.select do |row|
                 next unless row[:kind] == 'goal'
@@ -88,6 +140,7 @@ module Legion
             def relevant_references(aliases)
               rows = @references.values
               ranked = best_matches(rows, @human, allow_cues: true) { conversational_matches(rows, @human) }
+              ranked |= @titled_goals if @titled_goals&.one?
               aliases.filter_map { |ref| reference(ref) }.uniq & ranked
             end
 

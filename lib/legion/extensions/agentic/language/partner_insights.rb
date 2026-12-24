@@ -73,6 +73,7 @@ module Legion
             @hint = Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS.find { |id| id != 'general' && (id == domain || id.to_sym == domain) }
             @references = references(prior)
             @clarification = delivered_question(clarification, prior) if limits[:clarifications_enabled]
+            match_requested_titles(prior, limits)
             prepare_dialogue(recent_turns, previous_response, limits) unless @clarification
           end
 

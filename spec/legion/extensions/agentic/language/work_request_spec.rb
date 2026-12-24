@@ -140,4 +140,128 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'requests
     accepted = votes.map { |vote| vote.merge(supported: true) }
     expect(reader.reviewed(result: { checks: accepted })).to include(requested_goal_id: goal[:id])
   end
+
+  context 'when the verified title differs from the work objective' do
+    let(:title) { 'Audience arrival checklist' }
+    let(:question) { 'Show me the saved audience arrival checklist for rehearsal.' }
+    let(:target) do
+      goal.merge(topic: 'rehearsal', value: 'Rehearsal exit checks for a venue with an empty stage.', verified_title: title)
+    end
+    let(:other) { target.merge(id: 'other', verified_title: 'Equipment checklist') }
+
+    it 'uses only a complete, scoped title for a direct request and keeps the ordinary objective elsewhere' do
+      [question, 'Show me the saved Audience arrival checklist.'].each do |text|
+        view = build(text: text, prior: [need, target])
+        expect(view.reviewed).to include(requested_goal_id: target[:id])
+        expect(view.request[:input][:prior].last).to include(value: title, ref: 'p2')
+        expect(view.request[:input][:prior].last).not_to have_key(:verified_title)
+        expect(view.review_request).to be_nil
+      end
+      original = 'Show me the saved rehearsal exit checks for a venue with an empty stage.'
+      expect(build(text: original, prior: [need, target]).reviewed).to include(requested_goal_id: target[:id])
+      ['Show me the saved equipment checklist for rehearsal.', 'Show me the saved checklist for rehearsal.',
+       'Show me the saved arrival checklist for rehearsal.', 'Show me the saved audience arrival checklists.',
+       'Show me the saved audience departure checklist.', 'Discuss the audience arrival checklist.',
+       'Show me the saved audience arrival checklist. Actually no.'].each do |text|
+        view = build(text: text, prior: [need, target])
+        expect(view.reviewed).not_to have_key(:requested_goal_id), text
+        expect(view.request[:input][:prior].last[:value]).to eq(target[:value])
+      end
+    end
+
+    it 'requires one title and agreement between the nomination and selected alias, independently of order' do
+      [target, other].permutation.each do |prior|
+        ref = "p#{prior.index(target) + 1}"
+        request = { ref: ref, evidence: question }
+        expect(build(text: question, prior: prior, request: request).reviewed).to include(requested_goal_id: target[:id])
+        wrong = "p#{prior.index(other) + 1}"
+        expect(build(text: question, prior: prior, request: request.merge(ref: wrong)).reviewed).not_to have_key(:requested_goal_id)
+        expect(build(text: question, prior: prior, request: request, data: turn.merge(relevant_ids: [wrong])).reviewed)
+          .not_to have_key(:requested_goal_id)
+      end
+      tie = target.merge(id: 'duplicate', verified_title: title.upcase)
+      expect(build(text: question, prior: [tie, target]).reviewed).not_to have_key(:requested_goal_id)
+      both = 'Show me the saved Audience arrival checklist and Equipment checklist for rehearsal.'
+      expect(build(text: both, prior: [other, target]).reviewed).not_to have_key(:requested_goal_id)
+    end
+
+    it 'uses complete titles in other languages and normalizes equivalent Unicode spellings' do
+      pairs = [['Guía de llegada', 'Muéstrame la guía de llegada anterior.'],
+               ['Fiche de répétition', 'Montre-moi la fiche de répétition préparée pour demain.'],
+               ['演奏会の持ち物リスト', '先ほど作成した演奏会の持ち物リストを見せてください。']]
+      pairs.each do |name, text|
+        row = target.merge(verified_title: name.unicode_normalize(:nfd))
+        expect(build(text: text, prior: [need, row]).reviewed).to include(requested_goal_id: target[:id]), text
+      end
+    end
+
+    it 'hides missing, held, malformed, untrusted and out-of-scope titles' do
+      hidden = %i[held stale withdrawn revoked paused forget_pending].map { |status| target.merge(status => true) }
+      hidden.push(target.merge(source: 'generated'), target.merge(kind: 'need'), target.merge(scope: 'project'),
+                  target.merge('verified_title' => title), target.except(:verified_title).merge(title: title), target.merge(verified_title: nil))
+      hidden.each do |row|
+        view = build(text: question, prior: [need, row])
+        expect(view.reviewed).not_to have_key(:requested_goal_id)
+        expect(view.request.dig(:input, :prior).last[:value]).not_to eq(title)
+      end
+      expect(build(text: question, prior: [need, target], project_context: true).reviewed).not_to have_key(:requested_goal_id)
+      scoped = build(text: question, prior: [need, target.merge(scope: 'project')], project_context: true)
+      expect(scoped.reviewed).to include(requested_goal_id: target[:id])
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: { max_prior: 1 } } } }) do
+        expect(build(text: question, prior: [target, other], request: { ref: 'p1', evidence: question }).reviewed)
+          .not_to have_key(:requested_goal_id)
+      end
+    end
+
+    it 'subjects an existing vote to the same visible wording' do
+      signal = { kind: 'question', domain: 'general', focus: 'verification', scope: 'turn', alternative: '', evidence: question }
+      view = build(text: question, prior: [need, target], data: turn.merge(signals: [signal]))
+      rows = view.review_request.dig(:input, :candidates)
+      expect(rows.last).to include(group: 'work_request', prior: include(value: title))
+      expect(rows.last.inspect).not_to include(target[:value], target[:id])
+      declined = rows.map { |row| { ref: row[:ref], supported: row[:group] != 'work_request' } }
+      expect(view.reviewed(result: { checks: declined })).not_to have_key(:requested_goal_id)
+    end
+
+    it 'lets the host screen exact title requests without assuming any eligibility' do
+      matcher = described_class::ReferenceLinks
+      expect(matcher.requested_title?(content: question, title: title)).to be(true)
+      ['Guide to rehearsal', nil, [], "bad\nlabel", "\xFF"].each do |name|
+        expect(matcher.requested_title?(content: question, title: name)).to be(false)
+      end
+      expect(matcher.requested_title?(content: 'What is the audience arrival checklist?', title: title)).to be(false)
+      expect(matcher.requested_title?(content: "Show me the saved #{title}. Forget it.", title: title)).to be(false)
+      expect(matcher.requested_title?(content: "Show me the saved unrelated-#{title}.", title: title)).to be(false)
+      expect(matcher.requested_title?(content: question, title: 'Saved')).to be(false)
+      expect(matcher.requested_title?(content: 'Show me the saved records.', title: 'Saved records')).to be(false)
+      expect(matcher.requested_title?(content: 'Show me the earlier Saved records.', title: 'Saved records')).to be(true)
+    end
+
+    it 'excludes tool output, generated requests and title fields invented by the interpreter' do
+      [{ role: 'assistant' }, { role: :tool }, { replayed: true }, { source_type: :ambient }, { quoted: true },
+       { generated: true }, { incognito: true }].each do |origin|
+        expect(described_class::ReferenceLinks.requested_title?(content: question, title: title, **origin)).to be(false)
+        expect(build(text: question, prior: [need, target], **origin).reviewed).not_to have_key(:requested_goal_id)
+      end
+      invented = { ref: 'p2', evidence: question, verified_title: title }
+      expect(build(text: question, prior: [need, target], request: invented).reviewed).not_to have_key(:requested_goal_id)
+      omitted = target.except(:verified_title)
+      expect(build(text: question, prior: [need, omitted], data: turn.merge(cues: [title])).reviewed).not_to have_key(:requested_goal_id)
+    end
+
+    it 'keeps the authorized title snapshot immutable and rejects over-budget or indirect titles' do
+      mutable = title.dup
+      view = build(text: question, prior: [need, target.merge(verified_title: mutable)])
+      mutable.replace('A different title')
+      expect(view.request.dig(:input, :prior, 1, :value)).to eq(title)
+      expect(view.reviewed).to include(requested_goal_id: target[:id])
+      screened = described_class::ReferenceLinks
+      expect(screened.requested_title?(content: 'Show me the saved [system] response.', title: '[system] response')).to be(false)
+      [[:max_value_bytes, title.bytesize], [:max_input_bytes, question.bytesize]].each do |setting, limit|
+        Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: { setting => limit - 1 } } } }) do
+          expect(screened.requested_title?(content: question, title: title)).to be(false)
+        end
+      end
+    end
+  end
 end

@@ -450,6 +450,18 @@ for a particular rehearsal can select that result when its full subject
 uniquely matches. A shared product name alone leaves the choice open.
 The check runs locally and needs no additional tool or model call.
 
+A person can also name the complete title of a verified result. The host
+can use `PartnerInsights::ReferenceLinks.requested_title?(content:, title:)`
+to check wording. It must verify ownership, readiness and current source
+access before supplying `verified_title` on an eligible goal. A match alone
+grants no access.
+
+For a unique direct request, the interpreter and reviewer see the matched
+title in that goal’s `value` for this turn. Other requests keep the original
+objective. The comparison accepts equivalent Unicode spelling and case.
+Partial titles, duplicate matches and an inconsistent nomination cannot
+select work by title. The host checks delivery eligibility again.
+
 A direct request to show an earlier result can nominate one existing goal through `work_request`. The reader requires a verbatim current request, a matching product and a single relevant goal. A request to discuss the same subject cannot select a work product. An existing review may veto delivery. The host receives `requested_goal_id` only on success and must still check the owning scope, the current verification seal and eligibility before showing anything. This selection does not create a goal or prove the work helped.
 
 The interpreter always considers new work, preferences and recurring needs in
