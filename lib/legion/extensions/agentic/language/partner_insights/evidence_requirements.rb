@@ -62,7 +62,14 @@ module Legion
               return false unless grounded_sources?(requirement, limits)
               return false if source_revision?(item) && item[:evidence] != requirement[:evidence]
 
-              item[:evidence_requirement] = requirement.except(:evidence)
+              bind_requirement(item, :evidence_requirement, requirement.except(:evidence), requirement[:evidence])
+            end
+
+            # The review can see each exact span. The enduring requirement
+            # never carries quotations, instructions or evidence metadata.
+            def bind_requirement(item, field, condition, quote)
+              item[field] = condition
+              @evidence[condition] = quote
               true
             end
 

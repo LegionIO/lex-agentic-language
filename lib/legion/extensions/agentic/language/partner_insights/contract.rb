@@ -42,7 +42,7 @@ module Legion
               Quote the document request including all names in evidence_requirement.evidence.
               List the exact filenames in references. Leave source_phrase empty for those files.
               For an unnamed source copy its exact source_phrase. Never infer filenames or access.
-              Use coverage each_item or whole_work. With no evidence request use
+              Use whole_work for product citations and each_item only for item-by-item citations. Otherwise use
               {"coverage":"none","source_phrase":"","references":[],"evidence":""}. Keep a claim to test in value.
               For an explicit independent challenge on lasting work, set review_requirement to kind
               independent_challenge with the exact claim inside the full request quoted as evidence.
@@ -65,8 +65,9 @@ module Legion
             DIRECTION = <<~PROMPT
               Give the answering model one short, complete diagnostic in the human's language for
               this technical question or follow-up. Avoid commands, labels and tool requests.
-              Identify what to inspect or compare and the observable result that would settle the issue.
-              For evidence-based work, test a concrete claim against its source and identify what remains unknown.
+              Name one direct test and the observable result that would settle the immediate question.
+              Keep it separate from future work. Test a sourced claim against its stated source.
+              Omit conclusions and unsupported prerequisites.
               Do not ask the person for a check. Never assume the answer, prescribe tools or echo the request.
               Quote the exact current concern in direction.evidence. Leave ref empty for a check
               grounded in this turn alone. Use prior.ref only when needed. Select relevant_ids separately.

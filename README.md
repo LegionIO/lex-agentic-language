@@ -359,6 +359,16 @@ A diagnostic statement needs independent review. The reviewer can accept
 the specific test and refuse unrelated work in the same request. A missing
 or negative vote withholds the check. A weak secondary is omitted.
 
+If a short follow-up refers to one product requested earlier in the same
+turn, review can use both the immediate question and the verified product
+quote. Each receives a separate verdict in the same request. The answering
+model may receive an approved question even if the reviewer rejects the
+longer-term work. Only the question survives for that turn.
+
+When a check uses a prior fact and the fact or retained diagnostic contains
+a number, require review of its quantity, unit, denominator, boundary and
+direction. A one-time exception leaves the original condition unchanged.
+
 For a one-time sourced task, Language can attach the named documents to a
 question about that same task. The complete question and document names
 must fit the same budget. The reviewer must approve them together.
@@ -384,7 +394,7 @@ of `item` or `work` and bounded `references`. Source wording must occur in
 the current human statement. Document labels may also come from verified
 earlier human messages in the same conversation. If the person names a
 source but supplies no document label, `references` can be empty.
-The evidence quote remains local to interpretation. A source label grants
+The evidence quote remains local to interpretation and review. A source label grants
 no read access. The host still verifies eligibility and supports each finding
 with actual observations. A source-only correction of an existing explicit
 need must pass independent review.
@@ -422,6 +432,19 @@ Use `none` with empty criteria and evidence to abstain. The reviewer checks
 all conditions on the explicit need. Unquoted paraphrases cannot become
 criteria. The accepted format and criteria apply only to that work and
 leave general preferences unchanged.
+
+For qualified work, `evidence_by_requirement` supplies the reviewer with
+each verified source, challenge and product quote alongside the claim.
+The reviewer accepts or rejects the whole assignment. No quoted instructions
+are saved with it.
+
+If a single new product proposes a citation on each item, `coverage_ref`
+identifies that candidate. The same response must include a single
+`coverage` decision. Use `each_item` for explicit per-item sourcing and
+`whole_work` for references covering the product as a whole. A requirement
+to test every item alone does not require a citation for every item.
+A negative vote or `none` withholds the work. The selection cannot alter
+an existing need or a separate candidate.
 
 Two proposed corrections can describe one product. When the task and claim
 identify one eligible need, the same review can vote on a joint assignment.

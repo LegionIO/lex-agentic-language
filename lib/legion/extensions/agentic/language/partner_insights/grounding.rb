@@ -131,7 +131,7 @@ module Legion
 
             # A one-turn check is an aid to the answering model. It never
             # becomes a partner fact, evidence of success or a tool request.
-            def grounded_direction(raw, limits, work: [], nominated: [])
+            def grounded_direction(raw, limits, work: [], concepts: [], nominated: [])
               item = diagnostic_proposal(raw, work, limits)
               return unless item
 
@@ -143,7 +143,11 @@ module Legion
               anchors = [quote]
               anchors.concat(prior.values_at(:topic, :value)) if prior
               check, other, status, witness = diagnostic_checks(item, anchors, limits)
-              return unless status
+              unless status
+                return if prior || work.any?
+
+                return product_question(item, concepts, limits)
+              end
 
               if work.any?
                 check = sourced_check(check, quote, work, limits)
@@ -154,7 +158,29 @@ module Legion
 
               other = nil unless distinct_countercheck?(other, check, anchors, limits)
               { check: check, countercheck: other, ref: prior&.fetch(:id), evidence: witness || quote,
-                review_only: status == :review || tied == true }
+                review_only: status == :review || tied == true || quantified_prior?(prior, check, other) }
+            end
+
+            # Shared digits cannot establish the units or direction of a prior limit.
+            def quantified_prior?(prior, check, other)
+              return false unless prior
+
+              [prior[:topic], prior[:value], check, other].compact.any? { |text| text.match?(/\p{N}/) }
+            end
+
+            # A short question can point to the product requested earlier
+            # in the same turn. Test the original quotation independently.
+            # A lasting obligation and an immediate check need separate votes.
+            def product_question(item, concepts, limits)
+              return unless concepts.one? && item[:countercheck] == ''
+
+              task = concepts.first
+              return unless task[:action] == 'assert' && task[:ref].nil? && task[:deliverable_requirement]
+
+              proof = @evidence[task[:deliverable_requirement]]
+              return unless proof && check_support(item[:check], [proof], limits)
+
+              { check: item[:check], countercheck: nil, ref: nil, evidence: item[:evidence], subject_evidence: proof, review_only: true }
             end
 
             def diagnostic_proposal(raw, work, limits)

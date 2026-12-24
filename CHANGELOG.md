@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.37] - 2026-12-24
+
+### Fixed
+- Give the reviewer each exact source, challenge and product quote. Resolve a proposed per-item citation obligation once in the same vote on a new product. Withhold the entire assignment on refusal or abstention.
+- Review a short current question using the separately quoted task from the same turn. An independent vote can preserve the question when the lasting task is declined.
+- Review quantified checks against prior conditions before applying limits, units or temporary exceptions. Preserve the original fact.
+
 ## [0.1.36] - 2026-12-24
 
 ### Added

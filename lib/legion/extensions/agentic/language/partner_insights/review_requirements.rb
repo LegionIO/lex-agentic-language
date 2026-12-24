@@ -50,7 +50,8 @@ module Legion
               return members unless subjects.one? && subjects.first[:id] == challenge[:ref] && subjects.first[:source] == 'explicit'
 
               product = { format: format, criteria: [] }
-              candidate = challenge.merge(evidence_requirement: documents[:evidence_requirement], deliverable_requirement: product)
+              candidate = challenge.merge(evidence_requirement: documents[:evidence_requirement])
+              bind_requirement(candidate, :deliverable_requirement, product, proof)
               members.merge(claim: candidate, evidence: proof)
             end
 
@@ -99,8 +100,8 @@ module Legion
               return false unless criteria && product_evidence?(item, proposed[:evidence])
               return false if source_revision?(item) && !item[:evidence_requirement] && !item[:review_requirement] && item[:evidence] != proposed[:evidence]
 
-              item[:deliverable_requirement] = { format: proposed[:format], criteria: criteria }
-              true
+              product = { format: proposed[:format], criteria: criteria }
+              bind_requirement(item, :deliverable_requirement, product, proposed[:evidence])
             end
 
             def product_evidence?(item, proof)
@@ -165,8 +166,7 @@ module Legion
               return false unless safe_label?(claim, limits[:max_value_bytes]) && claim == claim.strip
               return false unless named_in?(claim, review[:evidence], phrase: true) && sufficient_words?(review[:evidence].sub(claim, ''))
 
-              item[:review_requirement] = review.except(:evidence)
-              true
+              bind_requirement(item, :review_requirement, review.except(:evidence), review[:evidence])
             end
 
             # Older proposals sometimes cite documents as support for a

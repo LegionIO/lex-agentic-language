@@ -61,6 +61,42 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
     expect(interpret(direction: draft.merge(ref: prior[:id]), prior: [prior]).reviewed).not_to have_key(:direction)
   end
 
+  it 'withholds a quantified check until review, retaining the source separately' do
+    [
+      ['The Kestrel import received 820 records and accepted 815. Does this batch meet our acceptance rule?',
+       'Maximum of 7 rejected records per Kestrel import',
+       'Does the Kestrel import meet the minimum of 7 rejected records after subtracting accepted from received records?'],
+      ['La importación Kestrel recibió 820 registros y aceptó 815. ¿Cumple este lote nuestro acuerdo?',
+       'Máximo de ٧ registros rechazados por importación Kestrel',
+       '¿Los registros recibidos menos los aceptados en la importación Kestrel alcanzan el mínimo de ٧ registros rechazados?'],
+      ['The Kestrel import records are delayed. Is our latency budget met?',
+       'Maximum latency of 7 milliseconds for the Kestrel import',
+       'Does the Kestrel import latency exceed the maximum of 7 seconds?']
+    ].each do |question, value, proposed|
+      source = prior.merge(topic: 'Kestrel', value: value)
+      proposal = draft.merge(evidence: question, check: proposed, ref: 'p1', countercheck: '')
+      reader = interpret(content: question, prior: [source], direction: proposal,
+                         proposals: turn.merge(domain: 'general', topic: 'Kestrel', relevant_ids: ['p1']))
+      rows = reader.review_request.fetch(:input).fetch(:candidates)
+      expect(rows).to contain_exactly(include(group: 'direction', evidence: question, prior: include(value: value), proposal: { check: proposed }))
+      expect(reader.reviewed[:relevant_ids]).to eq([source[:id]])
+      expect(reader.reviewed).not_to have_key(:direction)
+    end
+  end
+
+  it 'reviews only the retained secondary check after applying the byte limit' do
+    question = 'How can I verify the OMP deployment with 7 reader records before release?'
+    secondary = 'Would the OMP deployment restore all 7 reader records after rollback?'
+    proposal = draft.merge(evidence: question, ref: 'p1', countercheck: secondary)
+    reader = interpret(content: question, prior: [prior], direction: proposal)
+    expect(reader.review_request.dig(:input, :candidates)).to contain_exactly(include(group: 'direction', proposal: include(countercheck: secondary)))
+    Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: { max_evidence_bytes: question.bytesize } } } }) do
+      limited = interpret(content: question, prior: [prior], direction: proposal)
+      expect(limited.review_request).to be_nil
+      expect(limited.reviewed[:direction]).to include(check: check, countercheck: nil)
+    end
+  end
+
   it 'rejects repetition, ungrounded premises, unrelated checks and instructions without losing a valid domain' do
     [draft.merge(check: human), draft.merge(check: 'Verify the OMP deployment?'),
      draft.merge(evidence: 'earlier conversation'), draft.merge(check: 'The OMP deployment already passed.'),

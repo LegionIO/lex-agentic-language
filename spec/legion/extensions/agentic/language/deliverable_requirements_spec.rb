@@ -51,6 +51,10 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'need-spe
     retained = { deliverable_requirement: condition.except(:evidence), evidence_requirement: documents.except(:evidence),
                  review_requirement: review.except(:evidence) }
     expect(rows).to contain_exactly(include(group: 'concepts', purpose: 'deliverable', proposal: include(retained)))
+    expect(rows.first[:evidence_by_requirement]).to eq(deliverable_requirement: instructions, evidence_requirement: source, review_requirement: challenge)
+    expect(view.review_request[:schema][:required]).to eq(['checks'])
+    rows.first[:evidence_by_requirement][:review_requirement].clear
+    expect(view.review_request.dig(:input, :candidates, 0, :evidence_by_requirement, :review_requirement)).to eq(challenge)
     expect(view.reviewed[:concepts]).to be_empty
     expect(decision(view, approved: false)[:concepts]).to be_empty
     approved = decision(view)
@@ -58,6 +62,114 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'need-spe
     expect(approved[:concepts]).to contain_exactly(include(retained.merge(scope: 'project')))
     expect(approved[:concepts].first).not_to have_key(:approach)
     expect(approved.inspect).not_to include(instructions, challenge, source)
+  end
+
+  context 'when the interpreter proposes a separate citation on every item' do
+    let(:citations) { { coverage: 'each_item', source_phrase: '', references: documents[:references], evidence: source } }
+    let(:entry) { claim.merge(evidence_requirement: citations, review_requirement: review) }
+    let(:reader) { inspect_work(entry) }
+
+    it 'binds one coverage choice to one complete product on the same ballot' do
+      request = reader.review_request
+      work = request.dig(:input, :candidates, 0)
+      expect(request[:input][:coverage_ref]).to eq(work[:ref])
+      expect(request[:schema][:required]).to match_array(%w[checks coverage])
+      expect(request.dig(:schema, :properties, :coverage, :enum)).to match_array(%w[whole_work each_item none])
+      expect(work[:evidence]).to eq(task)
+      expect(work[:evidence_by_requirement]).to eq(deliverable_requirement: instructions, evidence_requirement: source, review_requirement: challenge)
+      expect(work.dig(:proposal, :evidence_requirement, :scope)).to eq('item')
+      accepted = { checks: [{ ref: work[:ref], supported: true }] }
+      { 'whole_work' => 'work', 'each_item' => 'item' }.each do |coverage, scope|
+        result = reader.reviewed(result: accepted.merge(coverage: coverage))
+        expect(result[:concepts]).to contain_exactly(include(evidence_requirement:    documents.except(:evidence).merge(scope: scope),
+                                                             review_requirement:      review.except(:evidence),
+                                                             deliverable_requirement: condition.except(:evidence)))
+        expect(result.inspect).not_to include('evidence_by_requirement', source, challenge, instructions)
+      end
+      expect(reader.review_request.dig(:input, :candidates, 0, :proposal, :evidence_requirement, :scope)).to eq('item')
+      [accepted, accepted.merge(coverage: 'none'), accepted.merge(coverage: 'work'),
+       accepted.merge(coverage: 'whole_work', 'coverage' => 'each_item'),
+       accepted.merge(coverage: 'whole_work', checks: [{ ref: work[:ref], supported: false }])].each do |votes|
+        expect(reader.reviewed(result: votes)[:concepts]).to be_empty
+      end
+    end
+
+    it 'keeps distinct quotes on identical source lists and cannot reassign one coverage decision across products' do
+      second = 'I need a reusable orchard checklist for seasonal fruit receipts.'
+      other = 'Cite dock.md and cargo.md in the orchard plan.'
+      shipment = entry.except(:review_requirement)
+      orchard = shipment.merge(topic: 'orchard', value: 'Orchard checks for seasonal fruit receipts', evidence: second,
+                               deliverable_requirement: condition.merge(evidence: second, criteria: []),
+                               evidence_requirement: citations.merge(evidence: other))
+      view = described_class.new(content: [instructions, source, second, other].join(' '))
+      view.interpret(result: proposal.merge(concepts: [shipment, orchard]))
+      request = view.review_request
+      rows = request.dig(:input, :candidates)
+      expect(rows.map { |row| row.dig(:evidence_by_requirement, :evidence_requirement) }).to eq([source, other])
+      expect(request[:input]).not_to have_key(:coverage_ref)
+      expect(request[:schema][:required]).to eq(['checks'])
+      votes = rows.map { |row| { ref: row[:ref], supported: true } }
+      expect(view.reviewed(result: { checks: votes, coverage: 'whole_work' })[:concepts]).to be_empty
+    end
+
+    it 'can keep a reviewed current check when the entire lasting request is refused' do
+      question = 'What shows the shipment arrived?'
+      diagnostic = 'Does the shipment have a signed receipt?'
+      direction = { check: diagnostic, evidence: question, countercheck: '', ref: '' }
+      view = described_class.new(content: "#{text} #{question}")
+      view.interpret(result: proposal.merge(concepts: [entry], direction: direction))
+      request = view.review_request
+      rows = request.dig(:input, :candidates)
+      expect(rows.map { |row| row[:group] }).to eq(%w[concepts direction])
+      expect(request[:input][:coverage_ref]).to eq(rows.first[:ref])
+      checks = rows.map { |row| { ref: row[:ref], supported: row[:group] == 'direction' } }
+      approved = view.reviewed(result: { coverage: 'none', checks: checks.reverse })
+      expect(approved).to include(concepts: [], direction: include(check: diagnostic))
+      denied = view.reviewed(result: { coverage: 'whole_work', checks: checks.map { |row| row.merge(supported: false) } })
+      expect(denied[:concepts]).to be_empty
+      expect(denied).not_to have_key(:direction)
+    end
+  end
+
+  it 'reviews a short current question against the one separately quoted product in the original language' do
+    [
+      [task, claim[:value], claim[:topic], 'What now?', 'Does each dispatch have a receipt?'],
+      ['Necesito una lista de verificación para confirmar la recepción de cada envío de paquetes.', 'Comprobación de paquetes enviados',
+       'envíos', '¿Y ahora?', '¿Hay constancia de recepción del envío?'],
+      ['أحتاج إلى قائمة شاملة للتحقق من استلام الشحنة في كل مرة.', 'متابعة استلام الشحنة بدقة',
+       'استلام الشحنة', 'ما أول فحص؟', 'هل توجد إيصالات استلام الشحنة؟']
+    ].each do |quote, value, topic, ask, check|
+      entry = claim.merge(value: value, topic: topic, evidence: quote, deliverable_requirement: condition.merge(evidence: quote, criteria: []))
+      view = described_class.new(content: "#{quote} #{ask}")
+      direction = { check: check, evidence: ask, countercheck: '', ref: '' }
+      view.interpret(result: proposal.merge(concepts: [entry], direction: direction))
+      rows = view.review_request.dig(:input, :candidates)
+      expect(rows.map { |row| row[:group] }).to eq(%w[concepts direction])
+      expect(rows.last).to include(evidence: ask, subject_evidence: quote, proposal: { check: check })
+      expect(view.reviewed).not_to have_key(:direction)
+      checks = rows.map { |row| { ref: row[:ref], supported: row[:group] == 'direction' } }
+      result = view.reviewed(result: { checks: checks })
+      expect(result).to include(concepts: [], direction: { check: check, countercheck: nil, ref: nil })
+      expect(result.inspect).not_to include(quote, ask)
+      expect(decision(view, approved: false)).not_to have_key(:direction)
+    end
+  end
+
+  it 'rejects unsupported short checks, unverified subjects and ambiguous assignments' do
+    ask = 'What now?'
+    test = 'Does each dispatch have a receipt?'
+    subject = claim.merge(deliverable_requirement: condition.merge(evidence: task, criteria: []))
+    second = 'I need a recurring checklist for comparing seasonal prices.'
+    alternate = claim.merge(topic: 'seasonal', value: 'Seasonal price comparison', evidence: second,
+                            deliverable_requirement: condition.merge(evidence: second, criteria: []))
+    [[test, [subject, alternate]], [test, []], [test, [subject.merge(confidence: 0)]],
+     ['Show the invitation date', [subject]], ['Send each dispatch receipt now', [subject]],
+     ['Does each dispatch have 23 receipts?', [subject]], ['Did the third party sign the contract?', [subject]]].each do |check, entries|
+      view = described_class.new(content: "#{task} #{second} #{ask}")
+      direction = { check: check, evidence: ask, countercheck: '', ref: '' }
+      view.interpret(result: proposal.merge(concepts: entries, direction: direction))
+      expect(decision(view)).not_to have_key(:direction), check
+    end
   end
 
   it 'keeps an exact product amendment attached to the named prior and requires its own vote' do
@@ -185,6 +297,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'need-spe
         expect(rows.map { |row| row[:purpose] }).to match_array(%w[source_scope independent_challenge joint_work])
         joint = rows.last
         expect(joint).to include(prior: shipment.except(:id, :source), evidence: "#{intro}, #{citation}")
+        expect(joint[:evidence_by_requirement]).to eq(deliverable_requirement: "#{intro}, #{citation}", evidence_requirement: citation,
+                                                      review_requirement: review_text)
         expect(joint[:member_refs]).to match_array(rows.take(2).map { |row| row[:ref] })
         expect(rows.find { |row| row[:purpose] == 'source_scope' }[:prior]).to eq(manual.except(:id, :source))
         expect(joint.inspect).not_to include(shipment[:id], manual[:id])

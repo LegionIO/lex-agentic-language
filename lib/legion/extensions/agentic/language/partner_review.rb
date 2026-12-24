@@ -55,6 +55,10 @@ module Legion
             about the person, requests for permission and questions directed back to the person.
             Distinguish testing for a dependency from assuming it. Reject unsupported ordering,
             prerequisites, thresholds or deadlines even when the rest of the test is useful.
+            Check each limit against its cited evidence, including the unit, denominator, direction
+            and inclusion of the boundary. Only an explicit current exception can override it here.
+            Missing indirect evidence alone cannot prove that an event did not occur.
+            Judge this check independently of any longer-term work, even if that work is rejected.
             Distinguish evidence of a past event from a request to cause it. Each named source must be
             required for this specific check. A reference grants no access and proves no finding.
           PROMPT
@@ -114,8 +118,15 @@ module Legion
           DELIVERABLE = <<~PROMPT
             For deliverable require the exact requested format and every stated criterion on this
             lasting need. A temporary response instruction cannot set its format or criteria.
-            Confirm every named source, its scope and any separate assessment of the exact claim
-            on this same work. Reject missing conditions and changes assigned to another target.
+            Use evidence_by_requirement to check every source and requested assessment against
+            this same work. A challenge requires an explicit request to test the exact claim.
+            Its truth remains open. Reject missing conditions or changes on another target.
+          PROMPT
+          COVERAGE = <<~PROMPT
+            Only for coverage_ref, decide citation coverage once from the person's request.
+            Choose each_item only for explicit item-by-item sourcing. A request to cite sources
+            in the product as a whole is whole_work. Per-item checks alone do not extend citations.
+            Judge that complete product with the chosen coverage. If unclear choose none and reject.
           PROMPT
           JOINT_WORK = <<~PROMPT
             For joint_work evaluate each member_refs condition against its own evidence, then vote on
@@ -147,10 +158,11 @@ module Legion
             The answer alone establishes no preference, authorization or successful outcome.
           PROMPT
 
+          REQUIREMENTS = %i[evidence_requirement review_requirement deliverable_requirement].freeze
           FIELDS = {
             preferences: %i[domain value task operation scope].freeze,
             signals:     %i[kind domain focus alternative scope veto temporary].freeze,
-            concepts:    %i[kind action scope topic value source evidence_requirement review_requirement deliverable_requirement].freeze
+            concepts:    (%i[kind action scope topic value source] + REQUIREMENTS).freeze
           }.freeze
           NEGATION = /\b(?:no|not|never|don't|don’t|didn't|didn’t|nunca|jamás|não|pas|jamais|nicht|kein|keine|нет|не)\b|(?:不想|不要|不喜欢|興味がない|必要ない|싫어)/i
           CLAUSE = /[.!?,;。！？،，；؟]|\b(?:but|instead|pero|sino|mais|aber|mas)\b/i
@@ -180,6 +192,7 @@ module Legion
             end
 
             @base.merge!(copy(turn.slice(:domain, :topic, :cues, :relevant_ids)))
+            @evidence = evidence
             FIELDS.each_key do |group|
               rows = turn[group]
               next unless rows.is_a?(Array) && rows.size <= limits[:max_items]
@@ -191,8 +204,11 @@ module Legion
               end
             end
             nominate_joint_work(context[:joint_work], prior, previous_response)
+            @coverage_ref = proposed_coverage
             consider_guidance(:direction, context[:direction], prior) if context[:direction]
             consider_guidance(:work_request, context[:work_request], prior) if context[:work_request]
+          ensure
+            @evidence = nil
           end
 
           def inspect(**)
@@ -218,6 +234,7 @@ module Legion
             items = @candidates.values
             groups = items.map { |item| item[:group] }
             input = { human: @human, project_context: @project_context, candidates: items.map { |item| item[:request] } }
+            input[:coverage_ref] = @coverage_ref if @coverage_ref
             input[:clarification] = { question: @question } if @question
             request = { system: instructions(items: items, groups: groups), input: input, schema: schema }
             bytes = if recent_context.instance_of?(Legion::Extensions::Agentic::Language::PartnerInsights::RecentTurns) && !groups.include?(:clarification)
@@ -254,7 +271,7 @@ module Legion
             output = copy(@base)
             return output unless @requested
 
-            accepted = decisions(result)
+            accepted, scope = decisions(result)
             unless accepted
               reason = if result.nil?
                          :missing_proof
@@ -268,7 +285,7 @@ module Legion
               return output
             end
 
-            supported, retained, approaches = apply_votes(output, accepted)
+            supported, retained, approaches = apply_votes(output, accepted, scope)
             log.info do
               "action=partner_review status=complete candidates=#{@requested.size} supported=#{supported} " \
                 "rejected=#{accepted.size - supported} preferences=#{output[:preferences].size} signals=#{output[:signals].size} " \
@@ -281,7 +298,7 @@ module Legion
 
           private
 
-          def apply_votes(output, accepted)
+          def apply_votes(output, accepted, scope)
             supported = retained = approaches = 0
             @requested.each do |ref, item|
               next unless accepted[ref]
@@ -302,7 +319,9 @@ module Legion
               when :clarification
                 output[:clarification] = item[:row][:answer].dup
               else
-                output[item[:group]] << copy(item[:row])
+                claim = copy(item[:row])
+                claim[:evidence_requirement][:scope] = scope.dup if ref == @coverage_ref
+                output[item[:group]] << claim
               end
               retained += 1
             end
@@ -323,8 +342,14 @@ module Legion
             sections << APPROACH if groups.include?(:approach)
             sections << CHANGES if items.any? { |item| item[:group] == :concepts && item[:row][:action] != 'assert' }
             sections << BENEFIT if kinds.include?('goal')
-            sections.concat(items.filter_map { |item| PURPOSES[item[:request][:purpose]] }.uniq)
+            sections.concat(work_instructions(items))
             sections.join
+          end
+
+          def work_instructions(items)
+            sections = items.filter_map { |item| PURPOSES[item[:request][:purpose]] }.uniq
+            sections << COVERAGE if @coverage_ref
+            sections
           end
 
           def neutral
@@ -334,7 +359,7 @@ module Legion
           # A grounded check can stand alone. When it needs a semantic
           # decision, it may be the only candidate in the ordinary review.
           def consider_guidance(group, candidate, prior)
-            row = candidate.except(:evidence, :review_only)
+            row = candidate.except(:evidence, :review_only, :subject_evidence)
             if @candidates.empty? && !candidate[:review_only]
               if group == :work_request
                 @base[:requested_goal_id] = row[:ref].dup
@@ -346,6 +371,7 @@ module Legion
 
             ref = "c#{@candidates.size + 1}-#{@nonce}"
             request = { ref: ref, group: group.to_s, proposal: row.except(:ref).compact, evidence: candidate.fetch(:evidence) }
+            request[:subject_evidence] = candidate[:subject_evidence] if candidate[:subject_evidence]
             if row[:ref]
               source = prior.find { |item| item[:id] == row[:ref] }
               return unless source
@@ -483,12 +509,9 @@ module Legion
             return if affirmative?(group, row) && negated?(evidence, corroborating: corroboration)
 
             ref = "c#{@candidates.size + 1}-#{@nonce}"
-            fields = case group
-                     when :approach then FIELDS[:concepts] + [:approach]
-                     when :clarification then %i[decision answer]
-                     else FIELDS.fetch(group)
-                     end
-            request = { ref: ref, group: group.to_s, proposal: row.slice(*fields), evidence: evidence }
+            request = review_proposal(group, row, ref, evidence)
+            return unless request
+
             request[:purpose] = purpose if purpose
             if requires_prior?(group, row, purpose)
               context = prior_context(row, prior, previous)
@@ -499,6 +522,22 @@ module Legion
               request[:purpose] ||= 'independent_challenge' if row[:review_requirement]
             end
             @candidates[ref] = { group: group, row: copy(row), request: copy(request) }
+          end
+
+          def review_proposal(group, row, ref, evidence)
+            fields = case group
+                     when :approach then FIELDS[:concepts] + [:approach]
+                     when :clarification then %i[decision answer]
+                     else FIELDS.fetch(group)
+                     end
+            request = { ref: ref, group: group.to_s, proposal: row.slice(*fields), evidence: evidence }
+            return request unless group == :concepts
+
+            quotes = row.slice(*REQUIREMENTS).transform_values { |part| cited_text(group, @evidence[part]) }
+            return if quotes.value?(nil)
+
+            request[:evidence_by_requirement] = quotes if quotes.any?
+            request
           end
 
           def requires_prior?(group, row, purpose)
@@ -571,11 +610,30 @@ module Legion
             matches.first.strip if matches.one?
           end
 
+          # Disambiguate one new product's stronger per-item obligation.
+          # Never rewrite a correction or assign a vote across products.
+          def proposed_coverage
+            refs = @candidates.filter_map do |ref, item|
+              row = item[:row]
+              next unless item[:request][:purpose] == 'deliverable' && row[:action] == 'assert' && row[:ref].nil?
+
+              ref if row.dig(:evidence_requirement, :scope) == 'item'
+            end
+            refs.first if refs.one?
+          end
+
           def schema(refs: @candidates.keys)
             fields = { ref: { type: 'string', enum: refs }, supported: { type: 'boolean' } }
             item = { type: 'object', required: %w[ref supported], properties: fields, additionalProperties: false }
             checks = { type: 'array', minItems: refs.size, maxItems: refs.size, items: item }
-            { type: 'object', properties: { checks: checks }, required: ['checks'], additionalProperties: false }
+            properties = {}
+            properties[:coverage] = { type: 'string', enum: coverage_options.keys } if @coverage_ref
+            properties[:checks] = checks
+            { type: 'object', properties: properties, required: properties.keys.map(&:to_s), additionalProperties: false }
+          end
+
+          def coverage_options
+            Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::COVERAGE
           end
 
           def decisions(result)
@@ -585,13 +643,22 @@ module Legion
             return unless outer.size == result.size
 
             payload = outer[:success] == true && outer.size == 2 ? outer[:data] : result
-            return unless payload.is_a?(Hash) && payload.one?
+            return unless payload.is_a?(Hash) && payload.size == (@coverage_ref ? 2 : 1)
 
-            checks = payload.transform_keys('checks' => :checks)[:checks]
+            fields = payload.transform_keys('checks' => :checks, 'coverage' => :coverage)
+            checks = fields[:checks]
             return unless checks.is_a?(Array) && checks.size == @requested.size
 
             votes = {}
-            votes if checks.all? { |raw| record_vote(raw, votes) }
+            return unless checks.all? { |raw| record_vote(raw, votes) }
+
+            if @coverage_ref
+              scope = coverage_options[fields[:coverage]]
+              return unless scope
+
+              votes[@coverage_ref] = false if scope == 'none'
+            end
+            [votes, scope]
           end
 
           def record_vote(raw, votes)

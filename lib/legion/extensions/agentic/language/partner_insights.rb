@@ -145,7 +145,8 @@ module Legion
           # returned, belongs to the answering model on this turn alone.
           def interpret(result:, **)
             @reviewer = nil
-            @evidence = {}
+            # Equal conditions on separate needs may have different witnesses.
+            @evidence = {}.compare_by_identity
             @qualified_work = false
             limits = eligible_limits
             return neutral unless limits
@@ -165,7 +166,8 @@ module Legion
 
             turn = answer ? neutral : grounded_turn(data, limits)
             propose_combined_work!(turn, data[:concepts], limits)
-            direction = grounded_direction(data[:direction], limits, work: take_turn_work!(turn), nominated: data[:relevant_ids])
+            current = take_turn_work!(turn)
+            direction = grounded_direction(data[:direction], limits, work: current, concepts: turn[:concepts], nominated: data[:relevant_ids])
             reviewer = Legion::Extensions::Agentic::Language::PartnerReview.new(
               human: @human, turn: turn, evidence: @evidence, prior: @references.values, previous_response: @previous,
               project_context: @project_context, clarification: answer, delivered_question: @clarification&.dig(:question),
