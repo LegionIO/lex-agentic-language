@@ -197,6 +197,7 @@ module Legion
           # returned, belongs to the answering model on this turn alone.
           def interpret(result:, **)
             @reviewer = nil
+            @question_task = nil
             # Equal conditions on separate needs may have different witnesses.
             @evidence = {}.compare_by_identity
             @qualified_work = false
@@ -217,6 +218,7 @@ module Legion
             end
 
             turn = answer ? neutral : grounded_turn(data, limits)
+            @question_task = complete_question_task(turn) unless @hint || answer
             propose_combined_work!(turn, data[:concepts], limits)
             current = take_turn_work!(turn)
             direction = grounded_direction(data[:direction], limits, work: current, concepts: turn[:concepts], nominated: data[:relevant_ids])
@@ -242,11 +244,26 @@ module Legion
             @reviewer&.review_request(recent_context: @recent)
           end
 
-          def reviewed(result: nil, **)
-            @reviewer ? @reviewer.reviewed(result: result) : neutral
+          def reviewed(result: nil, include_task_source: false, **)
+            turn = @reviewer ? @reviewer.reviewed(result: result) : neutral
+            turn[:reviewed_task] = turn[:domain] if include_task_source && @question_task && turn[:signals] == [@question_task]
+            turn
           end
 
           private
+
+          # An independent vote on one complete human question can disambiguate
+          # its task. A partial quote or a predicted topic alone cannot.
+          def complete_question_task(turn)
+            return unless turn[:signals].one? && turn[:preferences].empty? && turn[:domain] != 'general'
+
+            row = turn[:signals].first
+            return unless row.values_at(:kind, :scope, :domain) == ['question', 'turn', turn[:domain]]
+
+            spans = @human.each_line.flat_map { |line| line.split(ASSISTANT_BREAK) }
+            questions = spans.map(&:strip).grep(QUESTIONS)
+            row if questions == [@evidence.fetch(row)]
+          end
 
           # Reserve the full original input and its admitted dialogue first.
           # A model cannot return a check that was omitted from its schema.
@@ -635,7 +652,7 @@ module Legion
 
             if %w[assert correct].include?(item[:action])
               return unless (prior && item[:action] == 'assert') || grounded_work?(item, prior)
-              return if item[:review_requirement] && !supported_challenge?(item)
+              return unless challenge_candidate?(item, raw)
 
               review_description!(item, raw)
               item[:cues] = cues(item[:cues], [item[:evidence], item[:topic], item[:value]])
@@ -652,7 +669,7 @@ module Legion
 
             optional = %i[approach evidence_requirement review_requirement deliverable_requirement].select { |name| raw.key?(name) || raw.key?(name.to_s) }
             item = record(raw, CONCEPT_FIELDS + optional)
-            return unless item && unpack_product!(item) && qualify_requirements!(item)
+            return unless item && screen_work!(item)
 
             if optional.include?(:approach) && item[:approach] != '' && !Legion::Extensions::Agentic::Language::PartnerInsights::Contract::APPROACHES.include?(item[:approach])
               return

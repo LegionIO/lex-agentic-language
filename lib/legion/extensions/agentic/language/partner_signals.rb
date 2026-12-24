@@ -35,16 +35,19 @@ module Legion
           }.freeze
           DOMAINS = %w[release_review debugging code_review writing research planning general].freeze
 
-          # A task may be followed by a diff, transcript or document. Only a
-          # complete introductory question or request may select a domain.
-          HEADINGS = {
-            'release_review' => /\A(?:(?:can|should|could) (?:we|i) (?:ship|deploy|release)(?: this| it)?|review (?:this|the) release)\z/,
-            'code_review'    => /\A(?:review (?:this|the) (?:patch|diff|code|change|pr|pull request))\z/,
-            'debugging'      => /\A(?:(?:debug|diagnose|troubleshoot|explain) (?:this|the) (?:failure|stack trace|bug|error|regression))\z/,
-            'writing'        => /\A(?:(?:draft|write|edit) (?:an?|this|the) (?:email|report|summary|document))\z/,
-            'research'       => /\A(?:(?:research|investigate) (?:this|the) (?:topic|question|claim))\z/,
-            'planning'       => /\A(?:(?:plan|outline) (?:this|the) (?:project|milestones|work|next steps))\z/
+          # Reuse the same request grammar in ordinary prose and before an
+          # attachment. The latter still requires an exact complete heading.
+          TASK_PHRASES = {
+            'release_review' => { /(?:can|should|could) (?:we|i)/ => /(?:ship|deploy|release)(?: this| it)?/, /review/ => /(?:this|the) release/ }.freeze,
+            'code_review'    => { /review/ => /(?:this|the) (?:patch|diff|code|change|pr|pull request)/ }.freeze,
+            'debugging'      => { /(?:debug|diagnose|troubleshoot|explain)/ => /(?:this|the) (?:failure|stack trace|bug|error|regression)/ }.freeze,
+            'writing'        => { /(?:draft|write|edit)/ => /(?:an?|this|the) (?:email|report|summary|document)/ }.freeze,
+            'research'       => { /(?:research|investigate)/ => /(?:this|the) (?:topic|question|claim)/ }.freeze,
+            'planning'       => { /(?:plan|outline)/ => /(?:this|the) (?:project|milestones|work|next steps)/ }.freeze
           }.freeze
+          HEADINGS = TASK_PHRASES.transform_values do |pairs|
+            Regexp.union(pairs.map { |action, object| /\b#{action} #{object}\b/ })
+          end.freeze
 
           FOCI = {
             'rollback' => 'rollback safety', 'upgrade' => 'upgrade path', 'compatibility' => 'backward compatibility',
@@ -156,7 +159,7 @@ module Legion
 
           module_function
 
-          def extract(content:, source_type: :human_direct, content_type: :text, domain: nil, **context)
+          def extract(content:, source_type: :human_direct, content_type: :text, domain: nil, include_task_source: false, **context)
             empty = { domain: 'general', preferences: [], signals: [] }
             return empty unless direct_turn?(content: content, source_type: source_type, content_type: content_type, **context)
 
@@ -176,7 +179,78 @@ module Legion
 
             topic = topic_for(text: text, hint: domain)
             preferences, signals = evidence(clauses: clauses, topic: topic).partition { |item| item.key?(:operation) }
-            { domain: topic, preferences: preferences, signals: signals }
+            # Earlier factual statements keep their own domain. A later request can
+            # identify the task to answer without recategorizing those statements.
+            task, source = request_task(clauses: clauses, hint: domain, topic: topic, signals: signals, preferences: preferences)
+            result = { domain: task, preferences: preferences, signals: signals }
+            result[:task_source] = source if include_task_source
+            result
+          end
+
+          # Use the same task grammar as a heading attached to a document. A
+          # complete request can precede or follow the facts it is about.
+          def request_task(clauses:, hint:, topic:, signals:, preferences:, **)
+            return [topic, :literal] if known_topic(hint: hint)
+
+            last_revision = clauses.rindex { |clause| clause.match?(REVISION) } || 0
+            requests = clauses.map { |clause| clause_requests(clause: clause) }
+            requested = requests.drop(last_revision).flatten.uniq
+            return [requested.first, :literal] if requested.one?
+            return ['general', :conflict] if requested.any?
+            return [topic, :literal] if signals.any? || preferences.any?
+            return ['general', :conflict] if requests.take(last_revision).any?(&:any?)
+
+            mentioned_task(clauses: clauses, topic: topic, revised: last_revision.positive?)
+          end
+
+          def mentioned_task(clauses:, topic:, revised:, **)
+            mentioned = TOPICS.select { |_name, pattern| clauses.any? { |row| row.match?(pattern) } }
+            return [topic, :mention] if mentioned.empty?
+            return ['general', :ambiguous] unless mentioned.one?
+            # An unresolved revision can keep the original subject for
+            # observation without selecting it as a request for more work.
+            return [revised ? topic : 'general', :ambiguous] unless current_topic?(clauses: clauses, topic: topic)
+
+            # Preserve a weak subject for observation. It can select a
+            # workflow only when the human is asking for work on that subject.
+            active = clauses.last.delete_prefix('please ')
+            requested = clauses.any? { |row| row.end_with?('?') || row.match?(QUESTION) }
+            requested ||= active.match?(REQUEST) || active.match?(PREFERENCE) || TASK_PHRASES.fetch(topic).keys.any? { |verb| active.match?(/\A#{verb}\b/) }
+            [topic, requested ? :mention : :ambiguous]
+          end
+
+          # A subject in a background statement cannot bind a different
+          # question. Without a question consider only the last statement.
+          def current_topic?(clauses:, topic:, **)
+            questions = clauses.select { |row| row.end_with?('?') || row.match?(QUESTION) }
+            return false if questions.size > 1
+
+            active = questions.first || clauses.last
+            return false unless active.match?(TOPICS.fetch(topic))
+
+            command = HEADINGS.fetch(topic).match(active)
+            !command || !command.pre_match.match?(Legion::Extensions::Agentic::Language::PartnerReview::NEGATION)
+          end
+
+          def clause_requests(clause:, **)
+            text = clause.gsub(REVISION, '').sub(/[.!?;]\z/, '').delete_prefix('gaia, ')
+            qualifiers = [text[TOPIC_PREFIX], text[TOPIC_SUFFIX]].compact
+            text = text.sub(TOPIC_PREFIX, '').sub(TOPIC_SUFFIX, '').delete_prefix(',').strip
+            commands = headings(text: text)
+            return commands unless commands.any? || text.match?(QUESTION) || text.match?(REQUEST)
+
+            commands + qualifiers.map { |phrase| topic_for(text: phrase, hint: nil) }
+          end
+
+          def headings(text:, complete: false, **)
+            heading = text.delete_prefix('please ').delete_prefix('can you ').sub(/[.?!]\z/, '')
+            matched = HEADINGS.filter_map do |domain, pattern|
+              match = pattern.match(heading)
+              [domain, match] if match && (!complete || match[0] == heading)
+            end
+            return [] unless matched.any? { |_domain, match| match.begin(0).zero? }
+
+            matched.map(&:first)
           end
 
           def evidence(clauses:, topic:, **)
@@ -230,8 +304,7 @@ module Legion
             heading = intro.strip.downcase.squeeze(' ')
             return 'general' unless heading.match?(/\A[a-z][a-z0-9 ,.!?-]*\z/) && !heading.match?(REPORTED)
 
-            heading = heading.delete_prefix('please ').delete_prefix('can you ').sub(/[.?!]\z/, '')
-            known_topic(hint: hint) || HEADINGS.find { |_domain, pattern| heading.match?(pattern) }&.first || 'general'
+            known_topic(hint: hint) || headings(text: heading, complete: true).first || 'general'
           end
 
           def known_topic(hint:, **)
@@ -339,7 +412,8 @@ module Legion
             FOCUS_TERMS.find { |_name, pattern| target.match?(pattern) }&.first
           end
 
-          private_class_method :evidence, :plain_text?, :routing_only, :known_topic, :topic_for, :parse_clause,
+          private_class_method :evidence, :plain_text?, :routing_only, :known_topic, :topic_for, :parse_clause, :request_task, :headings,
+                               :clause_requests, :current_topic?, :mentioned_task,
                                :classify, :prohibition, :question, :scope_for, :style_preference, :revoke, :focus_signal, :label
         end
       end

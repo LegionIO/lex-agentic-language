@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.45] - 2026-12-24
+
+### Fixed
+- Distinguish an actual request for recurring project work from a disputed preference label. Require the existing reviewer to confirm the task, exact citation coverage and connection of the independently challenged claim.
+- Identify the current task from the person's request. Keep background facts in their original domain and expose the basis for the task only to callers that request it. A reviewed question must match the complete current wording.
+
 ## [0.1.44] - 2026-12-24
 
 ### Fixed

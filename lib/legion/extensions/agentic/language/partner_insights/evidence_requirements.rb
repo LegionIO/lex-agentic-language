@@ -142,7 +142,13 @@ module Legion
               return false unless item[:source] == 'explicit'
               return item[:kind] == 'need' && item[:action] == 'assert' && item[:ref] == '' if item[:scope] == 'turn'
 
-              %w[standing project].include?(item[:scope]) && %w[assert correct].include?(item[:action]) && %w[need opportunity].include?(item[:kind])
+              return false unless %w[standing project].include?(item[:scope]) && %w[assert correct].include?(item[:action])
+
+              item[:kind] == 'opportunity' || proposed_need?(item)
+            end
+
+            def proposed_need?(item)
+              item[:kind] == 'need' || item[:review_intent] == true
             end
 
             # A formatter may replace the connective between filenames with

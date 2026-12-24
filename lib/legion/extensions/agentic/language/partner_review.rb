@@ -132,7 +132,25 @@ module Legion
             this same work. A challenge requires an explicit request to test the exact claim.
             Its truth remains open. Reject missing conditions or changes on another target.
           PROMPT
-          PRODUCT_REVIEWS = %w[deliverable work_description].freeze
+          WORK_INTENTS = %w[preference other unclear requested_work].freeze
+          CLAIM_LINKS = %w[separate unclear same_task].freeze
+          WORK_INTENT = <<~PROMPT
+            For intent_ref the proposed kind conflicts with the quoted work requirements.
+            Read the complete human turn and decide its meaning independently.
+            Choose requested_work only for the person's present request for that exact product
+            on a recurring task in this project. A standing choice of how to communicate is
+            preference. Use other for a different request or unclear for uncertainty.
+            Independently classify the requested assessment. Choose same_task only when
+            the person requires this exact claim to be tested as part of that same work.
+            Choose separate for another objective and unclear for an uncertain link.
+            Adjacency and a shared reviewer alone cannot establish a connection.
+            Reject uncertainty, mismatched subjects, missing criteria, guessed formats
+            or omitted source requirements. The claim itself remains open.
+            Only requested_work with same_task, repeated use and every named citation
+            at the original coverage can be supported. If coverage conflicts, reject.
+            This decision grants no action, access or style setting.
+          PROMPT
+          PRODUCT_REVIEWS = %w[deliverable work_description work_intent].freeze
           FORM_CHOICES = %w[other_format unclear proposed_format content_only].freeze
           WORK_DESCRIPTION = <<~PROMPT
             For work_description check the complete need against the person's words.
@@ -173,7 +191,8 @@ module Legion
             assignment must agree for this single change. Neither member is applied separately.
           PROMPT
           PURPOSES = { 'corroboration' => CORROBORATION, 'independent_work' => INDEPENDENT_WORK, 'deliverable' => DELIVERABLE, 'joint_work' => JOINT_WORK,
-                       'independent_challenge' => INDEPENDENT_CHALLENGE, 'source_scope' => SOURCE_SCOPE, 'work_description' => WORK_DESCRIPTION }.freeze
+                       'independent_challenge' => INDEPENDENT_CHALLENGE, 'source_scope' => SOURCE_SCOPE, 'work_description' => WORK_DESCRIPTION,
+                       'work_intent' => WORK_INTENT }.freeze
 
           CLARIFICATION = <<~PROMPT
             The delivered question asks whether to %<use>s.
@@ -269,11 +288,7 @@ module Legion
 
             items = @candidates.values
             groups = items.map { |item| item[:group] }
-            input = { human: @human, project_context: @project_context, candidates: items.map { |item| item[:request] } }
-            input[:recurrence_ref] = @recurrence_ref if @recurrence_ref
-            input[:coverage_ref] = @coverage_ref if @coverage_ref
-            input[:clarification] = { question: @question } if @question
-            request = { system: instructions(items: items, groups: groups), input: input, schema: schema }
+            request = { system: instructions(items: items, groups: groups), input: review_input(items), schema: schema }
             bytes = if recent_context.instance_of?(Legion::Extensions::Agentic::Language::PartnerInsights::RecentTurns) && !groups.include?(:clarification)
                       recent_context.dup.attach!(request: request, limits: limits)
                     else
@@ -335,6 +350,15 @@ module Legion
 
           private
 
+          def review_input(items)
+            input = { human: @human, project_context: @project_context, candidates: items.map { |item| item[:request] } }
+            input[:intent_ref] = @intent_ref if @intent_ref
+            input[:recurrence_ref] = @recurrence_ref if @recurrence_ref
+            input[:coverage_ref] = @coverage_ref if @coverage_ref
+            input[:clarification] = { question: @question } if @question
+            input
+          end
+
           def apply_votes(output, accepted, scope, form)
             supported = retained = approaches = 0
             @requested.each do |ref, item|
@@ -365,6 +389,7 @@ module Legion
 
           def approved_claim(ref, item, scope, form)
             claim = copy(item[:row])
+            claim[:kind] = 'need' if ref == @intent_ref
             claim[:evidence_requirement][:scope] = scope.dup if ref == @coverage_ref
             claim[:deliverable_requirement] = copy(item[:request].fetch(:format_candidate)) if ref == @recurrence_ref && form == 'proposed_format'
             claim
@@ -374,7 +399,7 @@ module Legion
           def instructions(items:, groups:)
             return answer_instructions(decision: items.first[:row][:decision]) if items.first[:group] == :clarification
 
-            kinds = items.map { |item| item[:row][:kind] }
+            kinds = items.filter_map { |item| item[:row][:kind] unless item[:request][:purpose] == 'work_intent' }
             sections = [SYSTEM]
             sections << OPEN_QUESTION if @question
             sections << CHOICES if groups.include?(:preferences) || kinds.include?('preference')
@@ -503,6 +528,7 @@ module Legion
           end
 
           def review_purpose(row)
+            return 'work_intent' if row[:review_intent]
             return 'work_description' if row[:review_description]
             return 'deliverable' if row[:deliverable_requirement]
             return 'source_scope' if row[:pending_source_scope]
@@ -575,7 +601,12 @@ module Legion
           def register_candidate(ref, group, row, request)
             condition = row[:pending_condition]
             request[:condition_evidence] = condition if condition.is_a?(Hash)
-            candidate = row.except(:pending_condition, :review_coverage, :review_recurrence, :review_description)
+            candidate = row.except(:pending_condition, :review_coverage, :review_recurrence, :review_description, :review_intent)
+            if request[:purpose] == 'work_intent'
+              request[:proposal].delete(:kind)
+              @intent_task = copy(row.fetch(:review_intent))
+              @intent_ref = ref
+            end
             if request[:purpose] == 'work_description'
               @description_task = copy(row.fetch(:review_description))
               request[:format_candidate] = request[:proposal].delete(:deliverable_requirement)
@@ -692,6 +723,10 @@ module Legion
             item = { type: 'object', required: %w[ref supported], properties: fields, additionalProperties: false }
             checks = { type: 'array', minItems: refs.size, maxItems: refs.size, items: item }
             properties = {}
+            if @intent_ref
+              properties[:work_intent] = { type: 'string', enum: WORK_INTENTS }
+              properties[:challenge_link] = { type: 'string', enum: CLAIM_LINKS }
+            end
             if @recurrence_ref
               properties[:recurrence] = { type: 'string', enum: REQUEST_TIMINGS }
               properties[:recurrence_evidence] = { type: 'string' }
@@ -711,7 +746,7 @@ module Legion
 
             candidate = @requested.fetch(@recurrence_ref).fetch(:request)
             product = candidate.dig(:evidence_by_requirement, :deliverable_requirement)
-            task = @description_task || product
+            task = @intent_task || @description_task || product
             witness = fields[:recurrence_evidence]
             return false unless occurrence_quote?(witness, task)
             return false unless @human.scan(witness).one? && task.scan(witness).one?
@@ -719,7 +754,7 @@ module Legion
             words = witness.scan(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::TERMS)
             return false unless words.intersect?(@recurrence_words)
 
-            return task.sub(witness, '').include?(product) if @description_task
+            return task.sub(witness, '').include?(product) if @description_task || @intent_task
 
             format = candidate.dig(:proposal, :deliverable_requirement, :format)
             task.sub(witness, '').downcase(:fold).include?(format)
@@ -744,6 +779,10 @@ module Legion
 
             payload = outer[:success] == true && outer.size == 2 ? outer[:data] : result
             names = { 'checks' => :checks }
+            if @intent_ref
+              names['work_intent'] = :work_intent
+              names['challenge_link'] = :challenge_link
+            end
             names['coverage'] = :coverage if @coverage_ref
             names['format_choice'] = :format_choice if @description_task
             if @recurrence_ref
@@ -777,9 +816,21 @@ module Legion
 
               votes[@coverage_ref] = false if scope == 'none'
             end
+            return unless apply_intent!(fields, votes)
             return unless apply_format!(fields[:format_choice], scope, votes)
 
             [votes, scope, fields[:format_choice]]
+          end
+
+          def apply_intent!(fields, votes)
+            return true unless @intent_ref
+            return false unless @intent_ref == @coverage_ref && @intent_ref == @recurrence_ref
+            return false unless WORK_INTENTS.include?(fields[:work_intent]) && CLAIM_LINKS.include?(fields[:challenge_link])
+
+            expected = @requested.fetch(@intent_ref).dig(:row, :evidence_requirement, :scope)
+            same_work = fields[:work_intent] == 'requested_work' && fields[:challenge_link] == 'same_task'
+            votes[@intent_ref] = false unless same_work && coverage_options[fields[:coverage]] == expected
+            true
           end
 
           def apply_format!(choice, scope, votes)

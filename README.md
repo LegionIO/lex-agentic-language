@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.44
+**Version**: 0.1.45
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 Request budgets use compact JSON. Language requires `legion-json` 1.3.3
@@ -269,6 +269,21 @@ recent_inner_speech(count: 3)
 ```
 
 ## Direct human signals
+
+A request in ordinary prose can select the active task before or after the
+facts it describes. For example, asking to review a patch that fixes a bug
+can select code review. A separate earlier report retains its own scope.
+Conflicting requests leave the task unresolved. An explicit caller hint
+still takes priority. A statement such as “PR is closed.” can retain its
+observed subject without selecting a workflow. “Review my PR.” requests work.
+
+Pass `include_task_source: true` to `partner_signals` to receive the optional
+`task_source` for eligible prose. The possible values are `:literal`,
+`:mention`, `:ambiguous` and `:conflict`. With the same opt-in,
+`reader.reviewed(result: verdict, include_task_source: true)` can return a
+`reviewed_task` when a single complete question about that task receives
+independent support. A predicted domain or a partial quotation cannot supply
+this evidence. Both fields are absent by default.
 
 `Legion::Extensions::Agentic::Language.partner_signals` interprets a single new human turn. The caller authenticates the person, separates their words from supplied material and owns evidence IDs, deduplication, project membership, storage and deletion. The parser keeps no state, makes no network calls and returns only predefined labels.
 
@@ -548,6 +563,23 @@ identify one eligible need, the same review can vote on a joint assignment.
 Both constituent decisions and that assignment must agree. Otherwise the
 existing records remain intact. The review sees temporary references and
 the original scoped content, with no new permission to execute work.
+
+### When the proposed kind conflicts with the requested work
+
+A new statement in an authenticated project can be labeled a preference
+even though the proposal carries a complete work request, named sources
+and an independent challenge. One such conflict can enter the existing
+review when there is no prior record. The reviewer receives the original
+words, all verified terms and a single `intent_ref`. Language withholds the
+disputed kind so the reviewer can assess the person's request independently.
+
+Only `work_intent: requested_work` and `challenge_link: same_task` can
+qualify the need. The same vote must confirm recurring use with a literal
+occasion, the original citation coverage, the complete product and every
+stated criterion. A separate subject, a preference, a one-time request,
+a missing field or a negative vote leaves this proposal unrecorded.
+A proposed diagnostic for the current answer has its own decision.
+This process creates neither a communication setting nor a grant to act.
 
 ### Independent challenges
 

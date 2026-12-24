@@ -96,6 +96,59 @@ module Legion
               (subject - @reference_ignored).any?
             end
 
+            def screen_work!(item)
+              item[:review_intent] = true if disputed_kind?(item)
+              unpack_product!(item) && qualify_requirements!(item)
+            end
+
+            # A proposed personal preference cannot carry work requirements.
+            # Screen one explicit project assignment for independent review
+            # while preserving the original proposed kind.
+            def disputed_kind?(item)
+              return false unless @project_context && @no_prior && @single_concept
+              return false unless item.values_at(:kind, :action, :scope, :source, :ref) == ['preference', 'assert', 'project', 'explicit', '']
+              return false unless [nil, ''].include?(item[:approach])
+
+              proposed = item[:deliverable_requirement]
+              proposed.is_a?(Array) && proposed.size == 1 && named_review_request?(item) && !assistant_echo? && !control_turn?
+            end
+
+            def challenge_candidate?(item, raw)
+              return !item[:review_requirement] || supported_challenge?(item) unless item[:review_intent]
+              return false unless item[:deliverable_requirement] && item[:evidence_requirement] && item[:review_requirement]
+              return false if item[:pending_condition] || item[:pending_source_scope]
+
+              request = @evidence.fetch(item[:deliverable_requirement])
+              statement = task_statement(item[:evidence]) { |part| part.include?(request) }
+              return false unless statement && @human.scan(request).one? && statement == item[:evidence]
+              return false unless complete_assignment?(item, statement, request, field(raw, :deliverable_requirement).first)
+
+              terms = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::TERMS
+              subjects = recurring_subjects(item, statement) & statement.sub(request, '').scan(terms)
+              return false if subjects.empty?
+
+              item[:review_intent] = statement
+              item[:review_recurrence] = subjects
+              true
+            end
+
+            def complete_assignment?(item, statement, request, supplied)
+              criteria = item[:deliverable_requirement][:criteria]
+              return false unless field(supplied, :criteria) == criteria
+
+              labels = item[:evidence_requirement][:references]
+              return false unless @human.scan(Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::DOCUMENT) == labels
+
+              source = @evidence.fetch(item[:evidence_requirement])
+              challenge = @evidence.fetch(item[:review_requirement])
+              return false unless criteria.all? { |text| statement.include?(text) || source.include?(text) }
+              return false unless complete_request?(statement, source, challenge)
+              return false unless @human.scan(challenge).one? && @human.scan(source).one?
+
+              subject = reference_terms(request) & reference_terms(item[:topic]) & reference_terms(item[:value])
+              (subject - @reference_ignored).size >= Legion::Extensions::Agentic::Language.settings[:partner][:min_restatement_terms]
+            end
+
             # New proposals either abstain or name one product. Keep the
             # earlier object shape for callers already holding a proposal.
             def unpack_product!(item)
@@ -185,7 +238,7 @@ module Legion
               return omit_unrequested_product(item, proposed) if proposed[:format] == 'none'
 
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
-              return false unless item[:kind] == 'need' && item[:scope] != 'turn' && explicit_work?(item, limits)
+              return false unless proposed_need?(item) && item[:scope] != 'turn' && explicit_work?(item, limits)
 
               @qualified_work = true
               return false unless Contract::APPROACHES.include?(proposed[:format])
