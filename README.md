@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.46
+**Version**: 0.1.47
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 Request budgets use compact JSON. Language requires `legion-json` 1.3.3
@@ -649,6 +649,13 @@ The check runs locally and needs no additional tool or model call.
 
 When a single goal names a specific subject in its objective, a request
 for a different subject cannot select it through a shared product word.
+Someone may ask for the orchestra rehearsal list when the goal's topic
+is oboe reeds. If the request omits that topic entirely, the original
+need or opportunity must support the whole description. Its main terms
+must follow the saved objective in order, and the goal's own recorded
+cues must identify the additional context. A partial topic, competing
+source or different qualifier leaves the selection open.
+
 A Portuguese display request may use either “Mostre” or “Mostre-me”.
 The named object must match a verified title or appear verbatim in the
 original scoped objective with the complete subject. A condition, change

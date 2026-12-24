@@ -91,6 +91,74 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'scope of
     alternatives.each { |reader| expect(reader.reviewed).not_to have_key(:requested_goal_id) }
   end
 
+  context 'when the request describes the work without naming its short topic' do
+    let(:question) { 'Muéstrame la lista completa que preparaste para el ensayo de la orquesta.' }
+    let(:need) do
+      { id: 'opening', kind: 'opportunity', scope: 'standing', source: 'inferred', topic: 'cañas del oboe',
+        value: 'Una lista para la orquesta podría incluir la revisión de las cañas del oboe antes de salir al ensayo.',
+        cues: ['orquesta', 'cañas del oboe', 'salida al ensayo'] }
+    end
+    let(:goal) do
+      need.merge(id: 'rehearsal', kind: 'goal', value: 'Preparar una lista breve para detectar antes de salir al ensayo si faltan cañas del oboe.')
+    end
+
+    it 'links the product and event to their original context in either prior order' do
+      [question, question.upcase, question.unicode_normalize(:nfd), question.sub(' completa', ''), question.sub('preparaste', 'guardaste')].each do |text|
+        [need, goal].permutation.each do |rows|
+          alias_name = "p#{rows.index(goal) + 1}"
+          reader = request(text: text, rows: rows, project: false, alias_name: alias_name)
+          expect(reader.review_request).to be_nil
+          expect(reader.reviewed).to include(requested_goal_id: goal[:id], signals: [], preferences: [], concepts: [])
+          other = "p#{rows.index(need) + 1}"
+          expect(request(text: text, rows: rows, project: false, alias_name: other).reviewed).not_to have_key(:requested_goal_id)
+        end
+      end
+    end
+
+    it 'requires the whole requested description and the same product order' do
+      requests = ['de bicicletas', 'de entradas', 'de cañas', 'azul', '2', 'B'].map { |word| question.sub('completa', word) }
+      requests.push(question.sub('orquesta', 'banda'), question.sub('orquesta', 'orquesta de Valencia'),
+                    question.sub('lista completa', 'completa lista'), 'Muéstrame el ensayo completo que preparaste para la lista de la orquesta.')
+      requests.each do |text|
+        expect(request(text: text, project: false).reviewed).not_to have_key(:requested_goal_id), text
+      end
+    end
+
+    it 'cannot substitute a missing, unavailable or ambiguous source or goal' do
+      [[goal], [need.merge(scope: 'project'), goal], [need.merge(held: true), goal], [need.merge(source: 'explicit'), goal],
+       [need.merge(value: 'Una lista para el ensayo.'), goal], [need, goal.except(:cues)],
+       [need, goal, need.merge(id: 'ambiguous')], [need, goal, goal.merge(id: 'second')]].each do |rows|
+        alias_name = "p#{rows.index { |row| row[:kind] == 'goal' } + 1}"
+        expect(request(rows: rows, alias_name: alias_name, project: false).reviewed).not_to have_key(:requested_goal_id)
+      end
+    end
+
+    it 'respects the configured corroboration limit and ignored words' do
+      [{ min_restatement_terms: 4 }, { reference_stop_words: ['orquesta'] }].each do |override|
+        Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: override } } }) do
+          expect(request(project: false).reviewed).not_to have_key(:requested_goal_id)
+        end
+      end
+    end
+
+    it 'accepts independently grounded descriptions in other contexts and languages' do
+      [
+        ['Muéstrame el informe completo que preparaste para la inspección del museo.', 'vidrio roto',
+         'Un informe para el museo antes de la inspección', 'Preparar un informe de inspección sobre vidrio roto', %w[inspección museo]],
+        ['Show me the saved inspection checklist for the museum.', 'glass handling',
+         'Inspection checklist for the museum', 'Inspection checklist for glass handling', %w[inspection museum]],
+        ['Montre-moi la liste préparée pour la visite du musée.', 'verre fragile',
+         'Liste pour la visite du musée', 'Une liste pour la visite du verre fragile', %w[visite musée]]
+      ].each do |text, topic, value, objective, cues|
+        source = need.merge(scope: 'project', topic: topic, value: value, cues: cues)
+        target = source.merge(id: goal[:id], kind: 'goal', value: objective)
+        expect(request(text: text, rows: [source, target]).reviewed).to include(requested_goal_id: goal[:id]), text
+        other = text.sub(cues.last, 'biblioteca')
+        expect(request(text: other, rows: [source, target]).reviewed).not_to have_key(:requested_goal_id), other
+      end
+    end
+  end
+
   it 'rejects a different subject even when a model nominates the only goal and the product overlaps' do
     [
       ['Returning board games', 'Prepare a checklist for returning board games.', 'Show me the saved checklist for returning bicycles.'],

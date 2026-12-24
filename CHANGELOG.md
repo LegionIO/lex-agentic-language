@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.47] - 2026-12-24
+
+### Fixed
+- Restore direct requests for prepared work described by the original need, objective and recorded context when the short topic is absent. Keep partial subjects, different products and unsupported qualifiers out of the answer.
+- Match the display instruction consistently across equivalent Unicode spellings and case on both supported Ruby versions.
+
 ## [0.1.46] - 2026-12-24
 
 ### Fixed

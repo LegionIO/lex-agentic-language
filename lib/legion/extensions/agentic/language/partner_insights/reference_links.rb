@@ -75,8 +75,9 @@ module Legion
               return false unless text.is_a?(String) && [Encoding::UTF_8, Encoding::US_ASCII].include?(text.encoding) && text.valid_encoding?
 
               grammar = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+              text = text.unicode_normalize(:nfkc).downcase(:fold)
               return false if text.match?(grammar::QUOTED) || text.split(grammar::CLAUSE_BREAK).size != 1
-              if title_lookup && (display = text.unicode_normalize(:nfkc).downcase(:fold).match(NAMED_DISPLAY))
+              if title_lookup && (display = text.match(NAMED_DISPLAY))
                 return !display[:object].match?(CONFLICT)
               end
 
@@ -164,7 +165,49 @@ module Legion
             def partial_subject?(row)
               words = terms(@human) - @reference_ignored
               subject = terms(row[:topic]).uniq
-              subject.intersect?(words | terms(row[:value])) && (subject - words).any?
+              return false if (subject - words).empty?
+              return true if subject.intersect?(words)
+
+              subject.intersect?(terms(row[:value])) && !corroborated_objective?(row)
+            end
+
+            # A person's name for the product can differ from a goal's
+            # shorthand topic. Require the same scoped source to confirm
+            # both the objective and a distinct cue already on that goal.
+            def corroborated_objective?(row)
+              claims = @references.values.select do |prior|
+                NEEDS.include?(prior[:kind]) && prior.values_at(:scope, :source, :topic) == row.values_at(:scope, :source, :topic)
+              end
+              return false unless claims.one? && row[:source]
+
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
+              description = requested_description
+              support = reference_terms(claims.first[:value]) - @reference_ignored
+              return false if description.size < limits[:min_restatement_terms] || (description - support).any?
+
+              objective = reference_terms(row[:value])
+              details = objective & description
+              return false if details.size < limits[:min_evidence_words] || details.first != description.first || details != (description & objective)
+
+              cues = @reference_cues.fetch(row[:id], [])
+              context = description - details
+              context.any? && (context - cues).empty? && details.intersect?(cues)
+            end
+
+            # Only the display instruction is removable. In Spanish the
+            # person may ask for the whole product before the saved marker.
+            def requested_description
+              object = @human.strip.unicode_normalize(:nfkc).downcase(:fold).sub(RETRIEVAL, '')
+              object = object.sub(/(?<=\p{L}) +complet[ao]s? +que +(?=#{PREPARED})/o, ' ')
+              product, _, context = object.partition(PREPARED)
+              return [] if terms(product).empty? && terms(context.split.first.to_s).empty?
+
+              # A version, sign or single-letter qualifier must not vanish
+              # when converting a name to terms for ordinary ranking.
+              text = "#{product} #{context}"
+              return [] if text.scan(Grounding::INQUIRY_TERMS).any? { |token| token.size == 1 }
+
+              terms(text).uniq
             end
 
             # A verified title may differ from the complete task the

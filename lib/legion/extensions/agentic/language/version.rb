@@ -4,7 +4,7 @@ module Legion
   module Extensions
     module Agentic
       module Language
-        VERSION = '0.1.46'
+        VERSION = '0.1.47'
       end
     end
   end
