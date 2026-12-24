@@ -88,8 +88,59 @@ module Legion
           def requires_current_reply?(**)
             return false unless @human
 
-            control_turn? || source_follow_up? == true
+            control_turn? || source_follow_up? == true || quantity_contrast?
           end
+
+          # A deferred interpretation cannot revise existing facts. Reserve
+          # a statement comparing one exact known quantity with another for
+          # the ordinary current-turn check. This cannot authorize an edit.
+          def quantity_contrast?
+            return false if @references.empty? || @incomplete_prior || !@human.match?(Grounding::QUANTITY)
+
+            @human.each_line.any? do |line|
+              line.split(Grounding::ASSISTANT_BREAK).any? { |clause| !clause.match?(Grounding::QUESTIONS) && contrasts_value?(clause) }
+            end
+          end
+          private :quantity_contrast?
+
+          def contrasts_value?(clause)
+            quantities = clause.scan(Grounding::QUANTITY)
+            return false if quantities.empty? || quantities.size.odd?
+
+            first, second = quantities.each_slice(quantities.size / 2).to_a
+            return false if first == second
+
+            # Names outside the comparison establish the subject. A unit
+            # repeated between two figures is not a second subject cue.
+            fragments = clause.split(Grounding::QUANTITY, -1)
+            text = [fragments.first, fragments.last].join(' ')
+            return false unless text.match?(/\p{L}/)
+
+            candidates = @references.values.reject { |row| row[:kind] == 'goal' }
+            matches = best_matches(candidates, text, review: true)
+            return false unless matches.one?
+
+            previous = matches.first
+            return false unless current_condition_target?(previous) && previous[:source] == 'explicit'
+            return false unless [first, second].include?(previous[:value].scan(Grounding::QUANTITY))
+
+            quantity_subject?(previous, text, fragments.last)
+          end
+          private :contrasts_value?
+
+          def quantity_subject?(row, text, tail)
+            topic = reference_terms(row[:topic])
+            query = reference_terms(text) - @reference_ignored
+            minimum = Legion::Extensions::Agentic::Language.settings[:partner][:min_restatement_terms]
+            return false if topic.empty? || (topic & query).size < [topic.size, minimum].min
+
+            # A separate report can attach a different subject or period
+            # to the second observation. Reserve only a restated measure.
+            return false if (terms(tail) - terms(row[:topic]) - terms(row[:value])).any?
+
+            (reference_terms(row[:value]) - topic).intersect?(query)
+          end
+          private :quantity_subject?
 
           def control_turn?
             return true if @clarification || work_requested?

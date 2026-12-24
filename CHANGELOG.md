@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.41] - 2026-12-24
+
+### Fixed
+- Resolve a possible change to a known quantity or ratio before replying so a queued worker cannot lose an approved edit. Retain the existing review and leave ordinary questions and unrelated measurements on their usual path.
+
 ## [0.1.40] - 2026-12-24
 
 ### Fixed
