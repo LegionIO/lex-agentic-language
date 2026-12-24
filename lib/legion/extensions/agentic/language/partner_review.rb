@@ -101,6 +101,15 @@ module Legion
             Do not approve a second version that omits required evidence.
           PROMPT
 
+          CONDITION = <<~PROMPT
+            For a standing condition require the person's explicit requirement or choice.
+            Check all quantities, units, boundaries, direction, denominator, duration and exceptions.
+            Distinguish a new limit from the old limit it replaces. Reject unverified changes,
+            reports of past results and omitted requirements. If condition_evidence appears,
+            verify that it only repeats the condition and no product, source or review was lost.
+            A requirement does not establish that the test passed or authorize an operation.
+          PROMPT
+
           INDEPENDENT_CHALLENGE = <<~PROMPT
             For independent_challenge verify an explicit request for a separate assessment of the
             exact claim on this same lasting work. Reject mere mentions, suggestions, known facts,
@@ -349,6 +358,7 @@ module Legion
           def work_instructions(items)
             sections = items.filter_map { |item| PURPOSES[item[:request][:purpose]] }.uniq
             sections << COVERAGE if @coverage_ref
+            sections << CONDITION if items.any? { |item| item[:condition] }
             sections
           end
 
@@ -430,16 +440,16 @@ module Legion
 
             claim = row.except(:approach, :pending_source_scope)
             purpose = review_purpose(row)
-            return nominate(group, claim, evidence, prior, previous, purpose:) if purpose
-
-            if row[:ref].nil? && row[:action] == 'assert'
+            if purpose
+              nominate(group, claim, evidence, prior, previous, purpose:)
+            elsif row[:ref].nil? && row[:action] == 'assert'
               @base[:concepts] << copy(claim)
             else
               nominate(group, claim, evidence, prior, previous)
             end
             return unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.approach_candidate?(item: row)
 
-            nominate(:approach, row, evidence, prior, previous)
+            nominate(:approach, row.except(:pending_condition), evidence, prior, previous)
           end
 
           def nominate_joint_work(assignment, prior, previous)
@@ -462,8 +472,9 @@ module Legion
             return 'deliverable' if row[:deliverable_requirement]
             return 'source_scope' if row[:pending_source_scope]
             return 'independent_challenge' if row[:review_requirement] && row[:ref].nil?
+            return 'independent_work' if independent_work?(row) && !row[:pending_condition].is_a?(Hash)
 
-            'independent_work' if independent_work?(row)
+            'standing_condition' if row[:pending_condition] && !row[:review_requirement]
           end
 
           def independent_work?(claim)
@@ -521,7 +532,9 @@ module Legion
               request[:purpose] = 'corroboration' if corroboration
               request[:purpose] ||= 'independent_challenge' if row[:review_requirement]
             end
-            @candidates[ref] = { group: group, row: copy(row), request: copy(request) }
+            condition = row[:pending_condition]
+            request[:condition_evidence] = condition if condition.is_a?(Hash)
+            @candidates[ref] = { group: group, row: copy(row.except(:pending_condition)), request: copy(request), condition: !!condition }
           end
 
           def review_proposal(group, row, ref, evidence)

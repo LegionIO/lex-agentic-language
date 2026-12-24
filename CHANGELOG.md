@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.38] - 2026-12-24
+
+### Fixed
+- Separate a standing requirement from a requested product. Generated proposals now use an empty array or one product. Keep reading older proposals and require review before retaining a need supported by redundant criteria.
+- Check quoted quantities, signs and decimal marks before a single review of units, bounds and meaning. Allow corrections that identify the old and new limits, including a changed denominator.
+- Preserve edits and withdrawal of preferences and interests when a legacy empty format repeats their exact evidence. Keep existing confirmation, source and permission checks.
+
 ## [0.1.37] - 2026-12-24
 
 ### Fixed

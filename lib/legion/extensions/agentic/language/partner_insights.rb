@@ -180,7 +180,7 @@ module Legion
             @reviewer = reviewer
             # Reserve these proposals for a successful second check. Do
             # not return the underlying work without its required review.
-            turn[:concepts].reject! { |row| row[:review_requirement] || row[:pending_source_scope] || row[:deliverable_requirement] }
+            turn[:concepts].reject! { |row| row.keys.intersect?(%i[pending_condition review_requirement pending_source_scope deliverable_requirement]) }
             turn[:concepts].each { |row| row.delete(:approach) }
             log.info { interpretation_summary(data:, turn:, answer:, direction:) }
             turn
@@ -598,7 +598,7 @@ module Legion
 
             optional = %i[approach evidence_requirement review_requirement deliverable_requirement].select { |name| raw.key?(name) || raw.key?(name.to_s) }
             item = record(raw, CONCEPT_FIELDS + optional)
-            return unless item && qualify_requirements!(item)
+            return unless item && unpack_product!(item) && qualify_requirements!(item)
 
             if optional.include?(:approach) && item[:approach] != '' && !Legion::Extensions::Agentic::Language::PartnerInsights::Contract::APPROACHES.include?(item[:approach])
               return

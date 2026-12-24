@@ -41,8 +41,28 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'need-spe
     expect(omitted.reviewed[:concepts].first).not_to have_key(:deliverable_requirement)
     schema = ordinary.request.dig(:schema, :properties, :concepts, :items)
     expect(schema[:required]).to include('deliverable_requirement')
-    expect(schema.dig(:properties, :deliverable_requirement, :required)).to match_array(%w[format criteria evidence])
-    expect(schema.dig(:properties, :deliverable_requirement, :additionalProperties)).to be(false)
+    product = schema.dig(:properties, :deliverable_requirement)
+    expect(product).to include(type: 'array', maxItems: 1)
+    expect(product.dig(:items, :required)).to match_array(%w[format criteria evidence])
+    expect(product.dig(:items, :additionalProperties)).to be(false)
+    expect(product.dig(:items, :properties, :format, :enum)).not_to include('none')
+    absent = inspect_work(claim.merge(deliverable_requirement: []))
+    expect(absent.reviewed).to eq(ordinary.reviewed)
+    expect(absent.review_request).to be_nil
+  end
+
+  it 'allows at most one product and keeps all its requirements together through review' do
+    entry = claim.merge(evidence_requirement: documents, review_requirement: review, deliverable_requirement: [condition])
+    view = inspect_work(entry)
+    expect(view.reviewed[:concepts]).to be_empty
+    expect(decision(view)[:concepts]).to contain_exactly(include(deliverable_requirement: condition.except(:evidence),
+                                                                 evidence_requirement:    documents.except(:evidence),
+                                                                 review_requirement:      review.except(:evidence)))
+    [[nil], [false], [empty], [condition, nil], [condition, condition], [condition.merge(extra: true)]].each do |invalid|
+      offered = inspect_work(entry.merge(deliverable_requirement: invalid))
+      expect(offered.review_request).to be_nil
+      expect(offered.reviewed[:concepts]).to be_empty
+    end
   end
 
   it 'approves one complete request without making a general preference or granting an action' do

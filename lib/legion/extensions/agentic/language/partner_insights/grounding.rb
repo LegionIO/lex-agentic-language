@@ -12,6 +12,7 @@ module Legion
             QUESTIONS = /[?？؟¿]/
             CLAUSE_BREAK = /(?<=[.!?;。！？؟؛；])|[—–]|\s(?=¿)/
             TERMS = /[\p{L}\p{M}\p{N}]+/
+            QUANTITY = /[+−-]?\p{N}+(?:[.,٫٬]\p{N}+)*[%‰٪]?/
             QUOTED = /["“”„«»「」『』\x60]|(?<![\p{L}\p{M}])['‘][^'’\n]+['’](?![\p{L}\p{M}])/
             NICKNAME = /(?:["“„«「『‘]|(?<!\p{L})')([\p{L}\p{N}\p{M}_-]{1,32}(?: [\p{L}\p{M}\p{N}_-]{1,32})?)["”»」』’']/
             SOURCE_LABEL = /\b(?:readme(?:\.md)?|transcript|system[ \t]+prompt)\b/i
@@ -473,6 +474,46 @@ module Legion
               end.max_by(&:length)
             end
 
+            # Match quantities literally before asking the reviewer about
+            # units, polarity and duration. Source-only amendments retain
+            # their existing value and require their own review.
+            def screen_quantities!(item, prior)
+              return true unless item[:source] == 'explicit' && item[:scope] != 'turn'
+
+              stated = item[:evidence].scan(QUANTITY)
+              proposed = item[:value].scan(QUANTITY)
+              return true if proposed.empty? && stated.empty?
+              return false if prior && !current_condition_target?(prior)
+              return false unless stated == proposed || contrasted_quantities?(item, prior, stated, proposed)
+
+              item[:pending_condition] = true unless item.key?(:pending_condition)
+              true
+            end
+
+            def current_condition_target?(prior)
+              prior && prior[:source] && prior[:scope] == (@project_context ? 'project' : 'standing')
+            end
+
+            # A correction may quote the former limit before or after its
+            # replacement. Only the resolved prior may account for the old
+            # numbers. The reviewer must still confirm which value applies.
+            def contrasted_quantities?(item, prior, stated, proposed)
+              return false unless item[:action] == 'correct' && prior && prior[:source] == 'explicit'
+              return false if proposed.empty? || stated.size <= proposed.size
+
+              # A ratio may keep its numerator. Try each location of the
+              # old quantities without greedily assigning a repeated value.
+              removed = stated.size - proposed.size
+              previous = prior[:value].scan(QUANTITY)
+              return false if removed > previous.size
+
+              (0..proposed.size).any? do |offset|
+                next unless stated.take(offset) + stated.drop(offset + removed) == proposed
+
+                previous.each_cons(removed).include?(stated.slice(offset, removed))
+              end
+            end
+
             def grounded_fact?(item, prior)
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
               topic = prior ? prior[:topic] : item[:topic]
@@ -483,6 +524,7 @@ module Legion
               return false if copied?(value, item[:evidence]) || copied?(topic, item[:evidence])
               return false unless enough_support?(value)
               return false unless prior || enough_support?(topic)
+              return false unless screen_quantities!(item, prior)
 
               item[:topic] = topic
               true

@@ -1,0 +1,178 @@
+# frozen_string_literal: true
+
+require 'legion/extensions/agentic/language/partner_insights'
+
+RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'standing conditions' do
+  let(:prefix) { 'For each Kestrel rollback test' }
+  let(:condition) { 'the previous reader to reject at most 3 out of every 1000 queue records written by the candidate' }
+  let(:quote) { "I require #{condition}" }
+  let(:human) { "#{prefix}, #{quote}." }
+  let(:value) { 'Previous reader rejects at most 3 of every 1000 queue records written by the candidate' }
+  let(:topic) { 'Kestrel rollback test rejection threshold' }
+  let(:abstain) { { format: 'none', criteria: [], evidence: '' } }
+  let(:old_product) { abstain.merge(criteria: [condition], evidence: prefix) }
+  let(:need) do
+    { kind: 'need', source: 'explicit', action: 'assert', topic: topic, scope: 'standing', value: value, evidence: quote,
+      confidence: 0.95, ref: '', cues: ['Kestrel rollback test', 'previous reader', 'queue records', 'rejection rate'],
+      evidence_requirement: { coverage: 'none', evidence: '', source_phrase: '', references: [] },
+      review_requirement: { kind: 'none', claim: '', evidence: '' }, deliverable_requirement: old_product }
+  end
+  let(:base) { { domain: 'general', topic: topic, cues: [], preferences: [], signals: [], relevant_ids: [], concepts: [] } }
+  let(:record) do
+    { id: 'a' * 64, kind: 'preference', topic: 'pack weight', scope: 'standing', source: 'explicit', value: 'Backpacking pack weight maximum 12 kilograms' }
+  end
+
+  def read(item, content: human, prior: [], **)
+    view = described_class.new(content: content, prior: prior, **)
+    view.interpret(result: base.merge(concepts: [item]))
+    view
+  end
+
+  def resolve(view, vote: true)
+    rows = view.review_request&.dig(:input, :candidates) || []
+    view.reviewed(result: { checks: rows.map { |item| { ref: item.fetch(:ref), supported: vote } } })
+  end
+
+  it 'requires a decision on both original thresholds while preserving their independently cited needs' do
+    second = condition.sub('3', '7')
+    alternative = need.merge(evidence: second, value: value.sub('3', '7'), deliverable_requirement: abstain)
+    [need, alternative, alternative.merge(deliverable_requirement: [])].each do |candidate|
+      content = candidate == need ? human : human.sub('3', '7')
+      view = read(candidate, content: content)
+      request = view.review_request
+      expect(request[:input][:human]).to eq(content)
+      expect(request.dig(:input, :candidates)).to contain_exactly(include(group: 'concepts', purpose: 'standing_condition',
+                                                                          evidence: candidate[:evidence], proposal: include(value: candidate[:value])))
+      expect(request.dig(:input, :candidates, 0, :condition_evidence)).to eq(old_product) if candidate == need
+      expect(view.reviewed[:concepts]).to be_empty
+      expect(view.reviewed(result: { checks: [] })[:concepts]).to be_empty
+      expect(resolve(view, vote: false)[:concepts]).to be_empty
+      retained = resolve(view)
+      expect(retained[:concepts]).to contain_exactly(candidate.slice(:source, :kind, :topic, :scope, :value, :action, :confidence, :cues).merge(ref: nil))
+      expect(retained[:preferences]).to be_empty
+    end
+  end
+
+  it 'never turns unsupported, unrequested or qualified work into an unrestricted need' do
+    invalid = [old_product.merge(evidence: ''), old_product.merge(criteria: []), old_product.merge(criteria: ['unrequested task']),
+               old_product.merge(criteria: [prefix]), old_product.merge(criteria: [condition, condition]), old_product.merge(format: 'other'),
+               old_product.merge(evidence: 'An earlier instruction'), old_product.merge(permissions: true)]
+    invalid.each { |item| expect(read(need.merge(deliverable_requirement: item)).review_request).to be_nil }
+    other_request = 'Prepare a separate checklist for workshop access.'
+    unrelated = need.merge(deliverable_requirement: old_product.merge(evidence: other_request))
+    expect(read(unrelated, content: "#{other_request} #{human}").review_request).to be_nil
+    [need.merge(approach: 'checklist'), need.merge(scope: 'turn'), need.merge(source: 'inferred'), need.merge(kind: 'goal'),
+     need.merge(review_requirement: { kind: 'independent_challenge', claim: condition, evidence: quote }),
+     need.merge(evidence_requirement: { scope: 'work', source: 'queue records', references: [], evidence: quote })].each do |entry|
+      expect(resolve(read(entry))[:concepts]).to be_empty
+    end
+    expect(resolve(read(need, content: human.sub('I require', 'I do not require')))[:concepts]).to be_empty
+    expect(resolve(read(need, generated: true))[:concepts]).to be_empty
+  end
+
+  it 'rejects added, reordered and altered quantities even with a positive response' do
+    [value.sub('3', '30'), value.sub('3', '3.1'), value.sub('3', '3%'), value.sub('3', '-3'),
+     value.sub('3', '1000').sub('every 1000', 'every 3'), value.sub('1000', '100')].each do |text|
+      reader = read(need.merge(value: text))
+      expect(reader.review_request).to be_nil
+      expect(resolve(reader)[:concepts]).to be_empty
+    end
+  end
+
+  it 'requires semantic review for changed units, reversed meaning and denominator scope in any language' do
+    [value.sub('at most', 'at least'), value.sub('records', 'batches')].each do |text|
+      view = read(need.merge(value: text, deliverable_requirement: []))
+      ballot = view.review_request
+      expect(ballot[:system]).to include('denominator', 'unit')
+      expect(ballot.dig(:input, :candidates)).to contain_exactly(include(evidence: quote, purpose: 'standing_condition'))
+      expect(resolve(view, vote: false)[:concepts]).to be_empty
+    end
+    question = 'Para cada prueba de transporte necesito un máximo de ٣ recibos perdidos por cada ١٠٠٠ paquetes.'
+    proposal = need.merge(topic: 'pruebas de transporte', evidence: question, value: 'Pérdida máxima de ٣ recibos por cada ١٠٠٠ paquetes durante el transporte',
+                          cues: [], deliverable_requirement: [])
+    view = read(proposal, content: question)
+    expect(view.reviewed[:concepts]).to be_empty
+    expect(resolve(view)[:concepts]).to contain_exactly(include(value: proposal[:value]))
+    expect(read(proposal.merge(value: proposal[:value].sub('٣', '٤')), content: question).review_request).to be_nil
+  end
+
+  it 'binds the current numbers to the correction and the displaced numbers to its exact prior' do
+    other = record.merge(id: 'b' * 64, topic: 'weekend cycling', value: 'Bicycle weight below 18 kilograms')
+    after = 'Backpacking pack weight maximum 9 kilograms'
+    current = 'For backpacking trips I now prefer a maximum pack weight of 9 kilograms instead of 12 kilograms.'
+    reversed = 'For backpacking trips I am changing my maximum pack weight from 12 kilograms to 9 kilograms.'
+    [current, reversed].each do |content|
+      amendment = need.merge(kind: 'preference', action: 'correct', ref: 'p2', topic: '', value: after, cues: [],
+                             evidence: content, deliverable_requirement: abstain.merge(evidence: content))
+      view = read(amendment, content: content, prior: [other, record])
+      expect(view.review_request.dig(:input, :candidates)).to contain_exactly(include(prior: include(value: record[:value]), evidence: content))
+      expect(resolve(view, vote: false)[:concepts]).to be_empty
+      expect(resolve(view)[:concepts]).to contain_exactly(include(ref: record[:id], value: after, action: 'correct'))
+      mistaken = content.sub('12', '18')
+      wrong = amendment.merge(evidence: mistaken, deliverable_requirement: [])
+      expect(read(wrong, content: mistaken, prior: [other, record]).review_request).to be_nil
+      expect(read(amendment.merge(ref: 'p1'), content: content, prior: [other, record]).review_request).to be_nil
+      expect(read(amendment, content: content, prior: [other, record.merge(held: true)]).review_request).to be_nil
+    end
+  end
+
+  it 'can revise either half of a ratio when a repeated number belongs to both limits' do
+    original = need.slice(:kind, :topic, :scope, :source, :value).merge(id: record[:id])
+    old = '3 rejections per 1000 records'
+    current = '3 rejections per 2000 records'
+    ["from #{old} to #{current}", "to #{current} instead of #{old}"].each do |change|
+      statement = "For each Kestrel rollback test I am changing the previous reader limit #{change}."
+      proposed = need.merge(action: 'correct', ref: 'p1', topic: '', evidence: statement, value: value.sub('1000', '2000'), deliverable_requirement: [])
+      view = read(proposed, content: statement, prior: [original])
+      expect(view.review_request.dig(:input, :candidates)).to contain_exactly(include(prior: include(value: value), evidence: statement))
+      expect(resolve(view)[:concepts]).to contain_exactly(include(ref: record[:id], value: proposed[:value]))
+      expect(read(proposed.merge(value: value), content: statement, prior: [original]).review_request).to be_nil
+    end
+  end
+
+  it 'cannot restore held, revoked or out-of-scope references during a direct numeric edit' do
+    sentence = 'For backpacking trips I now prefer a maximum pack weight of 9 kilograms instead.'
+    item = need.merge(kind: 'preference', action: 'correct', ref: 'p1', topic: '', value: 'Backpacking pack weight maximum 9 kilograms',
+                      cues: [], evidence: sentence, deliverable_requirement: [])
+    [record.merge(held: true), record.merge(revoked: true), record.merge(scope: 'project')].each do |prior|
+      expect(read(item, content: sentence, prior: [prior]).review_request).to be_nil
+    end
+  end
+
+  it 'tolerates only exact redundant evidence on a non-work proposal and preserves reviewer control of deletion' do
+    %w[preference interest].each do |kind|
+      prior = record.merge(kind: kind)
+      text = 'Please forget the backpacking pack weight rule.'
+      item = need.merge(kind: kind, action: 'forget', topic: '', ref: 'p1', value: '', cues: [], evidence: text,
+                        deliverable_requirement: abstain.merge(evidence: text))
+      view = read(item, content: text, prior: [prior])
+      expect(view.review_request.dig(:input, :candidates)).to contain_exactly(include(evidence: text, prior: include(value: prior[:value])))
+      expect(resolve(view, vote: false)[:concepts]).to be_empty
+      expect(resolve(view)[:concepts]).to contain_exactly(include(ref: prior[:id], action: 'forget'))
+      [abstain.merge(evidence: text.delete_suffix('.')), abstain.merge(evidence: text, criteria: ['pack weight'])].each do |product|
+        expect(read(item.merge(deliverable_requirement: product), content: text, prior: [prior]).review_request).to be_nil
+      end
+    end
+  end
+
+  it 'adds no review to unrelated unquantified observations with a modern empty product' do
+    words = 'For each repeat shipment I need the previous receipt checked against my dispatch records.'
+    simple = need.merge(topic: 'shipment', value: 'Comparison of repeat shipment dispatch records with previous receipts',
+                        cues: [], evidence: words, deliverable_requirement: [])
+    view = read(simple, content: words)
+    expect(view.review_request).to be_nil
+    expect(view.reviewed[:concepts]).to contain_exactly(include(kind: 'need', value: simple[:value]))
+  end
+
+  it 'reviews the requested format separately without making a rejected limit permanent' do
+    sentence = 'For Kestrel rollback reports I prefer checklists with a maximum of 8 entries.'
+    item = need.merge(kind: 'preference', approach: 'checklist', value: 'Kestrel rollback checklist limit of 8 entries',
+                      topic: 'rollback reports', evidence: sentence, deliverable_requirement: [])
+    view = read(item, content: sentence)
+    rows = view.review_request.dig(:input, :candidates)
+    expect(rows.map { |row| row[:group] }).to eq(%w[concepts approach])
+    votes = rows.map { |row| { ref: row[:ref], supported: row[:group] == 'approach' } }
+    expect(view.reviewed(result: { checks: votes })[:concepts]).to be_empty
+    expect(resolve(view)[:concepts]).to contain_exactly(include(value: item[:value], approach: 'checklist'))
+  end
+end

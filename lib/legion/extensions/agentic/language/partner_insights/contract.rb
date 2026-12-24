@@ -48,9 +48,9 @@ module Legion
               independent_challenge with the exact claim inside the full request quoted as evidence.
               Keep the deliverable, sources and claim on one concept. Otherwise use kind none and empty strings.
               Do not split citations, premises or review into other needs or support.
-              For a lasting need quote the requested product in deliverable_requirement.evidence.
-              Copy each required criterion character for character from human or omit it. Keep
-              citations separate. Otherwise use format none, empty evidence and criteria [].
+              Put one requested product in deliverable_requirement. Quote it in evidence and copy
+              each criterion verbatim. Keep citations separate. Otherwise use []. A continuing
+              requirement alone is a need without a product. Preserve exact limits and units.
               Set approach only for a general preference. Cite the whole contrast. Exclude
               rejected and mentioned forms. Use checklist for steps, draft for prose, comparison for
               alternatives, diagnostic_questions to narrow causes. Otherwise omit or leave empty.
@@ -233,10 +233,9 @@ module Legion
               shape[:properties][:review_requirement] = fields(kind:     string(values: %w[none independent_challenge]),
                                                                claim:    string.merge(maxLength: limits[:max_value_bytes]),
                                                                evidence: string.merge(maxLength: limits[:max_evidence_bytes]))
-              shape[:properties][:deliverable_requirement] = fields(
-                format: string(values: APPROACHES + ['none']), evidence: string,
-                criteria: list(items: string.merge(maxLength: limits[:max_value_bytes]), limit: limits[:max_items])
-              )
+              product = fields(format: string(values: APPROACHES), evidence: string,
+                               criteria: list(items: string.merge(maxLength: limits[:max_value_bytes]), limit: limits[:max_items]))
+              shape[:properties][:deliverable_requirement] = list(items: product, limit: 1)
               shape
             end
 

@@ -8,6 +8,8 @@ module Legion
           # A proposed challenge is a constraint on one request. Only a
           # separate vote can admit it. It never grants access to a reviewer.
           module ReviewRequirements
+            EMPTY_PRODUCT = { format: 'none', criteria: [].freeze, evidence: '' }.freeze
+
             private
 
             # Two proposed edits are not evidence of a shared assignment.
@@ -78,16 +80,28 @@ module Legion
               subjects.one? && subjects.first[:source] == 'explicit'
             end
 
+            # New proposals either abstain or name one product. Keep the
+            # earlier object shape for callers already holding a proposal.
+            def unpack_product!(item)
+              proposed = item[:deliverable_requirement]
+              return true unless proposed.is_a?(Array)
+
+              unless proposed.empty?
+                return false unless proposed.size == 1 && proposed.first.is_a?(Hash)
+                return false unless Contract::APPROACHES.include?(field(proposed.first, :format))
+              end
+
+              item[:deliverable_requirement] = proposed.first || EMPTY_PRODUCT
+              true
+            end
+
             # A requested product belongs to one durable need. It cannot set
             # a style choice or authorize an action on the person's behalf.
             def qualify_deliverable!(item)
               proposed = record(item[:deliverable_requirement], %i[format criteria evidence])
               return false unless proposed
 
-              if proposed == { format: 'none', criteria: [], evidence: '' }
-                item.delete(:deliverable_requirement)
-                return true
-              end
+              return omit_unrequested_product(item, proposed) if proposed[:format] == 'none'
 
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
               return false unless item[:kind] == 'need' && item[:scope] != 'turn' && explicit_work?(item, limits)
@@ -115,6 +129,46 @@ module Legion
               return false unless topic.is_a?(String) && safe_label?(topic, Legion::Extensions::Agentic::Language.settings[:partner][:max_topic_bytes])
 
               (reference_terms(topic) - @reference_ignored).intersect?(reference_terms(proof))
+            end
+
+            # Earlier interpreters sometimes echoed the statement into an
+            # unused format field. An actual product or a named requirement
+            # can never be dropped by treating that field as an abstention.
+            def omit_unrequested_product(item, proposed)
+              return false unless proposed == EMPTY_PRODUCT || redundant_product?(item, proposed)
+
+              item.delete(:deliverable_requirement)
+              true
+            end
+
+            def redundant_product?(item, proposed)
+              return false unless item[:source] == 'explicit' && %w[standing project].include?(item[:scope])
+              return false if item[:evidence_requirement] || item[:review_requirement] || ![nil, ''].include?(item[:approach])
+
+              if %w[preference interest].include?(item[:kind])
+                return false unless item[:action] == 'assert' || current_condition_target?(reference(item[:ref]))
+
+                return %w[assert correct forget].include?(item[:action]) && proposed[:criteria] == [] && proposed[:evidence] == item[:evidence]
+              end
+
+              redundant_criteria?(item, proposed)
+            end
+
+            def redundant_criteria?(item, proposed)
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
+              return false unless item[:kind] == 'need' && item[:action] == 'assert' && item[:ref] == '' && explicit_work?(item, limits)
+
+              @qualified_work = true
+              return false unless evidence?(item.merge(kind: 'question')) && evidence?(proposed.merge(kind: 'question'))
+              return false if denied?(proposed[:evidence])
+              return false unless source_statement(item[:evidence]).include?(proposed[:evidence])
+
+              criteria = current_criteria(proposed[:criteria], limits)
+              return false unless criteria&.any? && criteria == proposed[:criteria]
+              return false unless criteria.all? { |part| named_in?(part, item[:evidence], phrase: true) }
+
+              item[:pending_condition] = proposed
+              true
             end
 
             def adjacent_request?(prior, citation, proof)

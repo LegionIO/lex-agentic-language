@@ -423,15 +423,36 @@ If the model presents a detail of sourced work as a separate ongoing need,
 the reviewer must find independent evidence for that second request before
 it can become a goal.
 
+### Standing requirements
+
+For a recurring test, a person might require at most 3 rejected records
+per 1,000. Keep that requirement on the explicit need. It does not specify
+a product or grant an operation. Quantities in the proposed value must
+match the original evidence in order, including signs and decimal marks.
+When a correction quotes the old limit, the resolved prior must account
+for those figures. An unrelated record cannot supply them.
+
+The reviewer checks the direction, denominator, units, duration and
+exceptions on the same ballot as other pending decisions. A quantified
+statement may require a review when it is the only candidate. An ordinary
+unquantified observation retains its existing path.
+
 ### A product requested for one need
 
-The model can propose `deliverable_requirement` with a `format`, exact
-`criteria` from the current turn and an `evidence` quote. Use `checklist`,
-`comparison`, `draft` or `diagnostic_questions` for a requested format.
-Use `none` with empty criteria and evidence to abstain. The reviewer checks
-all conditions on the explicit need. Unquoted paraphrases cannot become
-criteria. The accepted format and criteria apply only to that work and
-leave general preferences unchanged.
+Generated `deliverable_requirement` is an empty array for no requested
+product or an array containing one object with `format`, exact `criteria`
+from the current turn and an `evidence` quote. Use `checklist`, `comparison`,
+`draft` or `diagnostic_questions` for a requested format. The reviewer checks
+all conditions on the explicit need. Only the approved format and literal
+criteria reach the stored object. They leave general preferences unchanged.
+
+The reader also accepts earlier objects. A format of `none` normally has
+empty criteria and evidence. For a preference or interest, an exact copy
+of its evidence with no criteria is redundant. For a new need, every
+criterion must repeat part of the same current statement and the separate
+quote must belong to that statement. The reviewer must confirm that no
+product or proof obligation was lost. Contradictory or unsupported work
+stays withheld.
 
 For qualified work, `evidence_by_requirement` supplies the reviewer with
 each verified source, challenge and product quote alongside the claim.
