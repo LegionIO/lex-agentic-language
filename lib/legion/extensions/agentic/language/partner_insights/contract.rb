@@ -52,7 +52,9 @@ module Legion
               requiring proof, preserve that constraint even in follow-ups. Quote the deliverable
               in concept.evidence and proof request in evidence_requirement.evidence. Copy the exact
               source phrase from the latter. Use scope item for each check, work for the whole result.
-              List all required document names verbatim from human or verified recent human turns.
+              List each required document separately in references, verbatim from human or verified
+              human turns. A one-time sourced need uses turn and assert. A claim to test or a request
+              for critique belongs in the work description, never in source or references.
               Never infer filenames, permissions or findings. Without a requirement use scope none,
               empty source and evidence strings and references [].
               Only a directly preferred work product sets approach. Cite the entire contrast. Respect
@@ -73,8 +75,8 @@ module Legion
               Identify what to inspect or compare and the observable result that would settle the issue.
               For evidence-based work, test a concrete claim against its source and identify what remains unknown.
               Do not ask the person for a check. Never assume the answer, prescribe tools or echo the request.
-              Quote the exact current concern in direction.evidence. Cite an applicable prior.ref
-              only if it sharpens the check. Keep it self-contained. Select relevant_ids separately.
+              Quote the exact current concern in direction.evidence. Leave ref empty for a check
+              grounded in this turn alone. Use prior.ref only when needed. Select relevant_ids separately.
               Only add a countercheck for a distinct diagnostic risk. Both checks together must fit
               the concept value limit. For no useful grounded check leave all four strings empty.
             PROMPT

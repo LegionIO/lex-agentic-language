@@ -352,6 +352,13 @@ Use `reader.reviewed[:direction]` only for the originating turn. An absent check
 
 Both questions together must fit `max_value_bytes`. A proposed method may introduce new diagnostic terms. When ordinary lexical support is insufficient, the reviewer must independently support it. The reader abstains if no review was already needed.
 
+For a one-time sourced task, Language can attach the named documents to a
+question about that same task. The complete question and document names
+must fit the same budget. An existing review must approve them together.
+The same rule applies to questions about whether a named subject previously
+executed. A request to perform an operation stays excluded. The one-time
+task creates no standing need or preference.
+
 ### Evidence for prepared work
 
 Every generated concept has an evidence decision. An absent requirement
@@ -377,6 +384,19 @@ an existing need uses `correct`, the matching prior alias, empty topic
 and value, and the same evidence quote on the concept and requirement.
 The host preserves the existing work description. A new explicit need
 with grounded sources does not require another model call on its own.
+
+When `references` is empty and the source explicitly lists document names,
+the reader checks each name in the human quotation. A comma-separated
+proposal can match a different connective only if the complete ordered list
+appears in that single quotation. The stored source keeps the person's
+wording. An incomplete list, a path fragment or an unsupported requirement
+withholds the qualified need. The debug log records
+`reason=invalid_evidence_requirement` without the text.
+
+Keep a claim to test or a request for critique in the work description.
+If the model presents a detail of sourced work as a separate ongoing need,
+the reviewer must find independent evidence for that second request before
+it can become a goal.
 
 An exact repeat of a verified assistant sentence alone cannot rate a goal
 as helpful or unhelpful. An independent comment about the same work can

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.32] - 2026-12-24
+
+### Fixed
+- Preserve a supported question about past execution and its named sources for the current reply after independent review. Keep one-time work out of durable knowledge.
+- Retain each named document when a proposal reformats the same ordered list from one human quotation. Reject invalid requirements with a reason that omits the source text.
+- Require separate evidence before treating a detail of sourced work as another ongoing need. Keep claims to test distinct from sources to consult.
+
 ## [0.1.31] - 2026-12-24
 
 ### Added

@@ -143,6 +143,7 @@ module Legion
           def interpret(result:, **)
             @reviewer = nil
             @evidence = {}
+            @qualified_work = false
             limits = eligible_limits
             return neutral unless limits
             return neutral unless @request_fits || request
@@ -160,11 +161,11 @@ module Legion
             end
 
             turn = answer ? neutral : grounded_turn(data, limits)
-            direction = grounded_direction(data[:direction], limits)
+            direction = grounded_direction(data[:direction], limits, work: take_turn_work!(turn))
             reviewer = Legion::Extensions::Agentic::Language::PartnerReview.new(
               human: @human, turn: turn, evidence: @evidence, prior: @references.values, previous_response: @previous,
               project_context: @project_context, clarification: answer, delivered_question: @clarification&.dig(:question),
-              direction: direction, work_request: requested_work(data[:work_request], turn)
+              direction: direction, work_request: requested_work(data[:work_request], turn), qualified_work: @qualified_work
             )
             @evidence.clear
             return neutral unless current_settings?(Legion::Extensions::Agentic::Language.settings[:partner])
@@ -588,7 +589,11 @@ module Legion
             optional = %i[approach evidence_requirement].select { |name| raw.key?(name) || raw.key?(name.to_s) }
             item = record(raw, CONCEPT_FIELDS + optional)
             return unless item
-            return if item.key?(:evidence_requirement) && !qualify_work!(item)
+
+            if item.key?(:evidence_requirement) && !qualify_work!(item)
+              log.debug 'action=partner_interpretation status=withheld reason=invalid_evidence_requirement'
+              return
+            end
             if optional.include?(:approach) && item[:approach] != '' && !Legion::Extensions::Agentic::Language::PartnerInsights::Contract::APPROACHES.include?(item[:approach])
               return
             end

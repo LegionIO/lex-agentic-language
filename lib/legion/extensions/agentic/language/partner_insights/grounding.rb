@@ -131,14 +131,14 @@ module Legion
 
             # A one-turn check is an aid to the answering model. It never
             # becomes a partner fact, evidence of success or a tool request.
-            def grounded_direction(raw, limits)
+            def grounded_direction(raw, limits, work: [])
               item = record(raw, %i[check countercheck evidence ref])
               return unless item && evidence?(item.merge(kind: 'question'))
               return if control_turn?
 
               if item[:ref] != ''
-                prior = reference(item[:ref])
-                return unless prior && prior[:source] && relevant_references([item[:ref]]) == [prior]
+                prior = relevant_references([item[:ref]]).first
+                return unless prior&.dig(:source)
               end
               quote = item[:evidence]
               anchors = [quote]
@@ -147,8 +147,15 @@ module Legion
               status = check_support(check, anchors, limits)
               return unless status
 
+              if work.any?
+                check = sourced_check(check, quote, work, limits)
+                return unless check
+
+                status = :review
+              end
+
               other = item[:countercheck]
-              return unless other == '' || safe_check?(other, limits)
+              return unless other == '' || check_form(other, limits) == :grounded
 
               other = nil unless distinct_countercheck?(other, check, anchors, limits)
               { check: check, countercheck: other, ref: prior&.fetch(:id), evidence: quote,
@@ -161,20 +168,32 @@ module Legion
               (reference_terms(text) - reference_terms(check)).any? && check_support(text, anchors, limits) == :grounded
             end
 
-            def safe_check?(text, limits)
-              return false unless safe_label?(text, limits[:max_value_bytes], check: true) && text.strip == text
+            def check_form(text, limits, quote: nil)
+              return unless safe_label?(text, limits[:max_value_bytes], check: true) && text.strip == text
 
               question = text.delete_prefix('¿')
-              return false unless question.scan(QUESTIONS).one? && question[-1].match?(QUESTIONS)
+              return unless question.scan(QUESTIONS).one? && question[-1].match?(QUESTIONS)
+              return if question.match?(/[!;:。！；：]|\.\s/)
 
-              !question.match?(/[!;:。！；：]|\.\s/) && !question.unicode_normalize(:nfkc).match?(ACTION_REQUEST)
+              action = question.unicode_normalize(:nfkc).match(ACTION_REQUEST)
+              return :grounded unless action
+
+              # A question can test an earlier event without requesting it.
+              # Its subject must occur in the cited concern. Never pass a
+              # second operation, or accept this distinction without review.
+              return unless quote && action[0].casecmp?('executed') && !action.post_match.match?(ACTION_REQUEST)
+
+              subject = action.pre_match[/\b([\p{L}\p{M}\p{N}_-]+)\s+(?:has|have|had|was|were|never|already|previously)\s+\z/i, 1]
+              subject ||= action.pre_match[/\A(?:was|were|has|have|had)\s+(?:[\p{L}\p{M}\p{N}_-]+\s+)*([\p{L}\p{M}\p{N}_-]+)\s+\z/i, 1]
+              :review if subject && reference_terms(subject).intersect?(reference_terms(quote) - @reference_ignored)
             end
 
             def check_support(text, anchors, limits)
-              return unless safe_check?(text, limits)
+              form = check_form(text, limits, quote: anchors.first)
+              return unless form
               return if copied?(text, @human) || (@previous && copied?(text, @previous)) || @recent&.repeats?(text: text)
               return unless (text.scan(/\p{N}+/) - anchors.join(' ').scan(/\p{N}+/)).empty?
-              return :grounded if supported_query?(text, anchors) && check_coverage?(text, anchors, limits)
+              return form if supported_query?(text, anchors) && check_coverage?(text, anchors, limits)
 
               :review if reviewable_check?(text, anchors, limits)
             end

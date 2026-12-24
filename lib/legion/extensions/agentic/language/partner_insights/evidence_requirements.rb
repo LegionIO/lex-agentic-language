@@ -9,6 +9,7 @@ module Legion
           # A reference is a label, never permission to open a source.
           module EvidenceRequirements
             EVIDENCE_FOCI = %w[sources evidence].freeze
+            DOCUMENT = /(?<![\p{L}\p{N}_-])[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)+/
 
             private
 
@@ -24,10 +25,14 @@ module Legion
 
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
               return false unless explicit_work?(item, limits)
+
+              # A detail of this task must not silently become an independent
+              # need, especially when the proof request itself is malformed.
+              @qualified_work = true
               return false unless evidence?(requirement.merge(kind: 'question'))
               return false if denied?(requirement[:evidence])
               return false unless admissible_name?(requirement[:source], limits[:max_topic_bytes])
-              return false unless named_in?(requirement[:source], requirement[:evidence], phrase: true) && requirement[:evidence] != requirement[:source]
+              return false unless cited_source!(requirement, limits)
               return false unless grounded_sources?(requirement, limits)
               return false if source_revision?(item) && item[:evidence] != requirement[:evidence]
 
@@ -39,8 +44,67 @@ module Legion
               confidence = item[:confidence]
               return false unless confidence.is_a?(Numeric) && confidence.real? && confidence >= limits[:min_action_confidence]
 
-              item[:source] == 'explicit' && %w[standing project].include?(item[:scope]) &&
-                %w[assert correct].include?(item[:action]) && %w[need opportunity].include?(item[:kind])
+              return false unless item[:source] == 'explicit'
+              return item[:kind] == 'need' && item[:action] == 'assert' && item[:ref] == '' if item[:scope] == 'turn'
+
+              %w[standing project].include?(item[:scope]) && %w[assert correct].include?(item[:action]) && %w[need opportunity].include?(item[:kind])
+            end
+
+            # A formatter may replace the connective between filenames with
+            # a comma. Retain only the original contiguous human wording.
+            def cited_source!(requirement, limits)
+              source = requirement[:source]
+              proof = requirement[:evidence]
+              names = source.scan(DOCUMENT).grep(/\.\p{L}[\p{L}\p{M}\p{N}_-]*\z/)
+              unless named_in?(source, proof, phrase: true)
+                source = literal_list(source, names, proof, limits)
+                return false unless source
+
+                requirement[:source] = source
+              end
+              return false if proof == source
+              return true if names.empty?
+
+              separators = source.gsub(DOCUMENT, ' ')
+              return false if separators.match?(Legion::Extensions::Agentic::Language::PartnerReview::NEGATION)
+
+              labels = requirement[:references]
+              return false unless labels.is_a?(Array) && (labels.empty? || (names - labels).empty?)
+              return false if labels.empty? && reference_terms(separators).any?
+
+              requirement[:references] = names if labels.empty?
+              names.all? { |name| named_in?(name, proof) }
+            end
+
+            def literal_list(source, names, proof, limits)
+              return unless names.size >= 2 && source.gsub(DOCUMENT, '').match?(/\A[[:space:],،、]+\z/)
+              return unless proof.scan(DOCUMENT) == names
+
+              literal = proof[proof.index(names.first)...(proof.rindex(names.last) + names.last.length)]
+              return unless admissible_name?(literal, limits[:max_topic_bytes]) && named_in?(literal, proof, phrase: true)
+
+              literal if reference_terms(literal.gsub(DOCUMENT, ' ')).empty?
+            end
+
+            # One-off requirements can qualify an independently reviewed
+            # check, but never cross the boundary into partner knowledge.
+            def take_turn_work!(turn)
+              work, rest = turn[:concepts].partition { |row| row[:scope] == 'turn' && row[:evidence_requirement] }
+              turn[:concepts] = rest
+              work
+            end
+
+            def sourced_check(check, quote, work, limits)
+              return unless work.one?
+
+              subject = reference_terms(@evidence.fetch(work.first)) & reference_terms(quote)
+              return unless (subject - @reference_ignored).intersect?(reference_terms(check))
+
+              names = work.first.dig(:evidence_requirement, :references)
+              return unless names.any? && names.all? { |name| name.scan(DOCUMENT) == [name] && named_in?(name, @human) }
+
+              text = "(#{names.join(', ')}) #{check}"
+              text if safe_label?(text, limits[:max_value_bytes], check: true)
             end
 
             def admissible_name?(text, limit)
@@ -123,12 +187,11 @@ module Legion
               signals = Legion::Extensions::Agentic::Language::PartnerSignals.extract(content: @human)[:signals]
               return true if signals.any? { |row| EVIDENCE_FOCI.include?(row[:focus]) }
 
-              document = /(?<![\p{L}\p{N}_-])[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+/
-              return true if @human.match?(document) && best_matches(prior, @human, review: true).one?
+              return true if @human.match?(DOCUMENT) && best_matches(prior, @human, review: true).one?
 
               query = reference_terms(@human) - @reference_ignored
               @recent&.human_match? do |text|
-                text.scan(document).any? { |label| reference_terms(label).intersect?(query) }
+                text.scan(DOCUMENT).any? { |label| reference_terms(label).intersect?(query) }
               end
             end
           end

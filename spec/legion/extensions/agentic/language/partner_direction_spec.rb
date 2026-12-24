@@ -141,6 +141,121 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
     end
   end
 
+  context 'when one current task requires source evidence' do
+    let(:request_text) { 'I need a short checklist for this completed transfer.' }
+    let(:statement) { 'The claim is that a completed transfer proves the worker finished the job.' }
+    let(:names) { %w[transfer-guide.md audit.md] }
+    let(:sources) { names.join(' and ') }
+    let(:proof) { "Use #{sources} as primary sources." }
+    let(:ask) { 'What should I verify first?' }
+    let(:current) { [request_text, statement, proof, ask].join(' ') }
+    let(:primary) { 'Can the transfer record show a completed transfer while the worker never executed?' }
+    let(:linked) { prior.merge(topic: 'transfer', value: 'Independent record for each transfer') }
+    let(:claim) do
+      { kind: 'need', action: 'assert', ref: '', topic: 'transfer', value: 'Checklist of transfer evidence',
+        confidence: 0.95, source: 'explicit', scope: 'turn', evidence: request_text, cues: [],
+        evidence_requirement: { evidence: proof, source: sources, scope: 'work', references: [] } }
+    end
+    let(:signal) { { kind: 'question', domain: 'general', focus: 'verification', alternative: '', scope: 'turn', evidence: ask } }
+
+    def inspect_check(test: primary, ref: 'p1', claims: [claim], context: [linked], dialogue: current, observed: statement, signals: [signal])
+      proposal = { check: test, countercheck: '', ref: ref, evidence: observed }
+      interpret(content: dialogue, direction: proposal, prior: context, proposals: turn.merge(concepts: claims, signals: signals))
+    end
+
+    def verdict(view, accept: true)
+      rows = Array(view.review_request&.dig(:input, :candidates))
+      votes = rows.map { |item| { ref: item[:ref], supported: item[:group] == 'direction' ? accept : true } }
+      view.reviewed(result: { checks: votes })
+    end
+
+    it 'subjects the exact past-execution question and both document labels to an independent vote' do
+      view = inspect_check
+      rows = view.review_request.fetch(:input).fetch(:candidates)
+      expect(rows.map { |item| item[:group] }).to eq(%w[signals direction])
+      proposed = rows.last.dig(:proposal, :check)
+      expect(proposed).to end_with(primary)
+      expect(proposed).to include(*names)
+      expect(rows.last[:evidence]).to eq(statement)
+      expect(rows.last[:prior]).to eq(linked.slice(:kind, :topic, :value, :scope))
+      expect(view.reviewed).not_to have_key(:direction)
+      expect(verdict(view, accept: false)).not_to have_key(:direction)
+      accepted = verdict(view)
+      expect(accepted).to include(concepts: [], preferences: [], direction: { check: proposed, ref: linked[:id], countercheck: nil })
+      expect(accepted.inspect).not_to include(request_text, proof)
+      expect(verdict(inspect_check(ref: '', context: [])).dig(:direction, :check)).to eq(proposed)
+    end
+
+    it 'never turns a one-time claim into a durable need or starts a review for its optional check' do
+      view = inspect_check(signals: [])
+      expect(view.review_request).to be_nil
+      expect(view.reviewed[:concepts]).to be_empty
+      expect(view.reviewed).not_to have_key(:direction)
+      expect(verdict(inspect_check(context: []))).not_to have_key(:direction)
+      expect(verdict(inspect_check(context: [prior]))).not_to have_key(:direction)
+      expect(verdict(inspect_check(context: [linked.merge(held: true)]))).not_to have_key(:direction)
+      bad = claim.merge(action: 'support', scope: 'standing', ref: 'p1')
+      expect(verdict(inspect_check(claims: [claim, bad]))[:concepts]).to be_empty
+    end
+
+    it 'rejects an action, an unsupported actor or a second instruction even with a positive vote' do
+      ['Can the worker execute the completed transfer again?', 'Should the transfer be executed by the worker?',
+       'Can we have the worker executed now?', 'Can you ensure the completed transfer is never executed?',
+       'Does the completed transfer mean the unrelated service never executed?',
+       'Can we send the transfer record if the worker never executed?',
+       'If the worker never executed, can we delete the completed transfer?',
+       'Should the completed transfer be approved if the worker never executed?',
+       'Can the completed transfer record prove the worker never executed 48 jobs?'].each do |check|
+        expect(verdict(inspect_check(test: check))).not_to have_key(:direction), check
+      end
+    end
+
+    it 'keeps a separate historical observation reviewable without requiring documents' do
+      ['Which record shows that the worker previously executed the completed transfer?',
+       'Was the completed transfer executed before the worker finished?'].each do |history|
+        expect(verdict(inspect_check(test: history, claims: [], ref: '')).dig(:direction, :check)).to eq(history)
+        expect(inspect_check(test: history, claims: [], ref: '', signals: []).reviewed).not_to have_key(:direction)
+      end
+    end
+
+    it 'rejects source labels from another task or more than one possible deliverable' do
+      text = 'I need a packing inventory for my trip.'
+      item = claim.merge(topic: 'packing', value: 'Trip packing inventory', evidence: text)
+      [[item], [claim, item]].each do |work|
+        view = inspect_check(claims: work, dialogue: "#{text} #{current}")
+        expect(verdict(view)).not_to have_key(:direction)
+        expect(view.reviewed[:concepts]).to be_empty
+      end
+    end
+
+    it 'never clips a required source or question to fit the remaining budget' do
+      bytes = "(#{names.join(', ')}) #{primary}".bytesize
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: { max_value_bytes: bytes - 1 } } } }) do
+        expect(verdict(inspect_check)).not_to have_key(:direction)
+      end
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: { max_value_bytes: bytes } } } }) do
+        expect(verdict(inspect_check).dig(:direction, :check)).to end_with(primary)
+      end
+    end
+
+    it 'preserves another language and rejects a request to perform the operation' do
+      text = 'Necesito una lista del envío completado.'
+      evidence = 'El envío completado no garantiza que la tarea terminó.'
+      labels = 'Use envío.md y control.md como fuentes.'
+      inquiry = '¿Qué se puede verificar?'
+      subject = claim.merge(topic: 'envío', value: 'Lista de verificación del envío', evidence: text,
+                            evidence_requirement: { source: 'envío.md, control.md', scope: 'item', evidence: labels, references: [] })
+      options = { ref: '', context: [], claims: [subject], observed: evidence, dialogue: [text, evidence, labels, inquiry].join(' '),
+                  signals: [signal.merge(evidence: inquiry)] }
+      question = '¿Puede un registro del envío completado demostrar que la tarea terminó sin errores?'
+      accepted = verdict(inspect_check(test: question, **options))
+      expect(accepted[:concepts]).to be_empty
+      expect(accepted.dig(:direction, :check)).to include('envío.md', 'control.md', question)
+      action = '¿Debemos ejecutar la tarea del envío completado otra vez?'
+      expect(verdict(inspect_check(test: action, **options))).not_to have_key(:direction)
+    end
+  end
+
   it 'leaves an ordinary linked question eligible for a job and preserves immediate changes' do
     reader = described_class.new(content: human, prior: [prior], previous_response: 'Check the earlier reader.')
     expect(reader.requires_current_reply?).to be(false)

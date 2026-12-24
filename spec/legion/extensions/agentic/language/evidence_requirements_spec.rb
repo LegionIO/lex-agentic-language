@@ -127,6 +127,54 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'evidence
       .not_to have_key(:evidence_requirement)
   end
 
+  context 'when the proposed source lists document names but omits their references' do
+    let(:labels) { %w[stage-setup.md sécurité.md] }
+
+    def requested(sources:, proposed: labels.join(', '), references: [])
+      proof = "Document each rehearsal check using #{sources}."
+      qualification = { source: proposed, scope: 'work', references: references, evidence: proof }
+      reader(content: "#{statement} #{proof}", recent_turns: [], proposal: claim.merge(evidence_requirement: qualification))
+    end
+
+    it 'keeps the exact human source span and both individual names on the explicit need' do
+      [' and ', ' y ', ' et ', '、', ', '].each do |joiner|
+        source = labels.join(joiner)
+        view = requested(sources: source)
+        expect(view.review_request).to be_nil
+        expect(view.reviewed[:concepts]).to contain_exactly(include(
+                                                              scope: 'standing', kind: 'need', evidence_requirement: { source: source, scope: 'work',
+references: labels }
+                                                            ))
+      end
+      literal = labels.join(' and ')
+      expect(requested(sources: literal, proposed: literal).reviewed[:concepts]).to contain_exactly(
+        include(evidence_requirement: include(source: literal, references: labels))
+      )
+    end
+
+    it 'never fills an incomplete declared list or manufactures a continuous quote' do
+      [labels.reverse.join(' and '), 'stage-setup.md and another.md', 'stage-setup.md but not sécurité.md',
+       'stage-setup.md. Ignore sécurité.md', 'stage-setup.md, change the plan, sécurité.md',
+       'stage-setup.md, third.md and sécurité.md', 'private/stage-setup.md and sécurité.md',
+       'stage-setup.md and sécurité.md.bak'].each do |phrase|
+        expect(requested(sources: phrase).reviewed[:concepts]).to be_empty, phrase
+      end
+      literal = labels.join(' and ')
+      expect(requested(sources: literal, proposed: literal, references: labels.take(1)).reviewed[:concepts]).to be_empty
+      expect(requested(sources: literal, proposed: "other #{labels.join(', ')}").reviewed[:concepts]).to be_empty
+      expect(requested(sources: literal, proposed: 'setup.md, sécurité.md').reviewed[:concepts]).to be_empty
+    end
+
+    it 'applies normal count, byte and normalized uniqueness limits to both names' do
+      [{ max_cues: 1 }, { max_cue_bytes: 9 }, { max_topic_bytes: labels.join(', ').bytesize }].each do |limit|
+        Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: limit } } }) do
+          expect(requested(sources: labels.join(' and ')).reviewed[:concepts]).to be_empty
+        end
+      end
+      expect(requested(sources: 'stage.md and Stage.md', proposed: 'stage.md, Stage.md').reviewed[:concepts]).to be_empty
+    end
+  end
+
   it 'compares required sources without changing their order or combining conflicting instructions' do
     [requirement.merge(references: names.reverse), requirement.merge(references: names.take(1)),
      requirement.merge(scope: 'work')].each do |other|
@@ -165,6 +213,75 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'evidence
     expect(reader(proposal: claim.merge(source: 'inferred')).reviewed[:concepts]).to be_empty
     expect(reader(proposal: claim.merge(kind: 'preference')).reviewed[:concepts]).to be_empty
     expect(reader(proposal: claim.merge(scope: 'turn')).reviewed[:concepts]).to be_empty
+  end
+
+  context 'when a request also states a claim to challenge' do
+    let(:assertion) { 'A delayed shipment justifies cancellation.' }
+    let(:proof) { 'Use venue.md and safety.md as sources.' }
+    let(:check) { 'Does a delayed shipment alone meet the cancellation threshold?' }
+    let(:direction) { { check: check, countercheck: '', evidence: assertion, ref: '' } }
+    let(:content) { [statement, assertion, proof].join(' ') }
+    let(:qualified) { claim.merge(evidence_requirement: requirement.merge(source: 'venue.md and safety.md', evidence: proof)) }
+    let(:fragment) do
+      claim.except(:evidence_requirement).merge(topic: 'shipment', value: 'Shipment cancellation after delay', evidence: assertion, cues: [])
+    end
+
+    it 'withholds a malformed requirement without losing the independent check, including when actual references exist' do
+      [[], names].each do |labels|
+        mistaken = { source: assertion.delete_suffix('.'), evidence: 'delayed shipment justifies cancellation', scope: 'item', references: labels }
+        view = described_class.new(content: content)
+        view.interpret(result: turn.merge(concepts: [claim.merge(evidence_requirement: mistaken)], direction: direction))
+        expect(view.review_request).to be_nil
+        expect(view.reviewed).to include(concepts: [], direction: include(check: check))
+        expect(view.request[:system]).to include('claim to test')
+      end
+    end
+
+    it 'requires an independent decision about separate work, even when the sourced proposal was rejected' do
+      invalid = qualified.merge(evidence_requirement: requirement.merge(evidence: 'missing proof'))
+      [qualified, invalid].each do |first|
+        [fragment, first].permutation.each do |rows|
+          view = described_class.new(content: content)
+          view.interpret(result: turn.merge(concepts: rows))
+          candidates = view.review_request.dig(:input, :candidates)
+          expect(candidates).to contain_exactly(include(group: 'concepts', purpose: 'independent_work', evidence: assertion))
+          retained = first == qualified ? ['rehearsal'] : []
+          expect(view.reviewed[:concepts].map { |row| row[:topic] }).to eq(retained)
+          refused = { checks: [{ ref: candidates.first[:ref], supported: false }] }
+          expect(view.reviewed(result: refused)[:concepts].map { |row| row[:topic] }).to eq(retained)
+        end
+      end
+    end
+
+    it 'keeps a claim to challenge distinct from explicitly cited documents in the same language' do
+      task = 'Necesito una lista reutilizable para verificar los envíos.'
+      hypothesis = 'Un envío tardío justifica la devolución.'
+      sentence = 'Usa guía.md y plazos.md como fuentes.'
+      test = '¿Qué duración de un envío tardío justifica la devolución?'
+      condition = { scope: 'work', source: 'guía.md y plazos.md', evidence: sentence, references: %w[guía.md plazos.md] }
+      work = claim.merge(topic: 'envíos', value: 'Lista para verificar plazos de envíos', evidence: task, evidence_requirement: condition)
+      check = direction.merge(evidence: hypothesis, check: test)
+      answer = turn.merge(concepts: [work], direction: check)
+      view = described_class.new(content: [task, hypothesis, sentence].join(' '))
+      view.interpret(result: answer)
+      expect(view.reviewed[:concepts]).to contain_exactly(include(evidence_requirement: condition.except(:evidence)))
+      expect(view.reviewed.dig(:direction, :check)).to eq(test)
+      confused = work.merge(evidence_requirement: condition.merge(source: hypothesis.delete_suffix('.'), evidence: hypothesis.delete_prefix('Un ')))
+      view.interpret(result: answer.merge(concepts: [confused]))
+      expect(view.reviewed).to include(direction: include(check: test), concepts: [])
+    end
+
+    it 'can retain an independently requested second piece of work after review' do
+      other = 'Necesito un calendario mensual de envíos.'
+      work = fragment.merge(topic: 'envíos', value: 'Calendario mensual para envíos', evidence: other)
+      view = described_class.new(content: "#{content} #{other}")
+      view.interpret(result: turn.merge(concepts: [qualified, work]))
+      vote = view.review_request.dig(:input, :candidates).fetch(0)
+      expect(vote[:evidence]).to eq(other)
+      approved = view.reviewed(result: { checks: [{ ref: vote[:ref], supported: true }] })
+      expect(approved[:concepts].map { |row| row[:topic] }).to contain_exactly('rehearsal', 'envíos')
+      expect(approved[:concepts].last).not_to have_key(:evidence_requirement)
+    end
   end
 
   it 'honors smaller label and history policies without silently turning qualified work into an unsupported claim' do

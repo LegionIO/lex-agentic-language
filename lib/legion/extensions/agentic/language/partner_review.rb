@@ -52,6 +52,8 @@ module Legion
             Accept only a concrete, useful way to verify the current concern, distinct from repeating
             the request. Reject invented premises, unrelated constraints, instructions to act, claims
             about the person, requests for permission and questions directed back to the person.
+            Distinguish evidence of a past event from a request to cause it. Each named source must be
+            required for this specific check. A reference grants no access and proves no finding.
           PROMPT
 
           WORK_REQUEST = <<~PROMPT
@@ -85,6 +87,13 @@ module Legion
             Dates, wording and counts may differ. Reject changes of context or requirement, contradictions,
             one-time requests, reminders, mentions, generic assent and echoes of the assistant's suggestion.
           PROMPT
+
+          INDEPENDENT_WORK = <<~PROMPT
+            For independent_work require evidence of a separate lasting need in the cited words.
+            Reject a premise, condition, step, claim to test or other detail of the requested work.
+            Do not approve a second version that omits required evidence.
+          PROMPT
+          PURPOSES = { 'corroboration' => CORROBORATION, 'independent_work' => INDEPENDENT_WORK }.freeze
 
           CLARIFICATION = <<~PROMPT
             The delivered question asks whether to %<use>s.
@@ -130,6 +139,7 @@ module Legion
 
             @human = human.dup.freeze
             @project_context = project_context == true
+            @qualified_work = context[:qualified_work] == true
             @nonce = SecureRandom.hex(4)
             if clarification
               nominate_answer(clarification: clarification, prior: prior, limits: limits)
@@ -275,7 +285,7 @@ module Legion
             sections << APPROACH if groups.include?(:approach)
             sections << CHANGES if items.any? { |item| item[:group] == :concepts && item[:row][:action] != 'assert' }
             sections << BENEFIT if kinds.include?('goal')
-            sections << CORROBORATION if items.any? { |item| item[:request][:purpose] == 'corroboration' }
+            sections.concat(items.filter_map { |item| PURPOSES[item[:request][:purpose]] }.uniq)
             sections.join
           end
 
@@ -352,6 +362,8 @@ module Legion
             return if evidence.is_a?(String) && evidence.bytesize > Legion::Extensions::Agentic::Language.settings[:partner][:max_evidence_bytes]
 
             claim = row.except(:approach)
+            return nominate(group, claim, evidence, prior, previous, independent: true) if independent_work?(claim)
+
             if row[:ref].nil? && row[:action] == 'assert'
               @base[:concepts] << copy(claim)
             else
@@ -360,6 +372,11 @@ module Legion
             return unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.approach_candidate?(item: row)
 
             nominate(:approach, row, evidence, prior, previous)
+          end
+
+          def independent_work?(claim)
+            @qualified_work && !claim[:evidence_requirement] && claim[:ref].nil? && claim[:action] == 'assert' &&
+              claim[:source] == 'explicit' && claim[:scope] != 'turn' && %w[need opportunity].include?(claim[:kind])
           end
 
           def bounded_concept?(row)
@@ -391,11 +408,13 @@ module Legion
             end
           end
 
-          def nominate(group, row, evidence, prior, previous)
+          def nominate(group, row, evidence, prior, previous, independent: false)
             @nominations += 1
             evidence = cited_text(group, evidence)
             return unless evidence
-            return if affirmative?(group, row) && negated?(evidence, corroborating: group == :concepts && row[:action] == 'assert')
+
+            corroboration = group == :concepts && row[:action] == 'assert' && !independent
+            return if affirmative?(group, row) && negated?(evidence, corroborating: corroboration)
 
             ref = "c#{@candidates.size + 1}-#{@nonce}"
             fields = case group
@@ -404,7 +423,9 @@ module Legion
                      else FIELDS.fetch(group)
                      end
             request = { ref: ref, group: group.to_s, proposal: row.slice(*fields), evidence: evidence }
-            if %i[concepts clarification].include?(group) || (group == :approach && row[:ref])
+            if independent
+              request[:purpose] = 'independent_work'
+            elsif %i[concepts clarification].include?(group) || (group == :approach && row[:ref])
               context = prior_context(row, prior, previous)
               return unless context
 

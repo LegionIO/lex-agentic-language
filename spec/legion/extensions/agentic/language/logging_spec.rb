@@ -23,6 +23,18 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'decision logging' do
     events.select { |severity, _| severity == level }.map { |_, message| message }
   end
 
+  it 'explains a withheld source condition without logging the claim, source or quotation' do
+    source = 'Una pausa implica un fallo'
+    requirement = { scope: 'work', source: source, evidence: 'pausa implica un fallo', references: [] }
+    item = { action: 'assert', kind: 'need', source: 'explicit', scope: 'standing', topic: 'informes', value: 'Lista para informes',
+             ref: '', cues: [], confidence: 0.9, evidence: human, evidence_requirement: requirement }
+    view = Legion::Extensions::Agentic::Language::PartnerInsights.new(content: "#{human} #{source}.")
+    view.interpret(result: proposal.merge(concepts: [item]))
+    expect(view.reviewed[:concepts]).to be_empty
+    expect(messages(:debug)).to include(a_string_including('status=withheld reason=invalid_evidence_requirement'))
+    expect(events.inspect).not_to include(human, source, requirement[:evidence], item[:value])
+  end
+
   it 'distinguishes recent dialogue screening, encoded history limits and remaining request space' do
     earlier = { role: :user, content: 'Describe the release report.' }
     answer = { role: :assistant, content: "#{'Read the deployment report. ' * 50}See [details](https://example.org/guide)." }
