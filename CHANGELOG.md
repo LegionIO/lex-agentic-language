@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.46] - 2026-12-24
+
+### Fixed
+- Match an explicit Portuguese display request to a complete verified title or the person's stated objective. Withhold a partial subject even when the model nominates the only available goal.
+- Keep one open question with a comma-separated lead-in when the inverted opening mark starts the question clause. Preserve the full line for review and continue to reject multiple questions.
+- Distinguish a changed numeric sign, comparison or scale from an echo of a delivered question.
+
 ## [0.1.45] - 2026-12-24
 
 ### Fixed

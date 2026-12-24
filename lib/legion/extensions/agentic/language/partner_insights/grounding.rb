@@ -15,6 +15,9 @@ module Legion
             # range or a dotted identifier in the verified answer.
             ASSISTANT_BREAK = /(?<=\.)(?=[[:space:]]|\z)|(?<=[!?;。！？؟؛；])|(?<=[[:space:]])[—–](?=[[:space:]]+\p{L})|\s(?=¿)/
             TERMS = /[\p{L}\p{M}\p{N}]+/
+            # A copied inquiry may lose its question marks, but a different
+            # inequality, numeric sign or scale can change the actual question.
+            INQUIRY_TERMS = Regexp.union(TERMS, %r{[\p{Sm}\p{Sc}°%‰٪/]|-(?=\p{Zs}*\p{N})|(?<=\p{N})[.,٫٬](?=\p{N})}).freeze
             QUANTITY = /[+−-]?\p{N}+(?:[.,٫٬]\p{N}+)*[%‰٪]?/
             QUOTED = /["“”„«»「」『』\x60]|(?<![\p{L}\p{M}])['‘][^'’\n]+['’](?![\p{L}\p{M}])/
             NICKNAME = /(?:["“„«「『‘]|(?<!\p{L})')([\p{L}\p{N}\p{M}_-]{1,32}(?: [\p{L}\p{M}\p{N}_-]{1,32})?)["”»」』’']/
@@ -75,8 +78,18 @@ module Legion
               return false unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.safe_label?(text: text, max_bytes: bytes)
               return false unless text == text.strip && text.match?(/\p{L}/)
 
-              question = text.delete_prefix('¿')
-              question.scan(QUESTIONS).one? && question[-1].match?(QUESTIONS)
+              lead, opener, question = text.partition('¿')
+              return text.scan(QUESTIONS).one? && text[-1].match?(QUESTIONS) if opener.empty?
+              return false unless question.end_with?('?', '？') && question.match?(/\p{L}/) && question.scan(QUESTIONS).one?
+              return true if lead.empty?
+
+              # The opening delimiter can follow a dependent clause. Keep
+              # decimal points in the data and the exact delivered line intact.
+              return false unless lead.match?(/[,،，、]\p{Zs}*\z/) && lead.match?(/\p{L}/)
+
+              [lead, question[...-1]].none? do |part|
+                part.gsub(/(?<=\p{N})\.(?=\p{N})/, '').match?(/[\p{Sentence_Terminal};؛；:：]/)
+              end
             end
 
             # Compare only the presentation of a complete reply or sentence.

@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.45
+**Version**: 0.1.46
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 Request budgets use compact JSON. Language requires `legion-json` 1.3.3
@@ -181,6 +181,12 @@ label checks. A valid narrative is still usable when a proposal fails.
 The host can call
 `Legion::Extensions::Agentic::Language::Helpers::Dream.valid_inquiry?(inquiry:)`
 to recheck an earlier proposal under the current limits.
+
+Spanish questions can place the opening sign after an introductory
+clause. The reader keeps the complete line, including the condition.
+A copy with different spacing or omitted question marks remains a
+duplicate. A change to a sign, comparison, decimal or scale can make
+the response different. Independent review still decides what it means.
 
 The host still decides whether the question is relevant and whether to
 show it. A proposal alone creates no new fact about the person, performs
@@ -640,6 +646,13 @@ Two prepared results may both be lists. A request for the list prepared
 for a particular rehearsal can select that result when its full subject
 uniquely matches. A shared product name alone leaves the choice open.
 The check runs locally and needs no additional tool or model call.
+
+When a single goal names a specific subject in its objective, a request
+for a different subject cannot select it through a shared product word.
+A Portuguese display request may use either “Mostre” or “Mostre-me”.
+The named object must match a verified title or appear verbatim in the
+original scoped objective with the complete subject. A condition, change
+request, separate instruction or conflicting goal is insufficient.
 
 A person can also name the complete title of a verified result. The host
 can use `PartnerInsights::ReferenceLinks.requested_title?(content:, title:)`

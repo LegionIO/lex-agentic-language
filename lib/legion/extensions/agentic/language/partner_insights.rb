@@ -449,7 +449,7 @@ module Legion
 
           def repeated_question?(question:, **)
             [question, @human].map do |text|
-              text.unicode_normalize(:nfkc).downcase(:fold).scan(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::TERMS)
+              text.unicode_normalize(:nfkc).downcase(:fold).scan(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::INQUIRY_TERMS)
             end.uniq.one?
           end
 

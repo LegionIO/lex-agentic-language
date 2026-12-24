@@ -152,6 +152,31 @@ RSpec.describe Legion::Extensions::Agentic::Language::Helpers::Dream, 'one tenta
     expect(entries).to be_empty
   end
 
+  it 'keeps a lead-in with a single question and preserves its complete wording' do
+    [
+      'Con 2.75 mm de margen, ¿qué cambia en la segunda pasada?',
+      'Con la pieza «norte», ¿dónde medirías el espesor?',
+      'بعد المطر، أي طريق تختار؟', '雨の日に、どの道を通りますか？'
+    ].each_with_index do |question, index|
+      expected = idea.merge(question: question)
+      allow(Legion::LLM).to receive(:chat).and_return(response(text: Legion::JSON.dump(expected.merge(narrative: narrative))))
+      expect(review(project: "case-#{index}")).to include(success: true, narrative: narrative)
+      expect(entries.last[:inquiry]).to eq(expected)
+    end
+  end
+
+  it 'withholds ambiguous marks, extra sentences and a dangling opener' do
+    [
+      'Con una muestra, ¿qué cambia? ¿Dónde?', 'Con una muestra ¿qué cambia?', 'Un dato. Con luz, ¿qué cambia?',
+      'Con el código «?», ¿qué falta?', 'Tras leer «¿Hoy?», ¿qué cambia?', '¿No es evidente? ¿Qué cambia?',
+      'Con luz, ¿Cambió la medida. Cuánto falta?', 'Con luz, ¿Cambió la medida; cuánto falta?',
+      'Un dato¿', 'Con un dato, ¿?', 'Con luz, ¿qué ocurre??', '¿Qué cambia ¿y cuándo?',
+      'هل تمطر؟ ومتى نغادر؟', '雨ですか？どこへ行きますか？'
+    ].each do |question|
+      expect(described_class.valid_inquiry?(inquiry: idea.merge(question: question))).to be(false)
+    end
+  end
+
   it 'applies live field limits and allows multiple scripts without an English vocabulary' do
     expect(described_class.valid_inquiry?(inquiry: idea)).to be(true)
     ['リードの選び方は何ですか？', 'كيف تختار القصب للتدريب؟', 'How do you choose a reed?'].each do |question|

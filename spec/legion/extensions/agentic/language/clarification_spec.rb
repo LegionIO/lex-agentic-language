@@ -70,6 +70,33 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'delivere
       end
     end
 
+    it 'retains a delivered lead-in through review without mistaking a repeated question for an answer' do
+      prompt = 'Cuando llueve, ¿cómo organizas el riego del huerto?'
+      invitation = context.merge(question: prompt)
+      expect(linked(content: prompt, invitation: invitation).request).to be_nil
+      expect(linked(content: prompt.upcase.delete('¿?'), invitation: invitation).request).to be_nil
+
+      changed = linked(content: 'Cuando hiela, ¿cómo organizas el riego del huerto?', invitation: invitation)
+      expect(changed.request.dig(:input, :clarification, :question)).to eq(prompt)
+      target = linked(invitation: invitation)
+      interpret(target: target, candidate: proposal(ref: 'p1', evidence: answer))
+      expect(target.review_request.dig(:input, :clarification, :question)).to eq(prompt)
+      expect(target.reviewed(result: vote(target: target, supported: false))).to eq(neutral)
+    end
+
+    it 'keeps a changed inequality, sign, scale or unit distinct from a copied inquiry' do
+      [
+        ['¿Mide ≤ 25 mm?', '¿Mide ≥ 25 mm?'],
+        ['Con luz, ¿cambia a −5 °C?', 'Con luz, ¿cambia a +5 °C?'],
+        ['Con agua, ¿aumenta un 25%?', 'Con agua, ¿aumenta un 25‰?'],
+        ['Con luz, ¿tarda 5 ms?', 'Con luz, ¿tarda 5 s?']
+      ].each do |prompt, changed|
+        invitation = context.merge(question: prompt)
+        expect(linked(content: prompt.delete('¿?'), invitation: invitation).request).to be_nil
+        expect(linked(content: changed, invitation: invitation).request.dig(:input, :clarification, :question)).to eq(prompt)
+      end
+    end
+
     it 'withholds bare agreement, a repeated question and generated words presented as a citation' do
       ['Sí.', 'No.', 'はい', 'いいえ。', 'نعم', 'No quiero volver a tratar el riego del huerto.', open_prompt].each do |text|
         target = linked(content: text)

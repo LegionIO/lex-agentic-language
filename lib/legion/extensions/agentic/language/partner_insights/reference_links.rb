@@ -24,7 +24,7 @@ module Legion
               \A[¿ ]*(?:
                 (?:(?:can|could|would)[ ]you[ ])?(?:please[ ])?(?:show(?:[ ]me)?|display|paste|retrieve|give[ ]me|let[ ]me[ ]see)[ ](?:the|that|your|my)[ ]|
                 (?:por[ ]favor,?[ ])?(?:mu[eé]strame|ens[eé]ñame|dame|puedes[ ]mostrarme)[ ](?:la|el|las|los|esa|ese)[ ]|
-                (?:montre-moi|affiche|donne-moi|zeig[ ]mir|mostre-me)[ ]|
+                (?:montre-moi|affiche|donne-moi|zeig[ ]mir)[ ]|
                 (?:请|請)(?:显示|顯示|出示|给我看|給我看)|
                 (?:前に|先ほど|以前).+(?:見せて|表示して|提示して)(?:ください)?[。？?]?\z
               )
@@ -34,6 +34,13 @@ module Legion
                 terminaste|préparé|préparée|enregistré|vorbereitet|erstellt|preparou)\b
               |(?:作成した|準備した|准备好|準備好)
             /ix
+            # Portuguese can omit the recipient and inflect the saved-state
+            # marker. Match the entire requested object against a verified
+            # title or its original scoped objective.
+            NAMED_DISPLAY = /
+              \A(?:por[ ]favor,?[ ])?mostre(?:-me)?[ ]+(?<object>.+?)[ ]+
+              (?:anterior|que[ ]+(?:voc[eê][ ]+)?preparou|(?:que[ ]+fic(?:ou|aram)[ ]+)?salv[ao]s?)[.!?]?\z
+            /x
             CONFLICT = /\b(?:not|never|don't|instead|unless|except|no|nunca|salvo|pero|pas|nicht|nein|não)\b|(?:不要|别|別|ないで)/i
 
             # This is only a wording check. The host verifies ownership,
@@ -47,7 +54,12 @@ module Legion
               return false unless boundary.safe_label?(text: title, max_bytes: limits[:max_value_bytes])
               return false unless title == title.strip && prepared_request?(text: content.strip)
 
-              label, text = [title, content].map { |value| value.unicode_normalize(:nfkc).downcase(:fold) }
+              label, text = [title, content].map { |value| value.strip.unicode_normalize(:nfkc).downcase(:fold) }
+              if (display = text.match(NAMED_DISPLAY))
+                object = display[:object]
+                return object == label || object.sub(/\A[ao]s? +/, '') == label
+              end
+
               pattern = Regexp.escape(label)
               phrase = if label.match?(Grounding::COMPACT_SCRIPT)
                          %r{(?<![/\\])#{pattern}(?![/\\])}
@@ -56,28 +68,43 @@ module Legion
                        end
               # The title itself cannot supply the request to show saved work.
               remaining = text.sub(phrase, ' ')
-              remaining != text && prepared_request?(text: remaining.strip)
+              remaining != text && prepared_request?(text: remaining.strip, title_lookup: false)
             end
 
-            def self.prepared_request?(text:, **)
-              text.match?(RETRIEVAL) && text.match?(PREPARED) && !text.match?(CONFLICT) &&
-                !text.match?(Grounding::QUOTED) && text.split(Grounding::CLAUSE_BREAK).size == 1
+            def self.prepared_request?(text:, title_lookup: true, **)
+              return false unless text.is_a?(String) && [Encoding::UTF_8, Encoding::US_ASCII].include?(text.encoding) && text.valid_encoding?
+
+              grammar = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+              return false if text.match?(grammar::QUOTED) || text.split(grammar::CLAUSE_BREAK).size != 1
+              if title_lookup && (display = text.unicode_normalize(:nfkc).downcase(:fold).match(NAMED_DISPLAY))
+                return !display[:object].match?(CONFLICT)
+              end
+
+              text.match?(RETRIEVAL) && text.match?(PREPARED) && !text.match?(CONFLICT)
             end
 
             private
 
             # Asking about a subject alone never requests earlier work.
             def work_requested?
+              return false unless @prepared_request
+
+              !@requested_object || @titled_goals&.one? || matching_products.one?
+            end
+
+            def prepared_request?
               return false if @incomplete_prior || @clarification || @references.values.none? { |row| row[:kind] == 'goal' }
 
-              ReferenceLinks.prepared_request?(text: @human.strip)
+              Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks.prepared_request?(text: @human.strip)
             end
 
             # Use the title only for the person who supplied it in this
             # request. Do not add title terms to ordinary product ranking.
             def match_requested_titles(prior, limits)
-              return unless work_requested?
+              @prepared_request = prepared_request?
+              return unless @prepared_request
 
+              @requested_object = @human.strip.unicode_normalize(:nfkc).downcase(:fold)[NAMED_DISPLAY, :object]
               matches = prior.each_with_index.filter_map do |raw, index|
                 ref = "p#{index + 1}"
                 row = @references[ref]
@@ -121,7 +148,8 @@ module Legion
                 product = reference_terms(row[:value]) - reference_terms(row[:topic])
                 product.intersect?(query)
               end
-              return goals if goals.size <= 1
+              return goals.select { |row| named_objective?(row) } if @requested_object
+              return goals.reject { |row| partial_subject?(row) } if goals.size <= 1
 
               # A shared product requires a complete subject in the current
               # request. Rank all matching goals before trusting the nomination.
@@ -129,6 +157,25 @@ module Legion
                 subject = reference_terms(row[:topic])
                 subject.any? && (subject - query).empty?
               end
+            end
+
+            # A single available product does not establish that a
+            # partially matching topic is the subject being requested.
+            def partial_subject?(row)
+              words = terms(@human) - @reference_ignored
+              subject = terms(row[:topic]).uniq
+              subject.intersect?(words | terms(row[:value])) && (subject - words).any?
+            end
+
+            # A verified title may differ from the complete task the
+            # person originally named. Both subject and object must agree.
+            def named_objective?(row)
+              return false unless row[:source] && row[:scope] == (@project_context ? 'project' : 'standing')
+
+              object = @requested_object.sub(/\A[ao]s? +/, '')
+              subject = row[:topic].unicode_normalize(:nfkc).downcase(:fold)
+              objective = row[:value].unicode_normalize(:nfkc).downcase(:fold)
+              named_in?(subject, object, phrase: true) && named_in?(object, objective, phrase: true)
             end
 
             def reference_terms(text)
