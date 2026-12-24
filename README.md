@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.28
+**Version**: 0.1.29
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -339,6 +339,11 @@ Language builds and validates each request. GAIA owns inference, permissions and
 
 ### Checks for the current answer
 
+When the request budget allows a direction, the generated response must
+include that decision. A useful check identifies what to inspect and the
+observable result that would decide the question. All four fields are
+empty strings when there is no grounded check to add.
+
 `reader.requires_current_reply?` flags possible edits, withdrawals and feedback that may change the current reply. The host also checks delivery and correlation. Ordinary follow-ups can retain their scoped history when the host schedules interpretation on a worker.
 
 The existing interpretation request can propose a `direction`. Its `check` is a verification question for the answering model. An optional `countercheck` tests a different possibility. Each must name the current subject and add something beyond the person's words. The reader checks the exact evidence against the current input and resolves a supplied prior alias before returning a scoped `ref`. If a review was already necessary, it votes separately on the check. No additional request runs solely for a check.
@@ -348,6 +353,13 @@ Use `reader.reviewed[:direction]` only for the originating turn. An absent check
 Both questions together must fit `max_value_bytes`. A proposed method may introduce new diagnostic terms. When ordinary lexical support is insufficient, the reviewer must independently support it. The reader abstains if no review was already needed.
 
 ### Evidence for prepared work
+
+Every generated concept has an evidence decision. An absent requirement
+uses `scope: 'none'`, empty `source` and `evidence` strings and `references: []`.
+The reader removes that empty decision and still accepts older records
+that omit the field. A nonempty requirement needs a separate continuous
+quote from the current human input. Never join separated excerpts into
+one quote.
 
 When someone explicitly requests proof for a recurring need, the optional
 `evidence_requirement` on that concept records the source phrase, a `scope`
@@ -359,6 +371,16 @@ The evidence quote remains local to interpretation. A source label grants
 no read access. The host still verifies eligibility and supports each finding
 with actual observations. A source-only correction of an existing explicit
 need must pass independent review.
+
+Use `assert` with an empty `ref` for a new need. A source-only change to
+an existing need uses `correct`, the matching prior alias, empty topic
+and value, and the same evidence quote on the concept and requirement.
+The host preserves the existing work description. A new explicit need
+with grounded sources does not require another model call on its own.
+
+An exact repeat of a verified assistant sentence alone cannot rate a goal
+as helpful or unhelpful. An independent comment about the same work can
+still go through the regular review.
 
 ### Requests for prepared work
 

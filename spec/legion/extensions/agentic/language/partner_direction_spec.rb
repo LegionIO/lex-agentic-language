@@ -21,13 +21,20 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
     reader = interpret
     requested = reader.request
     expect(requested[:system]).to include('answering model', 'Do not ask the person')
-    expect(requested[:schema][:required]).not_to include('direction')
+    expect(requested[:schema][:required]).to include('direction')
     expect(requested.dig(:schema, :properties, :direction)).to include(
       additionalProperties: false, required: %w[check countercheck evidence ref]
     )
     expect(reader.review_request).to be_nil
     expect(reader.reviewed).to include(direction: { check: check, countercheck: counter, ref: nil },
                                        preferences: [], signals: [], concepts: [])
+  end
+
+  it 'requires a decision when offered but keeps an empty check out of the answer' do
+    blank = { check: '', countercheck: '', evidence: '', ref: '' }
+    expect(interpret(direction: blank).reviewed).not_to have_key(:direction)
+    expect(interpret(direction: nil).reviewed).not_to have_key(:direction)
+    expect(interpret.request[:system]).to include('one continuous span', 'observable', 'leave all four strings empty')
   end
 
   it 'keeps the direct question in its original language and permits an absent countercheck' do

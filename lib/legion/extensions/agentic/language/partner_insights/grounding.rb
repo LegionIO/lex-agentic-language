@@ -190,6 +190,18 @@ module Legion
               (words & available).size.fdiv([words.size, available.size].min) >= coverage
             end
 
+            # A verbatim assistant sentence cannot independently grade the work.
+            # Compare the entire current comment, never a shared topic or phrase.
+            def assistant_echo?
+              comment = @human.strip
+              matches = lambda do |reply|
+                reply.strip == comment || reply.each_line.any? do |line|
+                  line.split(CLAUSE_BREAK).any? { |part| part.strip == comment }
+                end
+              end
+              (@previous && matches.call(@previous)) || @recent&.assistant_match?(&matches)
+            end
+
             def evidence?(item)
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
               quote = item[:evidence]

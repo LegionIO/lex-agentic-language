@@ -11,7 +11,7 @@ jobs:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
     with:
       companion-gems: >-
-        ${{ github.event_name == 'pull_request' && '{"legion-llm":{"repository":"LegionIO/legion-llm","ref":"b9cb7a1116937d027c8bc3c5d1e2da8127391e17"},"lex-llm":{"repository":"LegionIO/lex-llm","ref":"0dfba89882cb41f845fbb64404923f7cfa533eba"},"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"3b41ca32d0ffecae2cbab88ea6372e8502d2470f"},"lex-privatecore":{"repository":"LegionIO/lex-privatecore","ref":"5ade36243a6958a2551813b2a01ec3ac0cdf8d69"}}' || '{}' }}
+        ${{ github.event_name == 'pull_request' && '{"legion-llm":{"repository":"LegionIO/legion-llm","ref":"b7d50fd7e136d8460f09aebf4efcbb9f1b04d7f5"},"lex-llm":{"repository":"LegionIO/lex-llm","ref":"0dfba89882cb41f845fbb64404923f7cfa533eba"},"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"3b41ca32d0ffecae2cbab88ea6372e8502d2470f"},"lex-privatecore":{"repository":"LegionIO/lex-privatecore","ref":"5ade36243a6958a2551813b2a01ec3ac0cdf8d69"}}' || '{}' }}
 
   excluded-files:
     uses: LegionIO/.github/.github/workflows/excluded-files.yml@main
@@ -20,7 +20,7 @@ jobs:
     uses: LegionIO/.github/.github/workflows/security-scan.yml@main
     with:
       companion-gems: >-
-        ${{ github.event_name == 'pull_request' && '{"legion-llm":{"repository":"LegionIO/legion-llm","ref":"b9cb7a1116937d027c8bc3c5d1e2da8127391e17"},"lex-llm":{"repository":"LegionIO/lex-llm","ref":"0dfba89882cb41f845fbb64404923f7cfa533eba"},"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"3b41ca32d0ffecae2cbab88ea6372e8502d2470f"},"lex-privatecore":{"repository":"LegionIO/lex-privatecore","ref":"5ade36243a6958a2551813b2a01ec3ac0cdf8d69"}}' || '{}' }}
+        ${{ github.event_name == 'pull_request' && '{"legion-llm":{"repository":"LegionIO/legion-llm","ref":"b7d50fd7e136d8460f09aebf4efcbb9f1b04d7f5"},"lex-llm":{"repository":"LegionIO/lex-llm","ref":"0dfba89882cb41f845fbb64404923f7cfa533eba"},"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"3b41ca32d0ffecae2cbab88ea6372e8502d2470f"},"lex-privatecore":{"repository":"LegionIO/lex-privatecore","ref":"5ade36243a6958a2551813b2a01ec3ac0cdf8d69"}}' || '{}' }}
 
   version-changelog:
     uses: LegionIO/.github/.github/workflows/version-changelog.yml@main

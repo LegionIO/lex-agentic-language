@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.29] - 2026-12-24
+
+### Changed
+- Require a source decision for each generated concept and a verification decision when the current answer allows one. Keep empty decisions out of memory and preserve compatibility with older observations.
+- Request separate continuous quotes for the deliverable and its source requirements. Retain the independent review for changes to prior work.
+
+### Fixed
+- Withhold a negated evidence request and prevent an exact assistant sentence from counting as human feedback on a goal.
+
 ## [0.1.28] - 2026-12-24
 
 ### Fixed

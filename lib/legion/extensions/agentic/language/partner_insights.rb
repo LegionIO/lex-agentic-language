@@ -200,6 +200,7 @@ module Legion
                                   end
             schema = request[:schema]
             extended = schema.merge(properties: schema[:properties].merge(field => spec))
+            extended[:required] = schema[:required] + ['direction'] if field == :direction
             proposal = request.merge(system: request[:system] + prompt, schema: extended)
             total = json_dump(proposal).bytesize
             return bytes if total > limit
@@ -604,7 +605,12 @@ module Legion
             return false unless %w[explicit inferred].include?(item[:source]) && claim_evidence?(item)
             return false unless item[:cues].is_a?(Array) && item[:cues].size <= limits[:max_cues]
             return false unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.valid_confidence?(item: item)
-            return Legion::Extensions::Agentic::Language::PartnerInsights::Contract::GOAL_ACTIONS.include?(item[:action]) if item[:kind] == 'goal'
+
+            if item[:kind] == 'goal'
+              return false if %w[helpful unhelpful].include?(item[:action]) && assistant_echo?
+
+              return Legion::Extensions::Agentic::Language::PartnerInsights::Contract::GOAL_ACTIONS.include?(item[:action])
+            end
             return false if item[:action] == 'resolved' && !%w[need opportunity].include?(item[:kind])
 
             Legion::Extensions::Agentic::Language::PartnerInsights::Contract::FACT_ACTIONS.include?(item[:action])

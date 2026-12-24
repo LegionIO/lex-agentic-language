@@ -33,13 +33,88 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'evidence
     request = view.request
     expect(request[:system]).to include('preserve that constraint', 'Never infer filenames')
     schema = request.dig(:schema, :properties, :concepts, :items)
-    expect(schema[:required]).not_to include('evidence_requirement')
+    expect(schema[:required]).to include('evidence_requirement')
+    expect(schema.dig(:properties, :evidence_requirement, :required)).to match_array(%w[source references scope evidence])
+    expect(schema.dig(:properties, :evidence_requirement, :properties, :scope, :enum)).to match_array(%w[item work none])
     expect(schema.dig(:properties, :evidence_requirement, :additionalProperties)).to be(false)
     expect(view.review_request).to be_nil
     expect(view.reviewed[:concepts]).to contain_exactly(
       include(kind: 'need', source: 'explicit', evidence_requirement: requirement.except(:evidence))
     )
     expect(view.reviewed.inspect).not_to include(statement, question, 'safety-other.md')
+  end
+
+  it 'accepts only an unambiguous empty decision and omits it from the retained claim' do
+    none = { scope: 'none', source: '', references: [], evidence: '' }
+    old = reader(proposal: claim.except(:evidence_requirement)).reviewed
+    expect(old[:concepts]).to contain_exactly(include(value: prior[:value]))
+    [none, none.transform_keys(&:to_s)].each do |empty|
+      view = reader(proposal: claim.merge(evidence_requirement: empty))
+      expect(view.review_request).to be_nil
+      expect(view.reviewed).to eq(old)
+    end
+    [none.except(:evidence), none.merge(source: 'manual'), none.merge(references: names),
+     none.merge(evidence: question), none.merge(scope: 'item'), none.merge('scope' => 'none')].each do |ambiguous|
+      expect(reader(proposal: claim.merge(evidence_requirement: ambiguous)).reviewed[:concepts]).to be_empty
+    end
+  end
+
+  context 'when a person specifies two sources and asks what can be verified' do
+    let(:proof) { 'Each rehearsal checklist item needs a citation from venue.md or safety.md. Cover both documents.' }
+    let(:ask) { 'Which parts can be verified now?' }
+    let(:content) { "#{statement} #{proof} #{ask}" }
+    let(:sources) { { scope: 'item', source: 'venue.md or safety.md', references: names, evidence: proof } }
+    let(:edit) { claim.merge(action: 'correct', ref: 'p1', topic: '', value: '', evidence: proof, evidence_requirement: sources) }
+    let(:check) { 'Does each rehearsal checklist item name a passage that supports its citation?' }
+    let(:signal) { { kind: 'question', domain: 'general', focus: 'verification', alternative: '', scope: 'turn', evidence: ask } }
+    let(:direction) { { check: check, countercheck: '', evidence: proof, ref: '' } }
+    let(:facts) { [prior, prior.merge(id: 'other', topic: 'costumes', value: 'Inventory of evening costumes')] }
+
+    it 'keeps two explicitly cited basenames on a new need without another model call' do
+      view = reader(content: content, proposal: claim.merge(evidence_requirement: sources), recent_turns: [])
+      expect(view.review_request).to be_nil
+      expect(view.reviewed[:concepts]).to contain_exactly(include(evidence_requirement: sources.except(:evidence)))
+    end
+
+    it 'does not repair a mismatched assertion or join separated pieces of evidence' do
+      current = described_class.new(content: content, prior: facts)
+      first = claim.except(:evidence_requirement).merge(ref: 'p1')
+      skipped = "#{proof.split('. Cover').first}. #{ask}"
+      second = first.merge(ref: 'p2', action: 'support', evidence: skipped)
+      proposals = current.interpret(result: turn.merge(concepts: [first, second], signals: [signal], relevant_ids: %w[p1 p2]))
+      expect(proposals[:concepts]).to be_empty
+      expect(current.review_request.dig(:input, :candidates)).to contain_exactly(include(group: 'signals'))
+      expect(reader(content: content, prior: facts,
+                    proposal: edit.merge(evidence: skipped, evidence_requirement: sources.merge(evidence: skipped))).review_request).to be_nil
+    end
+
+    it 'reviews the exact source correction and the operator check separately on an existing need' do
+      current = described_class.new(content: content, prior: facts)
+      request = current.request
+      expect(current.requires_current_reply?).to be(true)
+      expect(request[:system]).to include('one continuous span', 'Never use assert with a prior ref', 'same evidence')
+      current.interpret(result: turn.merge(concepts: [edit], signals: [signal], direction: direction, relevant_ids: ['p1']))
+      candidates = current.review_request.dig(:input, :candidates)
+      expect(candidates.map { |row| row[:group] }).to match_array(%w[signals concepts direction])
+      expect(candidates).to include(include(group: 'concepts', evidence: proof, proposal: include(evidence_requirement: sources.except(:evidence))))
+      expect(current.reviewed[:concepts]).to be_empty
+      expect(current.reviewed).not_to have_key(:direction)
+      accepted = candidates.map { |row| { ref: row[:ref], supported: true } }
+      retained = current.reviewed(result: { checks: accepted })
+      expect(retained[:concepts]).to contain_exactly(
+        include(action: 'correct', ref: prior[:id], value: prior[:value], evidence_requirement: sources.except(:evidence))
+      )
+      expect(retained[:direction]).to include(check: check)
+      expect(retained.inspect).not_to include(proof, ask)
+      refused = candidates.map { |row| { ref: row[:ref], supported: row[:group] != 'concepts' } }
+      expect(current.reviewed(result: { checks: refused })[:concepts]).to be_empty
+    end
+
+    it 'rejects a negated source condition even when its exact words are present' do
+      denial = 'I do not need any citations from venue.md or safety.md.'
+      negative = claim.merge(evidence_requirement: sources.merge(evidence: denial))
+      expect(reader(content: "#{statement} #{denial}", proposal: negative).reviewed[:concepts]).to be_empty
+    end
   end
 
   it 'can retain the requirement without inventing a missing filename, permission or document' do

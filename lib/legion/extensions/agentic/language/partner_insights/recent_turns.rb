@@ -93,6 +93,10 @@ module Legion
               @units.any? { |unit,| unit.first[:role] == :user && yield(unit.first[:content]) }
             end
 
+            def assistant_match?(**)
+              @units.any? { |unit,| unit.last[:role] == :assistant && yield(unit.last[:content]) }
+            end
+
             private
 
             def newest_unit(pending, remaining)

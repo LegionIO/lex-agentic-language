@@ -14,12 +14,18 @@ module Legion
 
             def qualify_work!(item)
               requirement = record(item[:evidence_requirement], %i[source scope references evidence])
-              return false unless requirement && %w[item work].include?(requirement[:scope])
-              return false unless explicit_work?(item)
+              return false unless requirement
+
+              if requirement == { scope: 'none', source: '', evidence: '', references: [] }
+                item.delete(:evidence_requirement)
+                return true
+              end
+              return false unless %w[item work].include?(requirement[:scope])
 
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
-              return false unless item[:confidence].is_a?(Numeric) && item[:confidence].real? && item[:confidence] >= limits[:min_action_confidence]
+              return false unless explicit_work?(item, limits)
               return false unless evidence?(requirement.merge(kind: 'question'))
+              return false if denied?(requirement[:evidence])
               return false unless admissible_name?(requirement[:source], limits[:max_topic_bytes])
               return false unless named_in?(requirement[:source], requirement[:evidence], phrase: true) && requirement[:evidence] != requirement[:source]
               return false unless grounded_sources?(requirement, limits)
@@ -29,7 +35,10 @@ module Legion
               true
             end
 
-            def explicit_work?(item)
+            def explicit_work?(item, limits)
+              confidence = item[:confidence]
+              return false unless confidence.is_a?(Numeric) && confidence.real? && confidence >= limits[:min_action_confidence]
+
               item[:source] == 'explicit' && %w[standing project].include?(item[:scope]) &&
                 %w[assert correct].include?(item[:action]) && %w[need opportunity].include?(item[:kind])
             end

@@ -93,12 +93,12 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
 
     it 'uses plain required JSON fields with closed object schemas' do
       schema = request[:schema]
-      expect(schema[:required]).to match_array(result.keys.map(&:to_s))
+      expect(schema[:required]).to match_array(result.keys.map(&:to_s) + ['direction'])
       expect(schema[:additionalProperties]).to be(false)
       %i[concepts signals preferences].each do |name|
         item = schema.dig(:properties, name, :items)
         required = item.fetch(:properties).keys.map(&:to_s)
-        required -= %w[approach evidence_requirement] if name == :concepts
+        required -= %w[approach] if name == :concepts
         expect(item[:required]).to match_array(required)
         expect(item[:required]).to include('evidence')
         expect(item[:additionalProperties]).to be(false)
@@ -752,6 +752,34 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
         expect(concepts(item: event, content: text, prior: [goal]))
           .to contain_exactly(include(kind: 'goal', action: action, ref: goal[:id]))
       end
+    end
+
+    it 'keeps an exact assistant sentence out of goal feedback even if the model would endorse it' do
+      goal = other.merge(kind: 'goal', scope: 'standing', source: 'explicit')
+      { 'helpful' => 'El calendario me sirvió.', 'unhelpful' => 'El calendario no me sirvió.' }.each do |action, text|
+        event = need.merge(kind: 'goal', action: action, ref: 'p1', topic: '', value: '', evidence: text, cues: [])
+        reply = "Aquí está el calendario.\n\n#{text}"
+        dialogue = [{ role: :user, content: 'Necesito un calendario.' }, { role: :assistant, content: reply }]
+        [{ previous_response: reply }, { recent_turns: dialogue }].each do |context|
+          target = described_class.new(content: text, prior: [goal], **context)
+          target.interpret(result: neutral.merge(topic: '', concepts: [event]))
+          expect(target.review_request).to be_nil
+          expect(target.reviewed[:concepts]).to be_empty
+        end
+      end
+    end
+
+    it 'retains independent human feedback about the same topic after an assistant reply' do
+      goal = other.merge(kind: 'goal', scope: 'standing', source: 'explicit')
+      human_text = 'El calendario me sirvió para preparar el taller.'
+      reply = 'Aquí está el calendario. El calendario me sirvió.'
+      dialogue = [{ role: :user, content: human_text }, { role: :assistant, content: reply }]
+      event = need.merge(kind: 'goal', action: 'helpful', ref: 'p1', topic: '', value: '', evidence: human_text, cues: [])
+      target = described_class.new(content: human_text, prior: [goal], recent_turns: dialogue)
+      target.interpret(result: neutral.merge(topic: '', concepts: [event]))
+      candidate = target.review_request.dig(:input, :candidates).fetch(0)
+      expect(target.reviewed(result: { checks: [{ ref: candidate[:ref], supported: true }] })[:concepts])
+        .to contain_exactly(include(kind: 'goal', action: 'helpful', ref: goal[:id]))
     end
 
     it 'rejects ambiguous, unknown, ungrounded and inferred references' do
