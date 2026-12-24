@@ -155,6 +155,95 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'standing
     end
   end
 
+  context 'when a summary changes language and a proposed product merely repeats a limit' do
+    let(:topic) { 'prueba de reversión Kestrel' }
+    let(:clause) { 'el lector anterior rechace como máximo 7 de cada 1000 registros de la cola escritos por la versión candidata' }
+    let(:request_text) { "necesito que #{clause}" }
+    let(:statement) { "En cada prueba de reversión de Kestrel, #{request_text}" }
+    let(:human) { "#{statement}." }
+    let(:product) { { format: 'checklist', evidence: request_text, criteria: [clause] } }
+    let(:summary) { 'rejection ≤ 7/1000 by previous reader on candidate queue records' }
+    let(:proposed) do
+      need.merge(topic: topic, value: summary, evidence: statement, cues: ['rejection rate', 'previous reader', 'candidate queue records'],
+                 deliverable_requirement: [product])
+    end
+
+    it 'offers a single review of the exact current condition and cannot authorize the disputed product' do
+      view = read(proposed)
+      ballot = view.review_request
+      expect(ballot.dig(:input, :human)).to eq(human)
+      rows = ballot.dig(:input, :candidates)
+      expect(rows).to contain_exactly(include(group: 'concepts', purpose: 'standing_condition', evidence: statement,
+                                              condition_evidence: product.except(:criteria), proposal: include(topic: topic, value: clause)))
+      expect(rows.first[:proposal]).not_to have_key(:deliverable_requirement)
+      expect(ballot.inspect).not_to include(summary)
+      expect(view.reviewed[:concepts]).to be_empty
+      expect(view.reviewed(result: { checks: [] })[:concepts]).to be_empty
+      expect(resolve(view, vote: false)[:concepts]).to be_empty
+      accepted = resolve(view)
+      expect(accepted[:concepts]).to contain_exactly(proposed.slice(:source, :kind, :topic, :scope, :action, :confidence)
+                                                        .merge(ref: nil, value: clause, cues: []))
+      expect(accepted[:preferences]).to be_empty
+    end
+
+    it 'reviews a different recurring requirement without translating the selected phrase' do
+      exact = 'chaque entrepôt accepte au maximum 4 retours sur 800 envois vérifiés'
+      ask = "je demande que #{exact}"
+      evidence = "Pour chaque audit de retour, #{ask}"
+      french = proposed.merge(topic: 'audit des retours', evidence: evidence, value: 'Warehouse cap 4/800 for inspected shipments',
+                              deliverable_requirement: [product.merge(evidence: ask, criteria: [exact])])
+      view = read(french, content: "#{evidence}.")
+      expect(view.review_request.dig(:input, :candidates)).to contain_exactly(include(purpose: 'standing_condition', evidence: evidence))
+      expect(resolve(view)[:concepts]).to contain_exactly(include(value: exact))
+    end
+
+    it 'requires the whole claim, product quote and criterion to be distinct, nested and current' do
+      bad_products = [
+        [], [product.merge(evidence: clause)], [product.merge(evidence: statement)], [product.merge(criteria: [])],
+        [product.merge(criteria: ['máximo 7'])], [product.merge(criteria: [clause, 'versión candidata'])],
+        [product.merge(criteria: [clause.sub('7', '11')])]
+      ]
+      bad_products.each do |products|
+        expect(read(proposed.merge(deliverable_requirement: products)).review_request).to be_nil, products.inspect
+      end
+      [proposed.merge(value: clause), proposed.merge(value: summary.sub('7', '8')), proposed.merge(scope: 'turn'),
+       proposed.merge(source: 'inferred'), proposed.merge(topic: 'informe de viajes'), proposed.merge(topic: 'prueba de reversión Otter'),
+       proposed.merge(confidence: 0.2)].each do |item|
+        expect(read(item).review_request).to be_nil, item.inspect
+      end
+      expect(read(proposed, previous_response: human).review_request).to be_nil
+      expect(read(proposed, content: "#{human} #{human}").review_request).to be_nil
+      expect(read(proposed, content: human.sub('necesito', 'no necesito')).review_request).to be_nil
+      view = described_class.new(content: human)
+      view.interpret(result: base.merge(concepts: [proposed, proposed.merge(topic: 'otro asunto')]))
+      expect(view.review_request).to be_nil
+      expect(view.reviewed[:concepts]).to be_empty
+    end
+
+    it 'withholds the entire proposal if dropping a requested source or an independent challenge is at stake' do
+      citation = 'Cita la documentación de archivo.md en cada elemento.'
+      source = { source_phrase: '', coverage: 'each_item', references: ['archivo.md'], evidence: citation }
+      challenge = "Pide a otra persona que compruebe si #{clause}."
+      review = { kind: 'independent_challenge', claim: clause, evidence: challenge }
+      expect(read(proposed.merge(evidence_requirement: source), content: "#{human} #{citation}").review_request).to be_nil
+      expect(read(proposed.merge(review_requirement: review), content: "#{human} #{challenge}").review_request).to be_nil
+    end
+
+    it 'keeps a requested product, its criterion and source when the summary is already supported' do
+      ask = "necesito una lista de verificación para comprobar que #{clause}"
+      quoted = "En cada prueba de reversión de Kestrel, #{ask}"
+      proof = 'Usa archivo.md como fuente para cada elemento.'
+      source = { source_phrase: '', coverage: 'whole_work', references: ['archivo.md'], evidence: proof }
+      label = 'Lista de comprobación de rechazo de 7 registros por cada 1000 escritos por la versión candidata'
+      item = proposed.merge(value: label, evidence: quoted, deliverable_requirement: [product.merge(evidence: ask)], evidence_requirement: source)
+      view = read(item, content: "#{quoted}. #{proof}")
+      expect(view.review_request.dig(:input, :candidates)).to contain_exactly(include(purpose: 'deliverable'))
+      expect(resolve(view, vote: false)[:concepts]).to be_empty
+      expect(resolve(view)[:concepts]).to contain_exactly(include(value: label, deliverable_requirement: product.except(:evidence),
+                                                                  evidence_requirement: include(references: ['archivo.md'])))
+    end
+  end
+
   it 'adds no review to unrelated unquantified observations with a modern empty product' do
     words = 'For each repeat shipment I need the previous receipt checked against my dispatch records.'
     simple = need.merge(topic: 'shipment', value: 'Comparison of repeat shipment dispatch records with previous receipts',

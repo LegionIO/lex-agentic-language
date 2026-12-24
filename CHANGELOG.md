@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.40] - 2026-12-24
+
+### Fixed
+- Offer an exact, independently quoted condition for review when a translated summary lacks support. A condition-only vote cannot assign the proposed product or replace any requested source or independent challenge.
+- Require `legion-json` 1.3.3 or later for compact serialization so request budgets account for the expected bytes.
+
 ## [0.1.39] - 2026-12-24
 
 ### Fixed

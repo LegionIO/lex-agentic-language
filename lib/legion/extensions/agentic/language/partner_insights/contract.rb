@@ -34,8 +34,8 @@ module Legion
               project for explicit project limits and all durable claims when project_context is true.
               Concepts cover work preferences, interests, recurring needs, opportunities and lasting
               workflow details. For new work use assert and empty ref. Never use assert with a prior ref.
-              Topic names one or two key terms. Value is a short noun phrase preserving purpose
-              and conditions. Omit commands, copied sentences and quotations from labels. Use explicit
+              Keep topic, value and cues in the person's language. Use a short topic and a noun phrase
+              preserving purpose and conditions. Omit commands, copied sentences and quotations from labels. Use explicit
               for direct claims, inferred for tentative observations. Cite one recurring burden per
               inferred need. Include only stated schedules and solutions.
               For required sources preserve that constraint on the same need, even in follow-ups.
@@ -48,9 +48,9 @@ module Legion
               independent_challenge with the exact claim inside the full request quoted as evidence.
               Keep the deliverable, sources and claim on one concept. Otherwise use kind none and empty strings.
               Do not split citations, premises or review into other needs or support.
-              Put one requested product in deliverable_requirement. Quote it in evidence and copy
-              each criterion verbatim. Keep citations separate. Otherwise use []. A continuing
-              requirement alone is a need without a product. Preserve exact limits and units.
+              Use [] for deliverable_requirement unless the person explicitly requests a product.
+              A test or limit alone requires no product. For one requested format quote its request
+              and copy each criterion verbatim. Keep citations separate. Preserve exact limits and units.
               Set approach only for a general preference. Cite the whole contrast. Exclude
               rejected and mentioned forms. Use checklist for steps, draft for prose, comparison for
               alternatives, diagnostic_questions to narrow causes. Otherwise omit or leave empty.

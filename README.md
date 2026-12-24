@@ -5,8 +5,11 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.30
+**Version**: 0.1.40
 **Namespace**: `Legion::Extensions::Agentic::Language`
+
+Request budgets use compact JSON. Language requires `legion-json` 1.3.3
+or later so default serialization excludes pretty-print whitespace.
 
 ## Sub-Modules
 
@@ -436,6 +439,14 @@ The reviewer checks the direction, denominator, units, duration and
 exceptions on the same ballot as other pending decisions. A quantified
 statement may require a review when it is the only candidate. An ordinary
 unquantified observation retains its existing path.
+
+If a translated summary lacks support, a single explicit need can instead
+offer one exact condition in the person's language. The condition must
+appear once, inside a separate request quote within the current statement,
+with all the same quantities. Only that condition can pass the ordinary
+review. The disputed product remains visible to the reviewer and cannot
+be assigned by this decision. An existing source or independent review
+requirement rules out this path.
 
 ### A product requested for one need
 

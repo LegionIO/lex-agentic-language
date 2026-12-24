@@ -543,14 +543,19 @@ module Legion
               value = item[:value]
               return false unless safe_label?(value, limits[:max_value_bytes]) && safe_label?(topic, limits[:max_topic_bytes])
               return false if denied?(item[:evidence])
-              return false unless supported?(value, item[:evidence])
               return false if copied?(value, item[:evidence]) || copied?(topic, item[:evidence])
-              return false unless enough_support?(value)
               return false unless prior || enough_support?(topic)
               return false unless screen_quantities!(item, prior)
+              return false unless grounded_summary?(item, limits)
 
               item[:topic] = topic
               true
+            end
+
+            def grounded_summary?(item, limits)
+              return true if supported?(item[:value], item[:evidence]) && enough_support?(item[:value])
+
+              offer_stated_condition!(item, limits)
             end
 
             # A model must not turn "I do not need X" into an affirmative

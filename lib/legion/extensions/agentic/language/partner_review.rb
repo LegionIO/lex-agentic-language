@@ -105,8 +105,9 @@ module Legion
             For a standing condition require the person's explicit requirement or choice.
             Check all quantities, units, boundaries, direction, denominator, duration and exceptions.
             Distinguish a new limit from the old limit it replaces. Reject unverified changes,
-            reports of past results and omitted requirements. If condition_evidence appears,
-            verify that it only repeats the condition and no product, source or review was lost.
+            reports of past results and omitted requirements. With condition_evidence approve
+            only a condition alone. Reject if the person requested a product, a source, a
+            review or additional work that the condition would omit.
             A requirement does not establish that the test passed or authorize an operation.
           PROMPT
 

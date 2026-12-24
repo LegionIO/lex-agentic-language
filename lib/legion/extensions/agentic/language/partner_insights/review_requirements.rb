@@ -171,6 +171,39 @@ module Legion
               true
             end
 
+            # If the summary lacks support, a single literal criterion can
+            # still describe the person's own condition. Offer only that
+            # narrower statement. The disputed format is evidence for the
+            # reviewer, never an instruction or an approved product.
+            def offer_stated_condition!(item, limits)
+              return false unless @single_concept && item[:pending_condition] == true && item[:action] == 'assert' && item[:ref] == ''
+              return false if item[:evidence_requirement] || item[:review_requirement] || assistant_echo?
+
+              product = item[:deliverable_requirement]
+              return false unless product && product[:criteria].size == 1
+
+              clause = product[:criteria].first
+              proof = @evidence.fetch(product)
+              return false unless nested_condition?(clause, proof, item[:evidence])
+              return false unless safe_label?(clause, limits[:max_value_bytes]) && enough_support?(clause)
+
+              subject = reference_terms(item[:topic])
+              return false unless subject.any? && (subject - reference_terms(item[:evidence])).empty?
+
+              item[:pending_condition] = { format: product[:format], evidence: proof }
+              item[:value] = clause
+              item.delete(:deliverable_requirement)
+              true
+            end
+
+            def nested_condition?(clause, proof, statement)
+              return false unless named_in?(clause, proof, phrase: true) && named_in?(proof, statement, phrase: true)
+              return false unless proof.sub(clause, '').match?(/\p{L}/) && statement.sub(proof, '').match?(/\p{L}/)
+              return false unless @human.scan(clause).one? && clause.match?(/\p{L}/) && sufficient_words?(clause)
+
+              clause.scan(Grounding::QUANTITY) == statement.scan(Grounding::QUANTITY)
+            end
+
             def adjacent_request?(prior, citation, proof)
               source_statement(citation).include?(proof) && (reference_terms(prior[:value]) - @reference_ignored).intersect?(reference_terms(proof))
             end

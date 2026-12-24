@@ -288,6 +288,7 @@ module Legion
           end
 
           def grounded_turn(data, limits)
+            @single_concept = data[:concepts].size == 1
             relevant = relevant_references(data[:relevant_ids])
             anchors = [@human, *relevant.flat_map { |row| row.values_at(:topic, :value) }]
             turn = {
