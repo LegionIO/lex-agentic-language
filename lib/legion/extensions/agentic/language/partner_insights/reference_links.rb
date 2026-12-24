@@ -56,16 +56,27 @@ module Legion
               return unless target && target[:kind] == 'goal' && target[:source]
               return unless target[:scope] == (@project_context ? 'project' : 'standing')
               return unless turn[:relevant_ids].include?(target[:id])
+              return unless matching_products == [target]
 
+              { ref: target[:id], kind: 'goal', scope: target[:scope], evidence: item[:evidence] }
+            end
+
+            def matching_products
+              query = reference_terms(@human) - @reference_ignored
               goals = @references.values.select do |row|
                 next unless row[:kind] == 'goal'
 
-                product = reference_terms(row[:value]) - reference_terms(row[:topic]) - @reference_ignored
-                product.intersect?(reference_terms(@human))
+                product = reference_terms(row[:value]) - reference_terms(row[:topic])
+                product.intersect?(query)
               end
-              return unless goals == [target]
+              return goals if goals.size <= 1
 
-              { ref: target[:id], kind: 'goal', scope: target[:scope], evidence: item[:evidence] }
+              # A shared product requires a complete subject in the current
+              # request. Rank all matching goals before trusting the nomination.
+              best_matches(goals, @human).select do |row|
+                subject = reference_terms(row[:topic])
+                subject.any? && (subject - query).empty?
+              end
             end
 
             def reference_terms(text)

@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.29
+**Version**: 0.1.30
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -383,6 +383,11 @@ as helpful or unhelpful. An independent comment about the same work can
 still go through the regular review.
 
 ### Requests for prepared work
+
+Two prepared results may both be lists. A request for the list prepared
+for a particular rehearsal can select that result when its full subject
+uniquely matches. A shared product name alone leaves the choice open.
+The check runs locally and needs no additional tool or model call.
 
 A direct request to show an earlier result can nominate one existing goal through `work_request`. The reader requires a verbatim current request, a matching product and a single relevant goal. A request to discuss the same subject cannot select a work product. An existing review may veto delivery. The host receives `requested_goal_id` only on success and must still check the owning scope, the current verification seal and eligibility before showing anything. This selection does not create a goal or prove the work helped.
 

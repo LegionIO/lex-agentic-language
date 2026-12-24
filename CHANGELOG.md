@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.30] - 2026-12-24
+
+### Fixed
+- Select the requested prepared work when several products share a name and the current request identifies one full subject. Ties, missing evidence and unsupported nominations still withhold the result.
+
 ## [0.1.29] - 2026-12-24
 
 ### Changed
