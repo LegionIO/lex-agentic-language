@@ -28,10 +28,10 @@ module Legion
               Leave alternative empty unless accepted or preference explicitly chooses one focus over
               another. A comparison alone or assistant advice proves no choice. Require judgment
               for accepted or rejected, a lasting stop for veto.
-              Assess each intent independently. Questions, exceptions and one-off tasks use turn.
-              Capture a reusable deliverable once as an explicit need in concepts. Quote its request.
-              The requested format is not a general preference. Use standing for enduring needs,
-              project for explicit project limits and all durable claims when project_context is true.
+              Assess each intent independently. Quote recurring work once as an explicit need in concepts.
+              When project_context is true, use project for durable claims. Otherwise omit project-only
+              claims and use standing for independent durable claims. Keep a separate question, exception
+              or one-off task scoped to turn. A requested format sets no general preference.
               Concepts cover work preferences, interests, recurring needs, opportunities and lasting
               workflow details. For new work use assert and empty ref. Never use assert with a prior ref.
               Keep topic, value and cues in the person's language. Use a short topic and a noun phrase
@@ -40,7 +40,7 @@ module Legion
               inferred need. Include only stated schedules and solutions.
               For required sources preserve that constraint on the same need, even in follow-ups.
               Quote the document request including all names in evidence_requirement.evidence.
-              List the exact filenames in references. Leave source_phrase empty for those files.
+              For named files set source_phrase to "" and list each exact filename in references.
               For an unnamed source copy its exact source_phrase. Never infer filenames or access.
               Use whole_work for product citations and each_item only for item-by-item citations. Otherwise use
               {"coverage":"none","source_phrase":"","references":[],"evidence":""}. Keep a claim to test in value.

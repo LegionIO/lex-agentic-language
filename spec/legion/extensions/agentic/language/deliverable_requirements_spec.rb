@@ -277,6 +277,71 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'need-spe
     expect(inspect_work(claim.merge(deliverable_requirement: wrong), content: "#{text} #{unrelated}").review_request).to be_nil
   end
 
+  context 'when a separately quoted product identifies the subject of a challenge' do
+    let(:request_text) { 'For every shift I need a checklist for missing parcel receipts.' }
+    let(:citation) { 'Use dock.md and cargo.md to support each item.' }
+    let(:assessment) { 'Independently challenge the claim that a parcel scan proves delivery.' }
+    let(:subject_text) { 'a parcel scan proves delivery' }
+    let(:words) { [request_text, citation, assessment].join(' ') }
+    let(:sources) { { coverage: 'whole_work', source_phrase: '', references: documents[:references], evidence: citation } }
+    let(:fresh) do
+      claim.merge(topic: 'missing parcel receipts', value: 'Shift checklist for missing receipts', evidence: request_text,
+                  evidence_requirement: sources, review_requirement: review.merge(claim: subject_text, evidence: assessment),
+                  deliverable_requirement: [condition.merge(criteria: [], evidence: request_text)])
+    end
+
+    it 'requires one vote on the complete current work and its source coverage' do
+      view = inspect_work(fresh, content: words, project_context: true)
+      ballot = view.review_request
+      candidate = ballot.dig(:input, :candidates).fetch(0)
+      expect(ballot.dig(:input, :coverage_ref)).to eq(candidate[:ref])
+      expect(candidate).to include(purpose: 'deliverable', evidence_by_requirement: {
+                                     deliverable_requirement: request_text, evidence_requirement: citation, review_requirement: assessment
+                                   })
+      expect(ballot.inspect).not_to include('review_coverage')
+      expect(view.reviewed[:concepts]).to be_empty
+      yes = [{ ref: candidate[:ref], supported: true }]
+      no = [{ ref: candidate[:ref], supported: false }]
+      [{ checks: yes }, { checks: no, coverage: 'each_item' }, { checks: yes, coverage: 'none' }].each do |result|
+        expect(view.reviewed(result: result)[:concepts]).to be_empty
+      end
+      result = view.reviewed(result: { checks: yes, coverage: 'each_item' })
+      expect(result[:concepts]).to contain_exactly(include(scope: 'project', value: fresh[:value], review_requirement: include(claim: subject_text),
+                                                           evidence_requirement: include(scope: 'item', references: documents[:references]),
+                                                           deliverable_requirement: { format: 'checklist', criteria: [] }))
+      expect(result.inspect).not_to include('review_coverage')
+      expect(result[:preferences]).to be_empty
+    end
+
+    it 'keeps the old whole-work ballot and never converts an unbound project into a standing need' do
+      legacy = fresh.merge(scope: 'project', evidence_requirement: documents.merge(evidence: citation))
+      scoped = inspect_work(legacy, content: words, project_context: true)
+      expect(scoped.review_request[:input]).not_to have_key(:coverage_ref)
+      expect(decision(scoped)[:concepts]).to contain_exactly(include(scope: 'project', evidence_requirement: include(scope: 'work')))
+      unbound = inspect_work(legacy, content: words)
+      expect(unbound.request.dig(:input, :project_context)).to be(false)
+      expect(unbound.request[:system]).to include('omit project-only', 'source_phrase to ""')
+      expect(unbound.review_request).to be_nil
+      expect(unbound.reviewed[:concepts]).to be_empty
+    end
+
+    it 'withholds duplicate, unrelated, incomplete and stale evidence' do
+      [fresh.merge(topic: 'missing receipts'), fresh.merge(deliverable_requirement: []),
+       fresh.merge(scope: 'turn'), fresh.merge(source: 'inferred'), fresh.merge(ref: 'p1'),
+       fresh.merge(review_coverage: true), fresh.merge(review_requirement: review)].each do |item|
+        expect(inspect_work(item, content: words).review_request).to be_nil
+      end
+      [request_text, assessment].each do |repeated|
+        expect(inspect_work(fresh, content: "#{words} #{repeated}").review_request).to be_nil
+      end
+      other = record.merge(topic: 'gardening', value: 'Plant the garden in spring')
+      expect(inspect_work(fresh, content: words, prior: [other]).review_request).to be_nil
+      view = described_class.new(content: words)
+      view.interpret(result: proposal.merge(concepts: [fresh, fresh]))
+      expect(view.review_request).to be_nil
+    end
+  end
+
   context 'when one current request produced two corrections' do
     let(:shipment) { record.merge(topic: 'dispatch confirmation', value: 'Verification of exactly one dispatch after a restart for missing shipment receipts') }
     let(:manual) { record.merge(id: 'b' * 64, topic: 'dispatch manual', value: 'Each shipment must cite the dock and cargo dispatch manuals') }

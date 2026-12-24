@@ -535,7 +535,8 @@ module Legion
             end
             condition = row[:pending_condition]
             request[:condition_evidence] = condition if condition.is_a?(Hash)
-            @candidates[ref] = { group: group, row: copy(row.except(:pending_condition)), request: copy(request), condition: !!condition }
+            @candidates[ref] = { group: group, row: copy(row.except(:pending_condition, :review_coverage)), request: copy(request),
+                                 condition: !!condition, review_coverage: row[:review_coverage] == true }
           end
 
           def review_proposal(group, row, ref, evidence)
@@ -624,14 +625,14 @@ module Legion
             matches.first.strip if matches.one?
           end
 
-          # Disambiguate one new product's stronger per-item obligation.
+          # Resolve coverage in either direction for one new cited product.
           # Never rewrite a correction or assign a vote across products.
           def proposed_coverage
             refs = @candidates.filter_map do |ref, item|
               row = item[:row]
               next unless item[:request][:purpose] == 'deliverable' && row[:action] == 'assert' && row[:ref].nil?
 
-              ref if row.dig(:evidence_requirement, :scope) == 'item'
+              ref if row.dig(:evidence_requirement, :scope) == 'item' || item[:review_coverage]
             end
             refs.first if refs.one?
           end

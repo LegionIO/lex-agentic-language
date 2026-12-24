@@ -68,16 +68,30 @@ module Legion
               end
             end
 
-            # A terse product label may omit the proposition. Only one
-            # current, explicit prior can connect the two. It never supplies
-            # the claim or changes which record the proposal identifies.
+            # A terse summary may omit the subject. The quoted request for a
+            # single new product can supply it without rewriting the claim.
             def supported_challenge?(item)
               return true if supported?(item[:review_requirement][:claim], item[:value])
               return false if @incomplete_prior || item[:action] != 'assert' || item[:ref] != ''
+              return true if current_product_subject?(item)
               return false unless item[:deliverable_requirement] && item[:evidence_requirement]
 
               subjects = review_subjects(item, item[:value], Legion::Extensions::Agentic::Language.settings[:partner])
               subjects.one? && subjects.first[:source] == 'explicit'
+            end
+
+            def current_product_subject?(item)
+              return false unless @single_concept && @references.empty? && item[:deliverable_requirement]
+              return false unless item[:scope] == (@project_context ? 'project' : 'standing')
+
+              product = @evidence[item[:deliverable_requirement]]
+              challenge = @evidence[item[:review_requirement]]
+              return false unless product && challenge && item[:evidence].include?(product)
+              return false unless @human.scan(product).one? && @human.scan(challenge).one?
+              return false if overlapping_task?(product, challenge)
+
+              subject = reference_terms(product) & reference_terms(item[:topic]) & reference_terms(item[:review_requirement][:claim])
+              (subject - @reference_ignored).any?
             end
 
             # New proposals either abstain or name one product. Keep the

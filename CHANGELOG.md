@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.42] - 2026-12-24
+
+### Fixed
+- Keep recurring needs distinct from the current question and respect the trusted project scope. Use exact filenames when a person requests named sources.
+- Review a separately quoted challenge on one fresh, clearly identified product. Resolve whole-work or per-item citation coverage in that same review and retain the legacy approval shape.
+- Withhold an unfinished diagnostic at the configured character ceiling. Keep an independently complete primary check when its optional countercheck is clipped.
+
 ## [0.1.41] - 2026-12-24
 
 ### Fixed

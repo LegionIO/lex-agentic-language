@@ -132,7 +132,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
       content = "#{intent} Siempre olvido los cables. #{follow_up}"
       target = described_class.new(content: content)
       expect(target.request[:system]).to include('Assess each intent independently', 'an explicit need in concepts',
-                                                 'The requested format is not a general preference')
+                                                 'When project_context is true, use project for durable claims', 'Otherwise omit project-only',
+                                                 'A requested format sets no general preference')
       claim = need.merge(topic: 'inventario', value: 'Inventario de viaje reutilizable', cues: ['viaje'], evidence: intent)
       target.interpret(result: result.merge(concepts: [claim]))
       expect(target.review_request).to be_nil

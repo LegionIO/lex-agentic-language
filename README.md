@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.41
+**Version**: 0.1.42
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 Request budgets use compact JSON. Language requires `legion-json` 1.3.3
@@ -340,6 +340,12 @@ end
 
 Language builds and validates each request. GAIA owns inference, permissions and durable state. Keep one reader through interpretation and review, then discard it. Do not log the reader, requests or raw responses. The stateless convenience methods `Legion::Extensions::Agentic::Language.extraction_request` and `Legion::Extensions::Agentic::Language.extract_partner_insights` are suitable for inspecting initial proposals. Use the reader’s `reviewed` result for learning.
 
+The host supplies `project_context`. In a trusted project, durable claims
+stay in that project. Without it, the interpreter should omit project-only
+claims. Independent recurring needs can be standing. A separate one-time
+question or task applies only to the current turn. A topic or filename
+cannot supply project authorization.
+
 ### Checks for the current answer
 
 When the request budget allows a direction, the generated response must
@@ -365,6 +371,10 @@ The schema requests short diagnostics. Each generated check is limited to
 the smaller of `max_clause_bytes` and `max_evidence_bytes` in Unicode code
 points. The combined transient text, including any source labels and the
 newline between checks, must fit `max_evidence_bytes` in UTF-8.
+At the exact character ceiling, a check must end with sentence punctuation,
+optionally followed by a closing bracket. A full-length unpunctuated check
+could have been cut off, so the reader withholds it. A clipped optional
+countercheck leaves a complete, supported primary check intact.
 An ordinary grounded question can stand alone after interpretation.
 A diagnostic statement needs independent review. The reviewer can accept
 the specific test and refuse unrelated work in the same request. A missing
@@ -478,13 +488,14 @@ each verified source, challenge and product quote alongside the claim.
 The reviewer accepts or rejects the whole assignment. No quoted instructions
 are saved with it.
 
-If a single new product proposes a citation on each item, `coverage_ref`
-identifies that candidate. The same response must include a single
+For one new product with explicit citation coverage in either direction,
+`coverage_ref` identifies the candidate. The response must include one
 `coverage` decision. Use `each_item` for explicit per-item sourcing and
 `whole_work` for references covering the product as a whole. A requirement
 to test every item alone does not require a citation for every item.
 A negative vote or `none` withholds the work. The selection cannot alter
-an existing need or a separate candidate.
+an existing need or a separate candidate. Earlier whole-work objects
+using `scope: 'work'` keep their original approval format.
 
 Two proposed corrections can describe one product. When the task and claim
 identify one eligible need, the same review can vote on a joint assignment.
@@ -493,6 +504,12 @@ existing records remain intact. The review sees temporary references and
 the original scoped content, with no new permission to execute work.
 
 ### Independent challenges
+
+For a single fresh need with no prior records, a short summary may omit the
+subject of a requested challenge. The reader can use the separate, unique
+product and challenge quotes when the product, topic and exact claim
+identify the same subject in the current scope. A reviewer must still
+approve the complete work and every requested condition.
 
 An explicit request for a second assessment can qualify a standing or
 project need. Keep the claim and the requested documents on the same

@@ -656,6 +656,7 @@ module Legion
               return
             end
 
+            item[:review_coverage] = true if review_coverage?(item, raw)
             item.delete(:approach) unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.approach_candidate?(item: item)
             item[:scope] = 'project' if @project_context && item[:scope] == 'standing'
             item

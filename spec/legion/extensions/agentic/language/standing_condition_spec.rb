@@ -237,10 +237,14 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'standing
       label = 'Lista de comprobación de rechazo de 7 registros por cada 1000 escritos por la versión candidata'
       item = proposed.merge(value: label, evidence: quoted, deliverable_requirement: [product.merge(evidence: ask)], evidence_requirement: source)
       view = read(item, content: "#{quoted}. #{proof}")
-      expect(view.review_request.dig(:input, :candidates)).to contain_exactly(include(purpose: 'deliverable'))
-      expect(resolve(view, vote: false)[:concepts]).to be_empty
-      expect(resolve(view)[:concepts]).to contain_exactly(include(value: label, deliverable_requirement: product.except(:evidence),
-                                                                  evidence_requirement: include(references: ['archivo.md'])))
+      input = view.review_request.fetch(:input)
+      expect(input[:candidates]).to contain_exactly(include(purpose: 'deliverable', ref: input.fetch(:coverage_ref)))
+      vote = { checks: [{ ref: input[:coverage_ref], supported: true }] }
+      expect(view.reviewed(result: vote)[:concepts]).to be_empty
+      expect(view.reviewed(result: vote.merge(coverage: 'none'))[:concepts]).to be_empty
+      accepted = view.reviewed(result: vote.merge(coverage: 'each_item'))
+      expect(accepted[:concepts]).to contain_exactly(include(value: label, deliverable_requirement: product.except(:evidence),
+                                                             evidence_requirement: include(scope: 'item', references: ['archivo.md'])))
     end
   end
 

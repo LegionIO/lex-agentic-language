@@ -46,6 +46,16 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
     expect(interpret(direction: draft.merge(countercheck: check)).reviewed.dig(:direction, :countercheck)).to be_nil
   end
 
+  it 'preserves a complete question when only the optional countercheck hits the character ceiling' do
+    fragment = 'Would a rollback restore the previous OMP deployment across configurations if a'
+    limits = { max_clause_bytes: fragment.length }
+    Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: limits } } }) do
+      reader = interpret(direction: draft.merge(countercheck: fragment))
+      expect(reader.review_request).to be_nil
+      expect(reader.reviewed[:direction]).to include(check: check, countercheck: nil)
+    end
+  end
+
   it 'resolves only a relevant scoped prior without disclosing its durable identifier' do
     linked = draft.merge(ref: 'p1')
     reader = interpret(direction: linked, prior: [prior])
@@ -436,6 +446,43 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
       votes, result = ballot(test, content: statement, evidence: statement)
       expect(votes.map { |row| row[:group] }).to eq(%w[direction])
       expect(result).to include(check: test)
+    end
+
+    it 'withholds an unfinished check at the generated character limit without losing the separate question' do
+      incomplete = "#{question} before a"
+      limits = { max_clause_bytes: incomplete.length }
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: limits } } }) do
+        rows, result = ballot(incomplete)
+        expect(rows.map { |row| row[:group] }).to eq(%w[signals])
+        expect(result).to be_nil
+        expect(ballot(question).last).to include(check: question)
+        expect(ballot("#{incomplete}.").last).to be_nil
+      end
+    end
+
+    it 'counts code points for a full diagnostic even when its UTF-8 byte count differs' do
+      text = 'La recuperación del envío requiere el registro de salida.'
+      check = 'Contrastar el registro de salida con la hora de recuperación del envío'
+      limits = { max_clause_bytes: check.length + 1 }
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: limits } } }) do
+        expect(ballot("#{check}x", content: text, evidence: text).last).to be_nil
+        expect(ballot(check, content: text, evidence: text).last).to include(check: check)
+        expect(ballot("#{check}。", content: text, evidence: text).last).to include(check: "#{check}。")
+      end
+    end
+
+    it 'checks the same ceiling when another sentence supplies the subject of a short question' do
+      ask = 'Which record settles this?'
+      text = "The completed parent status can disagree with the child receipt. #{ask}"
+      check = 'Compare the completed parent status with the corresponding child receipt'
+      incomplete = "#{check} before a"
+      limits = { max_clause_bytes: incomplete.length }
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: limits } } }) do
+        expect(ballot(check, content: text, evidence: ask).last).to include(check: check)
+        rows, result = ballot(incomplete, content: text, evidence: ask)
+        expect(rows).to be_empty
+        expect(result).to be_nil
+      end
     end
 
     it 'uses the cited task and current diagnostic to distinguish a nominated high-scoring tie' do

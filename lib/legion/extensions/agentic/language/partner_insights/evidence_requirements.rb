@@ -38,6 +38,12 @@ module Legion
               { source: source, scope: scope, evidence: quote, references: names }
             end
 
+            # Keep the legacy whole-work object on its original ballot.
+            def review_coverage?(item, raw)
+              item[:deliverable_requirement] && item.dig(:evidence_requirement, :scope) == 'work' &&
+                field(field(raw, :evidence_requirement), :coverage) == 'whole_work'
+            end
+
             def qualify_work!(item)
               requirement = document_requirement(item[:evidence_requirement])
               return false unless requirement

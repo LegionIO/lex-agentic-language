@@ -240,7 +240,7 @@ module Legion
             # Keep the original exact quote. A broader match needs the
             # current human text and the independent semantic vote.
             def diagnostic_witness(text, anchors, limits)
-              return unless diagnostic_text?(text, limits)
+              return unless diagnostic_text?(text, limits) && complete_diagnostic?(text, limits)
 
               if (operation = text.match(ACTION_REQUEST)) && !@qualified_work && anchors.one?
                 context = event_context(operation)
@@ -331,6 +331,13 @@ module Legion
                 (text.match?(/\s/) || text.match?(COMPACT_SCRIPT))
             end
 
+            # A terminal model turn can still end a string at the schema's
+            # character limit. Require a sentence boundary only at that edge.
+            def complete_diagnostic?(text, limits)
+              ceiling = limits.values_at(:max_clause_bytes, :max_evidence_bytes).min
+              text.length < ceiling || (text.length == ceiling && text.match?(/\p{Sentence_Terminal}\p{Pe}*\z/))
+            end
+
             def check_form(text, limits, quote: nil)
               return unless diagnostic_text?(text, limits)
 
@@ -397,7 +404,7 @@ module Legion
 
             def check_support(text, anchors, limits)
               form = check_form(text, limits, quote: anchors.first)
-              return unless form
+              return unless form && complete_diagnostic?(text, limits)
               return if repeated_check?(text)
               return unless (text.scan(/\p{N}+/) - anchors.join(' ').scan(/\p{N}+/)).empty?
               return form if form == :grounded && supported_query?(text, anchors) && check_coverage?(text, anchors, limits)
