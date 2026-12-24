@@ -144,6 +144,37 @@ module Legion
               aliases.filter_map { |ref| reference(ref) }.uniq & ranked
             end
 
+            # A diagnostic can test one aspect of a request touching several
+            # needs. Only terms already present in the current human input can
+            # resolve the tie, and the reviewer must approve that pairing.
+            def diagnostic_reference(item, nominated, limits)
+              ref = item[:ref]
+              target = reference(ref)
+              return unless target && target[:source]
+
+              peers = @references.values
+              return if peers.count { |row| row.slice(:kind, :topic, :scope) == target.slice(:kind, :topic, :scope) } > 1
+              return [target, false] if relevant_references([ref]) == [target]
+              return unless nominated.include?(ref) && target[:source] == 'explicit' && NEEDS.include?(target[:kind])
+              return unless target[:scope] == (@project_context ? 'project' : 'standing')
+              return unless safe_label?(item[:check], limits[:max_evidence_bytes], check: true)
+
+              [target, true] if tied_subject?(item, target, peers, limits)
+            end
+
+            def tied_subject?(item, target, peers, limits)
+              query = reference_terms(@human) - @reference_ignored
+              scores = peers.group_by { |row| match_strength(row, query, false, true) }
+              leaders = scores.fetch(scores.keys.max)
+              return false unless leaders.size > 1 && leaders.include?(target)
+
+              subject = reference_terms(target[:topic])
+              matched = query & reference_terms(item[:check])
+              return false unless subject.intersect?(reference_terms(item[:evidence])) && (subject & matched).size >= limits[:min_restatement_terms]
+
+              best_matches(peers, item[:check]) == [target]
+            end
+
             # A concise summary can omit the very terms a person uses to
             # return to a subject. Only use scoped historical cues locally,
             # never to authorize a correction or in the model's prior text.

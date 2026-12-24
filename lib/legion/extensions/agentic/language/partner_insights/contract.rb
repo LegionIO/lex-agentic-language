@@ -39,17 +39,19 @@ module Legion
               for direct claims, inferred for tentative observations. Cite one recurring burden per
               inferred need. Include only stated schedules and solutions.
               For required sources preserve that constraint on the same need, even in follow-ups.
-              In evidence_requirement quote the instruction including its names in evidence,
-              copy the exact source phrase within it and list each document in references.
-              Never put the provenance in source. For scope none leave source and evidence empty.
-              Never infer filenames, permissions or findings. Names may come from verified human turns.
-              Use item for each check, work for the whole result. Otherwise use scope none, empty
-              strings and references []. A claim to test belongs in value, never source.
+              Quote the document request including all names in evidence_requirement.evidence.
+              List the exact filenames in references. Leave source_phrase empty for those files.
+              For an unnamed source copy its exact source_phrase. Never infer filenames or access.
+              Use coverage each_item or whole_work. With no evidence request use
+              {"coverage":"none","source_phrase":"","references":[],"evidence":""}. Keep a claim to test in value.
               For an explicit independent challenge on lasting work, set review_requirement to kind
               independent_challenge with the exact claim inside the full request quoted as evidence.
               Keep the deliverable, sources and claim on one concept. Otherwise use kind none and empty strings.
               Do not split citations, premises or review into other needs or support.
-              Set approach only for a preferred work product. Cite the whole contrast. Exclude
+              For a lasting need quote the requested product in deliverable_requirement.evidence.
+              Copy each required criterion character for character from human or omit it. Keep
+              citations separate. Otherwise use format none, empty evidence and criteria [].
+              Set approach only for a general preference. Cite the whole contrast. Exclude
               rejected and mentioned forms. Use checklist for steps, draft for prose, comparison for
               alternatives, diagnostic_questions to narrow causes. Otherwise omit or leave empty.
               Limit each of preferences, signals and concepts to %<max_items>d. Allow up to %<max_cues>d cues per list
@@ -61,15 +63,15 @@ module Legion
             PROMPT
 
             DIRECTION = <<~PROMPT
-              Give the answering model one short verification question in the human's language for
-              this technical question or follow-up. End it with a question mark. Avoid imperatives.
+              Give the answering model one short, complete diagnostic in the human's language for
+              this technical question or follow-up. Avoid commands, labels and tool requests.
               Identify what to inspect or compare and the observable result that would settle the issue.
               For evidence-based work, test a concrete claim against its source and identify what remains unknown.
               Do not ask the person for a check. Never assume the answer, prescribe tools or echo the request.
               Quote the exact current concern in direction.evidence. Leave ref empty for a check
               grounded in this turn alone. Use prior.ref only when needed. Select relevant_ids separately.
               Only add a countercheck for a distinct diagnostic risk. Both checks together must fit
-              the concept value limit. For no useful grounded check leave all four strings empty.
+              the current response budget. For no useful grounded check leave all four strings empty.
             PROMPT
 
             WORK_REQUEST = <<~PROMPT
@@ -190,7 +192,9 @@ module Legion
 
             def direction(**)
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
-              check = string.merge(maxLength: limits[:max_value_bytes])
+              # JSON Schema counts code points. The reader also enforces the
+              # combined UTF-8 byte ceiling after any source labels are added.
+              check = string.merge(maxLength: limits.values_at(:max_clause_bytes, :max_evidence_bytes).min)
               fields(check: check, countercheck: check.dup, evidence: string.merge(maxLength: limits[:max_evidence_bytes]), ref: string)
             end
 
@@ -220,14 +224,18 @@ module Legion
               # Older observations were collected before a work format could
               # be proposed. Omission must never turn into a guessed format.
               shape[:properties][:approach] = string(values: APPROACHES + [''])
-              shape[:required].push('evidence_requirement', 'review_requirement')
+              shape[:required].push('evidence_requirement', 'review_requirement', 'deliverable_requirement')
               shape[:properties][:evidence_requirement] = fields(
-                source: string, scope: string(values: %w[item work none]), evidence: string,
+                source_phrase: string, coverage: string(values: %w[each_item whole_work none]), evidence: string,
                 references: list(items: string, limit: limits[:max_cues])
               )
               shape[:properties][:review_requirement] = fields(kind:     string(values: %w[none independent_challenge]),
                                                                claim:    string.merge(maxLength: limits[:max_value_bytes]),
                                                                evidence: string.merge(maxLength: limits[:max_evidence_bytes]))
+              shape[:properties][:deliverable_requirement] = fields(
+                format: string(values: APPROACHES + ['none']), evidence: string,
+                criteria: list(items: string.merge(maxLength: limits[:max_value_bytes]), limit: limits[:max_items])
+              )
               shape
             end
 

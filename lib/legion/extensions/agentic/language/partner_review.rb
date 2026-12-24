@@ -48,10 +48,13 @@ module Legion
           PROMPT
 
           DIRECTION = <<~PROMPT
-            A direction is a question for the answering model to consider on this turn.
+            A direction is a question or diagnostic for the answering model on this turn.
+            Require a testable uncertainty with an observable result even without punctuation.
             Accept only a concrete, useful way to verify the current concern, distinct from repeating
             the request. Reject invented premises, unrelated constraints, instructions to act, claims
             about the person, requests for permission and questions directed back to the person.
+            Distinguish testing for a dependency from assuming it. Reject unsupported ordering,
+            prerequisites, thresholds or deadlines even when the rest of the test is useful.
             Distinguish evidence of a past event from a request to cause it. Each named source must be
             required for this specific check. A reference grants no access and proves no finding.
           PROMPT
@@ -108,7 +111,21 @@ module Legion
             If review_requirement is present, also require an explicit request for a separate assessment
             of the exact claim on this work. A proposal grants no access and proves no result.
           PROMPT
-          PURPOSES = { 'corroboration' => CORROBORATION, 'independent_work' => INDEPENDENT_WORK,
+          DELIVERABLE = <<~PROMPT
+            For deliverable require the exact requested format and every stated criterion on this
+            lasting need. A temporary response instruction cannot set its format or criteria.
+            Confirm every named source, its scope and any separate assessment of the exact claim
+            on this same work. Reject missing conditions and changes assigned to another target.
+          PROMPT
+          JOINT_WORK = <<~PROMPT
+            For joint_work evaluate each member_refs condition against its own evidence, then vote on
+            assigning all conditions to the one named prior. Require the current human to request
+            that exact product on this same continuing need, with every required document and the
+            independent challenge of the exact claim. Reject uncertain scope, unrelated edits,
+            conditions from a different task or any unsupported transfer. All member votes and the
+            assignment must agree for this single change. Neither member is applied separately.
+          PROMPT
+          PURPOSES = { 'corroboration' => CORROBORATION, 'independent_work' => INDEPENDENT_WORK, 'deliverable' => DELIVERABLE, 'joint_work' => JOINT_WORK,
                        'independent_challenge' => INDEPENDENT_CHALLENGE, 'source_scope' => SOURCE_SCOPE }.freeze
 
           CLARIFICATION = <<~PROMPT
@@ -133,7 +150,7 @@ module Legion
           FIELDS = {
             preferences: %i[domain value task operation scope].freeze,
             signals:     %i[kind domain focus alternative scope veto temporary].freeze,
-            concepts:    %i[kind action scope topic value source evidence_requirement review_requirement].freeze
+            concepts:    %i[kind action scope topic value source evidence_requirement review_requirement deliverable_requirement].freeze
           }.freeze
           NEGATION = /\b(?:no|not|never|don't|don’t|didn't|didn’t|nunca|jamás|não|pas|jamais|nicht|kein|keine|нет|не)\b|(?:不想|不要|不喜欢|興味がない|必要ない|싫어)/i
           CLAUSE = /[.!?,;。！？،，；؟]|\b(?:but|instead|pero|sino|mais|aber|mas)\b/i
@@ -173,6 +190,7 @@ module Legion
                 collect(group, row, evidence[row], prior, previous_response)
               end
             end
+            nominate_joint_work(context[:joint_work], prior, previous_response)
             consider_guidance(:direction, context[:direction], prior) if context[:direction]
             consider_guidance(:work_request, context[:work_request], prior) if context[:work_request]
           end
@@ -269,6 +287,9 @@ module Legion
               next unless accepted[ref]
 
               supported += 1
+              next if @joint_members&.include?(ref)
+              next if ref == @joint_ref && !@joint_members.all? { |member| accepted[member] }
+
               case item[:group]
               when :work_request
                 output[:requested_goal_id] = item[:row][:ref].dup
@@ -382,10 +403,8 @@ module Legion
             return if evidence.is_a?(String) && evidence.bytesize > Legion::Extensions::Agentic::Language.settings[:partner][:max_evidence_bytes]
 
             claim = row.except(:approach, :pending_source_scope)
-            return nominate(group, claim, evidence, prior, previous, purpose: 'source_scope') if row[:pending_source_scope]
-
-            return nominate(group, claim, evidence, prior, previous, purpose: 'independent_challenge') if claim[:review_requirement] && claim[:ref].nil?
-            return nominate(group, claim, evidence, prior, previous, purpose: 'independent_work') if independent_work?(claim)
+            purpose = review_purpose(row)
+            return nominate(group, claim, evidence, prior, previous, purpose:) if purpose
 
             if row[:ref].nil? && row[:action] == 'assert'
               @base[:concepts] << copy(claim)
@@ -395,6 +414,30 @@ module Legion
             return unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.approach_candidate?(item: row)
 
             nominate(:approach, row, evidence, prior, previous)
+          end
+
+          def nominate_joint_work(assignment, prior, previous)
+            return unless assignment
+
+            @joint_members = @candidates.filter_map do |ref, item|
+              ref if item[:group] == :concepts && assignment[:members].include?(item[:row][:ref])
+            end
+            return unless assignment[:claim] && @joint_members.size == assignment[:members].size
+
+            count = @candidates.size
+            nominate(:concepts, assignment[:claim], assignment[:evidence], prior, previous, purpose: 'joint_work')
+            return if @candidates.size == count
+
+            @joint_ref, joint = @candidates.to_a.last
+            joint[:request][:member_refs] = @joint_members.dup
+          end
+
+          def review_purpose(row)
+            return 'deliverable' if row[:deliverable_requirement]
+            return 'source_scope' if row[:pending_source_scope]
+            return 'independent_challenge' if row[:review_requirement] && row[:ref].nil?
+
+            'independent_work' if independent_work?(row)
           end
 
           def independent_work?(claim)
@@ -446,17 +489,20 @@ module Legion
                      else FIELDS.fetch(group)
                      end
             request = { ref: ref, group: group.to_s, proposal: row.slice(*fields), evidence: evidence }
-            if purpose
-              request[:purpose] = purpose
-            elsif %i[concepts clarification].include?(group) || (group == :approach && row[:ref])
+            request[:purpose] = purpose if purpose
+            if requires_prior?(group, row, purpose)
               context = prior_context(row, prior, previous)
               return unless context
 
               request.merge!(context)
               request[:purpose] = 'corroboration' if corroboration
-              request[:purpose] = 'independent_challenge' if row[:review_requirement]
+              request[:purpose] ||= 'independent_challenge' if row[:review_requirement]
             end
             @candidates[ref] = { group: group, row: copy(row), request: copy(request) }
+          end
+
+          def requires_prior?(group, row, purpose)
+            group == :clarification || (group == :concepts && (!purpose || row[:ref])) || (group == :approach && row[:ref])
           end
 
           def cited_text(group, evidence)

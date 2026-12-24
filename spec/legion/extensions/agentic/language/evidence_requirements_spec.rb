@@ -34,8 +34,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'evidence
     expect(request[:system]).to include('preserve that constraint', 'Never infer filenames')
     schema = request.dig(:schema, :properties, :concepts, :items)
     expect(schema[:required]).to include('evidence_requirement')
-    expect(schema.dig(:properties, :evidence_requirement, :required)).to match_array(%w[source references scope evidence])
-    expect(schema.dig(:properties, :evidence_requirement, :properties, :scope, :enum)).to match_array(%w[item work none])
+    expect(schema.dig(:properties, :evidence_requirement, :required)).to match_array(%w[source_phrase references coverage evidence])
+    expect(schema.dig(:properties, :evidence_requirement, :properties, :coverage, :enum)).to match_array(%w[each_item whole_work none])
     expect(schema.dig(:properties, :evidence_requirement, :additionalProperties)).to be(false)
     expect(view.review_request).to be_nil
     expect(view.reviewed[:concepts]).to contain_exactly(
@@ -56,6 +56,19 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'evidence
     [none.except(:evidence), none.merge(source: 'manual'), none.merge(references: names),
      none.merge(evidence: question), none.merge(scope: 'item'), none.merge('scope' => 'none')].each do |ambiguous|
       expect(reader(proposal: claim.merge(evidence_requirement: ambiguous)).reviewed[:concepts]).to be_empty
+    end
+  end
+
+  it 'derives a named source from one current quotation without mixing provenance and coverage' do
+    proof = 'Cite the two documents venue.md and safety.md on each item.'
+    actual = { coverage: 'each_item', source_phrase: '', evidence: proof, references: names }
+    result = reader(content: "#{statement} #{proof}", proposal: claim.merge(evidence_requirement: actual))
+    expect(result.reviewed[:concepts]).to contain_exactly(
+      include(evidence_requirement: { source: 'venue.md and safety.md', scope: 'item', references: names })
+    )
+    [actual.merge(references: names.reverse), actual.merge(source: 'explicit'), actual.merge(scope: 'standing'),
+     actual.merge(references: names.take(1)), actual.merge(coverage: 'unexpected')].each do |invalid|
+      expect(reader(content: "#{statement} #{proof}", proposal: claim.merge(evidence_requirement: invalid)).reviewed[:concepts]).to be_empty
     end
   end
 

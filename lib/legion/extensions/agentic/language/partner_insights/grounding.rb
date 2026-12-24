@@ -131,21 +131,18 @@ module Legion
 
             # A one-turn check is an aid to the answering model. It never
             # becomes a partner fact, evidence of success or a tool request.
-            def grounded_direction(raw, limits, work: [])
-              item = record(raw, %i[check countercheck evidence ref])
-              return unless item && evidence?(item.merge(kind: 'question'))
-              return if control_turn?
+            def grounded_direction(raw, limits, work: [], nominated: [])
+              item = diagnostic_proposal(raw, work, limits)
+              return unless item
 
-              item = embedded_inquiry(item, work.first, limits) if work.one?
               if item[:ref] != ''
-                prior = relevant_references([item[:ref]]).first
-                return unless prior&.dig(:source)
+                prior, tied = diagnostic_reference(item, nominated, limits)
+                return unless prior
               end
               quote = item[:evidence]
               anchors = [quote]
               anchors.concat(prior.values_at(:topic, :value)) if prior
-              check = item[:check]
-              status = check_support(check, anchors, limits)
+              check, other, status, witness = diagnostic_checks(item, anchors, limits)
               return unless status
 
               if work.any?
@@ -155,12 +152,99 @@ module Legion
                 status = :review
               end
 
-              other = item[:countercheck]
-              return unless other == '' || check_form(other, limits) == :grounded
-
               other = nil unless distinct_countercheck?(other, check, anchors, limits)
-              { check: check, countercheck: other, ref: prior&.fetch(:id), evidence: quote,
-                review_only: status == :review }
+              { check: check, countercheck: other, ref: prior&.fetch(:id), evidence: witness || quote,
+                review_only: status == :review || tied == true }
+            end
+
+            def diagnostic_proposal(raw, work, limits)
+              item = record(raw, %i[check countercheck evidence ref])
+              return unless item && evidence?(item.merge(kind: 'question'))
+              return if control_turn?
+              return embedded_inquiry(item, work.first, limits) if work.one?
+              return unless diagnostic_text?(item[:check], limits)
+              return if item[:check].match?(EvidenceRequirements::DOCUMENT)
+
+              item
+            end
+
+            def diagnostic_checks(item, anchors, limits)
+              check, other = item.values_at(:check, :countercheck)
+              status = check_support(check, anchors, limits)
+              unless status
+                witness = diagnostic_witness(check, anchors, limits)
+                return [check, '', :review, witness] if witness
+              end
+              unless other == '' || check_form(other, limits)
+                return unless status == :review
+
+                return [check, '', :review]
+              end
+              return [check, other, status] if status
+
+              alternate_check(item, anchors, limits)
+            end
+
+            # The person may state the task separately from the question.
+            # Keep the original exact quote. A broader match needs the
+            # current human text and the independent semantic vote.
+            def diagnostic_witness(text, anchors, limits)
+              return unless diagnostic_text?(text, limits)
+
+              if (operation = text.match(ACTION_REQUEST)) && !@qualified_work && anchors.one?
+                context = event_context(operation)
+                return unless context
+
+                outcome = reference_terms(context)
+                return unless outcome.any? && (outcome - reference_terms(text)).empty?
+              end
+              return if repeated_check?(text)
+              return unless (text.scan(/\p{N}+/) - anchors.join(' ').scan(/\p{N}+/)).empty?
+
+              words = reference_terms(text) - @reference_ignored
+              shared = words & reference_terms(@human)
+              return unless shared.size >= limits[:min_restatement_terms] && (words - shared).any?
+              return unless (shared - reference_terms(anchors.first)).size >= limits[:min_restatement_terms]
+              return unless check_coverage?(text, [@human, *anchors.drop(1)], limits)
+
+              anchors.first
+            end
+
+            def event_context(operation)
+              return if operation.post_match.match?(ACTION_REQUEST)
+
+              name = operation.pre_match.split.last
+              return unless name && reference_terms(name).any?
+
+              label = "#{name} #{operation[0]}".downcase(:fold).delete('_-')
+              clauses = @human.downcase(:fold).delete('_-').split(CLAUSE_BREAK).select { |part| named_in?(label, part) }
+              clauses.first.partition(label).last if clauses.one?
+            end
+
+            # Never forward the rejected primary. A separate check can
+            # be reviewed on its own, without borrowing another referent.
+            def alternate_check(item, anchors, limits)
+              check, other = item.values_at(:check, :countercheck)
+              return unless item[:ref] == '' && other != '' && diagnostic_text?(check, limits)
+
+              action = check.match(ACTION_REQUEST)
+              return unless action
+              return [other, '', :review] if reviewable_check?(check, anchors, limits) && check_support(other, anchors, limits)
+
+              return unless anchors.first.match?(QUESTIONS) && event_context(action)
+
+              witness = current_test_subject(other, limits)
+              [other, '', :review, witness] if witness && check_support(other, [witness], limits)
+            end
+
+            # A short closing question may ask how to test the preceding
+            # claim. Require one complete, directly matching human clause.
+            def current_test_subject(text, limits)
+              query = reference_terms(text) - @reference_ignored
+              matches = @human.split(CLAUSE_BREAK).select do |part|
+                !part.match?(QUESTIONS) && (reference_terms(part) & query).size >= limits[:min_restatement_terms]
+              end
+              matches.first.strip if matches.one? && matches.first.bytesize <= limits[:max_evidence_bytes]
             end
 
             # Keep only a verbatim embedded question from a named source
@@ -175,7 +259,8 @@ module Legion
               return item unless rest && !clause.match?(ACTION_REQUEST)
 
               labels = clause.scan(EvidenceRequirements::DOCUMENT)
-              return item unless labels.any? && (labels - work.dig(:evidence_requirement, :references)).empty?
+              return item unless labels.any?
+              return unless (labels - work.dig(:evidence_requirement, :references)).empty?
 
               question = Legion::Extensions::Agentic::Language::PartnerSignals::QUESTION
               words = clause.split(/(?<=\s)/).drop_while { |word| !word.downcase.match?(question) }
@@ -185,24 +270,32 @@ module Legion
             end
 
             def distinct_countercheck?(text, check, anchors, limits)
-              return false if text.empty? || check.bytesize + text.bytesize + 1 > limits[:max_value_bytes]
+              return false if text.empty? || check.bytesize + text.bytesize + 1 > limits[:max_evidence_bytes]
 
               (reference_terms(text) - reference_terms(check)).any? && check_support(text, anchors, limits) == :grounded
             end
 
+            def diagnostic_text?(text, limits)
+              safe_label?(text, limits[:max_evidence_bytes], check: true) && text.strip == text &&
+                (text.match?(/\s/) || text.match?(COMPACT_SCRIPT))
+            end
+
             def check_form(text, limits, quote: nil)
-              return unless safe_label?(text, limits[:max_value_bytes], check: true) && text.strip == text
+              return unless diagnostic_text?(text, limits)
 
-              question = text.delete_prefix('¿')
-              return unless question.scan(QUESTIONS).one? && question[-1].match?(QUESTIONS)
-              return if question.match?(/[!;:。！；：]|\.\s/)
-
-              question = question.unicode_normalize(:nfkc)
+              question = text.delete_prefix('¿').unicode_normalize(:nfkc)
               action = question.match(ACTION_REQUEST)
-              return :grounded unless action
-              return unless quote
+              if action
+                return unless quote
+                return :review if measured_event?(question, quote) || reported_event?(action, quote) || past_execution?(action, quote)
 
-              :review if measured_event?(question, quote) || reported_event?(action, quote) || past_execution?(action, quote)
+                return
+              end
+
+              return :review unless question.scan(QUESTIONS).one? && question[-1].match?(QUESTIONS)
+              return :review if question.match?(/[!;:。！；：]|\.\s/)
+
+              :grounded
             end
 
             # A question can test an earlier event without requesting it.
@@ -254,11 +347,15 @@ module Legion
             def check_support(text, anchors, limits)
               form = check_form(text, limits, quote: anchors.first)
               return unless form
-              return if copied?(text, @human) || (@previous && copied?(text, @previous)) || @recent&.repeats?(text: text)
+              return if repeated_check?(text)
               return unless (text.scan(/\p{N}+/) - anchors.join(' ').scan(/\p{N}+/)).empty?
-              return form if supported_query?(text, anchors) && check_coverage?(text, anchors, limits)
+              return form if form == :grounded && supported_query?(text, anchors) && check_coverage?(text, anchors, limits)
 
               :review if reviewable_check?(text, anchors, limits)
+            end
+
+            def repeated_check?(text)
+              copied?(text, @human) || (@previous && copied?(text, @previous)) || @recent&.repeats?(text: text)
             end
 
             # A verifier can name a new way to test the claim. It cannot
@@ -266,10 +363,11 @@ module Legion
             # an independent vote before the check can reach this reply.
             def reviewable_check?(text, anchors, limits)
               words = reference_terms(text) - @reference_ignored
-              names = @human.scan(/[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)+/)
-              human = (reference_terms(@human) | names.flat_map { |name| reference_terms(name.delete('_-')) }) - @reference_ignored
+              human = reference_terms(@human) - @reference_ignored
               return false unless words.intersect?(reference_terms(anchors.first))
-              return false if (words & human).size < limits[:min_restatement_terms] || (words - human).empty?
+
+              minimum = anchors.first.match?(QUESTIONS) ? limits[:min_evidence_words] : limits[:min_restatement_terms]
+              return false if (words & human).size < minimum || (words - human).empty?
 
               prior = reference_terms(anchors.drop(1).join(' ')) - @reference_ignored
               return false if anchors.size > 1 && !words.intersect?(prior)

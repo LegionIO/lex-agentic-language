@@ -9,12 +9,37 @@ module Legion
           # A reference is a label, never permission to open a source.
           module EvidenceRequirements
             EVIDENCE_FOCI = %w[sources evidence].freeze
+            COVERAGE = { 'whole_work' => 'work', 'each_item' => 'item', 'none' => 'none' }.freeze
             DOCUMENT = /(?<![\p{L}\p{N}_-])[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)+/
 
             private
 
+            # Document coverage and the actual source label are distinct
+            # from the concept's retention scope and human provenance.
+            # Keep accepting the earlier closed shape on existing readers.
+            def document_requirement(raw)
+              legacy = record(raw, %i[source scope references evidence])
+              return legacy if legacy
+
+              item = record(raw, %i[source_phrase coverage references evidence])
+              return unless item && COVERAGE.key?(item[:coverage])
+
+              scope = COVERAGE.fetch(item[:coverage])
+              quote = item[:evidence]
+              names = item[:references]
+              source = item[:source_phrase]
+              if source == '' && scope != 'none'
+                return unless names.is_a?(Array) && names.any? && evidence?(item.merge(kind: 'question'))
+                return unless quote.scan(DOCUMENT) == names
+
+                source = document_span(names, quote, Legion::Extensions::Agentic::Language.settings[:partner])
+                return unless source
+              end
+              { source: source, scope: scope, evidence: quote, references: names }
+            end
+
             def qualify_work!(item)
-              requirement = record(item[:evidence_requirement], %i[source scope references evidence])
+              requirement = document_requirement(item[:evidence_requirement])
               return false unless requirement
 
               if requirement == { scope: 'none', source: '', evidence: '', references: [] }
@@ -52,12 +77,14 @@ module Legion
             # qualify work directly. The task and citation must overlap,
             # with a single complete document list in the current turn.
             def propose_source_scope!(item, requirement, limits)
-              return false unless item[:scope] != 'turn' && item[:action] == 'assert' && item[:ref] == ''
+              return false if item[:scope] == 'turn'
+              return false unless source_revision?(item) || (item[:action] == 'assert' && item[:ref] == '')
               return false unless evidence?(item.merge(kind: 'question'))
 
               names = requirement[:references]
               quote = requirement[:evidence]
-              return false unless names.is_a?(Array) && names.include?(requirement[:source])
+              return false unless names.is_a?(Array) && names.any?
+              return false unless proposed_names?(item, requirement[:source], names, limits)
               return false unless quote.scan(DOCUMENT) == names && @human.scan(DOCUMENT) == names
 
               return false unless overlapping_task?(item[:evidence], quote)
@@ -68,6 +95,21 @@ module Legion
               requirement[:scope] = 'work'
               requirement[:source] = source
               item[:pending_source_scope] = true
+            end
+
+            def proposed_names?(item, source, names, limits)
+              return true if names.include?(source)
+
+              if source == '' || source == item[:source]
+                return true if source == '' && source_revision?(item)
+
+                product = item[:deliverable_requirement]
+                return product.is_a?(Hash) && Contract::APPROACHES.include?(field(product, :format))
+              end
+              return false unless source.is_a?(String) && [Encoding::UTF_8, Encoding::US_ASCII].include?(source.encoding)
+              return false unless source.bytesize <= limits[:max_topic_bytes] && source.valid_encoding?
+
+              source.scan(DOCUMENT) == names && source.gsub(DOCUMENT, '').match?(/\A[[:space:],;،、；]+\z/)
             end
 
             def overlapping_task?(task, quote)
@@ -168,7 +210,7 @@ module Legion
               return unless names.any? && names.all? { |name| name.scan(DOCUMENT) == [name] && named_in?(name, @human) }
 
               text = "(#{names.join(', ')}) #{check}"
-              text if safe_label?(text, limits[:max_value_bytes], check: true)
+              text if safe_label?(text, limits[:max_evidence_bytes], check: true)
             end
 
             def admissible_name?(text, limit)
@@ -218,7 +260,7 @@ module Legion
             end
 
             def source_revision?(item)
-              item[:action] == 'correct' && (item[:evidence_requirement] || item[:review_requirement]) && item[:value] == ''
+              item[:action] == 'correct' && (item[:evidence_requirement] || item[:review_requirement] || item[:deliverable_requirement]) && item[:value] == ''
             end
 
             def claim_evidence?(item)
@@ -228,16 +270,43 @@ module Legion
             def grounded_work?(item, prior)
               return grounded_fact?(item, prior) unless source_revision?(item)
               return false unless prior && prior[:source] == 'explicit'
+              return false unless prior[:scope] == (@project_context ? 'project' : 'standing')
 
               item.merge!(prior.slice(:topic, :value))
               true
             end
 
             def linked_source_request?(item, prior)
-              return false unless source_revision?(item) && prior[:same_thread]
+              return false unless source_revision?(item)
+              return true if item[:evidence_requirement] && named_source_prior?(item, prior)
+              return false unless prior[:same_thread]
               return false unless @recent&.human_match? { |text| supported?(prior[:topic], text) }
 
               @references.values.one? { |row| thread_work?(row) }
+            end
+
+            # Two file labels can each mention a common project. Only a
+            # tied, explicit work description covering every named source
+            # can be proposed for a separate, prior-bound decision.
+            def named_source_prior?(item, prior)
+              return false unless prior[:source] == 'explicit'
+
+              names = item[:evidence_requirement][:references]
+              return false unless names.any? && item[:evidence].scan(DOCUMENT) == names && @human.scan(DOCUMENT) == names
+
+              peers = @references.values.select { |row| row[:kind] == prior[:kind] && row[:scope] == prior[:scope] }
+              query = reference_terms(item[:evidence]) - @reference_ignored
+              groups = peers.group_by { |row| match_strength(row, query, true, false) }
+              leaders = groups.fetch(groups.keys.max)
+              return false unless leaders.size > 1 && leaders.include?(prior)
+
+              labels = names.map { |name| reference_terms(name) }
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
+              found = leaders.select do |row|
+                words = reference_terms(row[:value]) - @reference_ignored
+                labels.all? { |label| words.intersect?(label) } && (words & labels.flatten).size >= limits[:min_restatement_terms]
+              end
+              found == [prior]
             end
 
             def thread_work?(row) = row[:same_thread] && %w[need opportunity].include?(row[:kind])
@@ -245,8 +314,15 @@ module Legion
             # Resolve a change against actual prior work before answering.
             # Merely having previous messages does not make a reply synchronous.
             def source_follow_up?
-              prior = @references.values.select { |row| row[:source] == 'explicit' && thread_work?(row) }
+              scope = @project_context ? 'project' : 'standing'
+              prior = @references.values.select do |row|
+                row[:source] == 'explicit' && row[:scope] == scope && ReferenceLinks::NEEDS.include?(row[:kind])
+              end
+              return true if documented_amendment?(prior)
+
+              prior.select! { |row| thread_work?(row) }
               return false if prior.empty?
+              return true if current_work_statement?(prior)
 
               signals = Legion::Extensions::Agentic::Language::PartnerSignals.extract(content: @human)[:signals]
               return true if signals.any? { |row| EVIDENCE_FOCI.include?(row[:focus]) }
@@ -257,6 +333,41 @@ module Legion
               @recent&.human_match? do |text|
                 text.scan(DOCUMENT).any? { |label| reference_terms(label).intersect?(query) }
               end
+            end
+
+            # A person may cite the sources of a known need in a new thread.
+            # Match both the document set and the work independently before
+            # reserving the normal review. This cannot assign either one.
+            def documented_amendment?(prior)
+              return false if prior.empty? || @incomplete_prior || @human.match?(Grounding::QUESTIONS)
+
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
+              names = @human.scan(DOCUMENT)
+              return false unless names.size.between?(1, limits[:max_cues])
+              return false unless names.all? { |name| admissible_name?(name, limits[:max_cue_bytes]) && named_in?(name, @human) }
+
+              terms = prior.map { |row| reference_terms(row[:value]) - @reference_ignored }
+              labels = names.map { |name| reference_terms(name) }
+              return false unless terms.one? { |words| labels.all? { |label| words.intersect?(label) } }
+
+              request = reference_terms(@human.gsub(DOCUMENT, ' '))
+              terms.any? { |words| (words & request).size >= limits[:min_restatement_terms] }
+            end
+
+            # A queued worker cannot revise existing work. Reserve this
+            # path for a statement naming both its subject and its product.
+            # The reader still needs exact evidence and an independent vote.
+            def current_work_statement?(prior)
+              return false if @incomplete_prior || @human.match?(Grounding::QUESTIONS)
+
+              matches = best_matches(prior, @human)
+              return false unless matches.one?
+
+              subject = reference_terms(matches.first[:topic])
+              query = reference_terms(@human) - @reference_ignored
+              return false if subject.empty? || (subject - query).any?
+
+              (reference_terms(matches.first[:value]) - subject).intersect?(query)
             end
           end
         end

@@ -165,11 +165,12 @@ module Legion
 
             turn = answer ? neutral : grounded_turn(data, limits)
             propose_combined_work!(turn, data[:concepts], limits)
-            direction = grounded_direction(data[:direction], limits, work: take_turn_work!(turn))
+            direction = grounded_direction(data[:direction], limits, work: take_turn_work!(turn), nominated: data[:relevant_ids])
             reviewer = Legion::Extensions::Agentic::Language::PartnerReview.new(
               human: @human, turn: turn, evidence: @evidence, prior: @references.values, previous_response: @previous,
               project_context: @project_context, clarification: answer, delivered_question: @clarification&.dig(:question),
-              direction: direction, work_request: requested_work(data[:work_request], turn), qualified_work: @qualified_work
+              direction: direction, work_request: requested_work(data[:work_request], turn), qualified_work: @qualified_work,
+              joint_work: joint_work(turn, limits)
             )
             @evidence.clear
             return neutral unless current_settings?(Legion::Extensions::Agentic::Language.settings[:partner])
@@ -177,7 +178,7 @@ module Legion
             @reviewer = reviewer
             # Reserve these proposals for a successful second check. Do
             # not return the underlying work without its required review.
-            turn[:concepts].reject! { |row| row[:review_requirement] || row[:pending_source_scope] }
+            turn[:concepts].reject! { |row| row[:review_requirement] || row[:pending_source_scope] || row[:deliverable_requirement] }
             turn[:concepts].each { |row| row.delete(:approach) }
             log.info { interpretation_summary(data:, turn:, answer:, direction:) }
             turn
@@ -579,7 +580,7 @@ module Legion
 
             if %w[assert correct].include?(item[:action])
               return unless (prior && item[:action] == 'assert') || grounded_work?(item, prior)
-              return if item[:review_requirement] && !supported?(item[:review_requirement][:claim], item[:value])
+              return if item[:review_requirement] && !supported_challenge?(item)
 
               item[:cues] = cues(item[:cues], [item[:evidence], item[:topic], item[:value]])
             else
@@ -593,18 +594,10 @@ module Legion
           def concept_fields(raw)
             return unless raw.is_a?(Hash)
 
-            optional = %i[approach evidence_requirement review_requirement].select { |name| raw.key?(name) || raw.key?(name.to_s) }
+            optional = %i[approach evidence_requirement review_requirement deliverable_requirement].select { |name| raw.key?(name) || raw.key?(name.to_s) }
             item = record(raw, CONCEPT_FIELDS + optional)
-            return unless item
+            return unless item && qualify_requirements!(item)
 
-            if item.key?(:evidence_requirement) && !qualify_work!(item)
-              log.debug 'action=partner_interpretation status=withheld reason=invalid_evidence_requirement'
-              return
-            end
-            if item.key?(:review_requirement) && !qualify_review!(item)
-              log.debug 'action=partner_interpretation status=withheld reason=invalid_review_requirement'
-              return
-            end
             if optional.include?(:approach) && item[:approach] != '' && !Legion::Extensions::Agentic::Language::PartnerInsights::Contract::APPROACHES.include?(item[:approach])
               return
             end
@@ -612,6 +605,20 @@ module Legion
             item.delete(:approach) unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.approach_candidate?(item: item)
             item[:scope] = 'project' if @project_context && item[:scope] == 'standing'
             item
+          end
+
+          def qualify_requirements!(item)
+            if item.key?(:evidence_requirement) && !qualify_work!(item)
+              log.debug 'action=partner_interpretation status=withheld reason=invalid_evidence_requirement'
+            elsif item.key?(:review_requirement) && !qualify_review!(item)
+              log.debug 'action=partner_interpretation status=withheld reason=invalid_review_requirement'
+            else
+              proposed_product!(item)
+              return true unless item.key?(:deliverable_requirement) && !qualify_deliverable!(item)
+
+              log.debug 'action=partner_interpretation status=withheld reason=invalid_deliverable_requirement'
+            end
+            false
           end
 
           def valid_claim?(item)

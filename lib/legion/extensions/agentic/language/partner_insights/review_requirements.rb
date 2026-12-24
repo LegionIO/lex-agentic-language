@@ -10,6 +10,141 @@ module Legion
           module ReviewRequirements
             private
 
+            # Two proposed edits are not evidence of a shared assignment.
+            # Offer a joint vote only for a product named in both the model
+            # topic and the person's current task. Never infer a synonym.
+            def joint_work(turn, limits)
+              return unless turn[:topic]
+
+              edits = turn[:concepts].select { |row| row[:kind] == 'need' && row[:action] == 'correct' && row[:ref] }
+              return unless edits.size == 2 && edits.map { |row| row[:scope] }.uniq.one?
+
+              source, challenge = separate_requirements(edits)
+              return unless source
+
+              proof = source_statement(@evidence.fetch(source))
+              format = requested_format(turn[:topic], proof)
+              reviewed_assignment(source, challenge, proof, format, limits) if format
+            end
+
+            def separate_requirements(edits)
+              documents, challenge = edits.partition { |row| row[:evidence_requirement] }
+              return unless documents.one? && challenge.one? && challenge.first[:review_requirement]
+              return if documents.first[:review_requirement] || edits.any? { |row| row[:deliverable_requirement] }
+
+              [documents.first, challenge.first]
+            end
+
+            def requested_format(topic, proof)
+              terms = Contract::APPROACHES.select do |format|
+                named_in?(format, topic.downcase(:fold)) && named_in?(format, proof.downcase(:fold))
+              end
+              terms.first if terms.one?
+            end
+
+            def reviewed_assignment(documents, challenge, proof, format, limits)
+              subjects = review_subjects(challenge, proof, limits)
+              return if subjects.empty?
+
+              members = { members: [documents[:ref], challenge[:ref]] }
+              return members unless subjects.one? && subjects.first[:id] == challenge[:ref] && subjects.first[:source] == 'explicit'
+
+              product = { format: format, criteria: [] }
+              candidate = challenge.merge(evidence_requirement: documents[:evidence_requirement], deliverable_requirement: product)
+              members.merge(claim: candidate, evidence: proof)
+            end
+
+            def review_subjects(item, proof, limits)
+              requested = reference_terms(proof) - @reference_ignored
+              claim = reference_terms(item.dig(:review_requirement, :claim)) - @reference_ignored
+              @references.values.select do |row|
+                next unless row[:kind] == 'need' && row[:scope] == item[:scope]
+
+                words = reference_terms(row[:value])
+                (words & requested).size >= limits[:min_restatement_terms] && (words & claim).size >= limits[:min_restatement_terms]
+              end
+            end
+
+            # A terse product label may omit the proposition. Only one
+            # current, explicit prior can connect the two. It never supplies
+            # the claim or changes which record the proposal identifies.
+            def supported_challenge?(item)
+              return true if supported?(item[:review_requirement][:claim], item[:value])
+              return false if @incomplete_prior || item[:action] != 'assert' || item[:ref] != ''
+              return false unless item[:deliverable_requirement] && item[:evidence_requirement]
+
+              subjects = review_subjects(item, item[:value], Legion::Extensions::Agentic::Language.settings[:partner])
+              subjects.one? && subjects.first[:source] == 'explicit'
+            end
+
+            # A requested product belongs to one durable need. It cannot set
+            # a style choice or authorize an action on the person's behalf.
+            def qualify_deliverable!(item)
+              proposed = record(item[:deliverable_requirement], %i[format criteria evidence])
+              return false unless proposed
+
+              if proposed == { format: 'none', criteria: [], evidence: '' }
+                item.delete(:deliverable_requirement)
+                return true
+              end
+
+              limits = Legion::Extensions::Agentic::Language.settings[:partner]
+              return false unless item[:kind] == 'need' && item[:scope] != 'turn' && explicit_work?(item, limits)
+
+              @qualified_work = true
+              return false unless Contract::APPROACHES.include?(proposed[:format])
+              return false unless evidence?(proposed.merge(kind: 'question')) && !denied?(proposed[:evidence])
+
+              criteria = current_criteria(proposed[:criteria], limits)
+              return false unless criteria && product_evidence?(item, proposed[:evidence])
+              return false if source_revision?(item) && !item[:evidence_requirement] && !item[:review_requirement] && item[:evidence] != proposed[:evidence]
+
+              item[:deliverable_requirement] = { format: proposed[:format], criteria: criteria }
+              true
+            end
+
+            def product_evidence?(item, proof)
+              return false unless evidence?(item.merge(kind: 'question'))
+              return true if item[:evidence] == proof || overlapping_task?(item[:evidence], proof)
+
+              prior = reference(item[:ref]) if source_revision?(item)
+              return true if prior && item[:evidence_requirement] && adjacent_request?(prior, item[:evidence], proof)
+
+              topic = prior ? prior[:topic] : item[:topic]
+              return false unless topic.is_a?(String) && safe_label?(topic, Legion::Extensions::Agentic::Language.settings[:partner][:max_topic_bytes])
+
+              (reference_terms(topic) - @reference_ignored).intersect?(reference_terms(proof))
+            end
+
+            def adjacent_request?(prior, citation, proof)
+              source_statement(citation).include?(proof) && (reference_terms(prior[:value]) - @reference_ignored).intersect?(reference_terms(proof))
+            end
+
+            # Earlier proposals could nominate the product under approach.
+            # Only a literal product named on this need may enter that same
+            # review. It is never recorded as a general preference.
+            def proposed_product!(item)
+              return if item.key?(:deliverable_requirement) || item[:kind] != 'need'
+              return unless item[:pending_source_scope] || item[:review_requirement]
+
+              format = item[:approach]
+              quote = item[:evidence]
+              return unless Contract::APPROACHES.include?(format) && evidence?(item.merge(kind: 'question'))
+              return unless named_in?(format, quote.downcase(:fold))
+
+              item[:deliverable_requirement] = { format: format, criteria: [], evidence: quote }
+            end
+
+            def current_criteria(items, limits)
+              return unless items.is_a?(Array) && items.size <= limits[:max_items]
+              return unless items.all? { |text| safe_label?(text, limits[:max_value_bytes], check: true) && text == text.strip }
+              return unless items.uniq { |text| text.unicode_normalize(:nfkc).downcase(:fold).gsub(/[[:space:]]+/, ' ') }.size == items.size
+
+              criteria = items.select { |text| named_in?(text, @human, phrase: true) && !denied?(text) }
+              log.debug { "action=partner_interpretation reason=unsupported_criterion withheld=#{items.size - criteria.size}" } if criteria.size < items.size
+              criteria
+            end
+
             def qualify_review!(item)
               review = record(item[:review_requirement], %i[kind claim evidence])
               return false unless review

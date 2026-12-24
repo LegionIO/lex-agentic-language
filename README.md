@@ -350,7 +350,14 @@ The interpretation request can propose a `direction`. Its `check` is a verificat
 
 Use `reader.reviewed[:direction]` only for the originating turn. An absent check leaves the reply unchanged. Neither a check nor its countercheck is evidence about the person, a tool instruction, or authorization to act.
 
-Both questions together must fit `max_value_bytes`. A directly grounded question can stand alone after interpretation. If a new diagnostic method or the description of a past event requires a semantic decision, the check enters the ordinary review even as the sole candidate. When other proposals need review, they share one request and receive separate votes. Missing or rejected votes withhold the check.
+The schema requests short diagnostics. Each generated check is limited to
+the smaller of `max_clause_bytes` and `max_evidence_bytes` in Unicode code
+points. The combined transient text, including any source labels and the
+newline between checks, must fit `max_evidence_bytes` in UTF-8.
+An ordinary grounded question can stand alone after interpretation.
+A diagnostic statement needs independent review. The reviewer can accept
+the specific test and refuse unrelated work in the same request. A missing
+or negative vote withholds the check. A weak secondary is omitted.
 
 For a one-time sourced task, Language can attach the named documents to a
 question about that same task. The complete question and document names
@@ -361,8 +368,11 @@ task creates no standing need or preference.
 
 ### Evidence for prepared work
 
-Every generated concept has an evidence decision. An absent requirement
-uses `scope: 'none'`, empty `source` and `evidence` strings and `references: []`.
+Every generated concept has an evidence decision. Document `coverage`
+can be `whole_work` or `each_item`. Copy exact filenames into `references`
+with the full citation request in `evidence`. Use `source_phrase` for a
+described source when no filename is available. An absent requirement uses
+`coverage: 'none'`, empty `source_phrase` and `evidence` strings and `references: []`.
 The reader removes that empty decision and still accepts older records
 that omit the field. A nonempty requirement needs a separate continuous
 quote from the current human input. Never join separated excerpts into
@@ -402,6 +412,22 @@ Keep a claim to test or a request for critique in the work description.
 If the model presents a detail of sourced work as a separate ongoing need,
 the reviewer must find independent evidence for that second request before
 it can become a goal.
+
+### A product requested for one need
+
+The model can propose `deliverable_requirement` with a `format`, exact
+`criteria` from the current turn and an `evidence` quote. Use `checklist`,
+`comparison`, `draft` or `diagnostic_questions` for a requested format.
+Use `none` with empty criteria and evidence to abstain. The reviewer checks
+all conditions on the explicit need. Unquoted paraphrases cannot become
+criteria. The accepted format and criteria apply only to that work and
+leave general preferences unchanged.
+
+Two proposed corrections can describe one product. When the task and claim
+identify one eligible need, the same review can vote on a joint assignment.
+Both constituent decisions and that assignment must agree. Otherwise the
+existing records remain intact. The review sees temporary references and
+the original scoped content, with no new permission to execute work.
 
 ### Independent challenges
 

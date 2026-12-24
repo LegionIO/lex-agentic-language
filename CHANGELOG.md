@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.36] - 2026-12-24
+
+### Added
+- Carry a requested product and its literal criteria on one explicitly reviewed need. Keep the product, source and challenge assigned to that work without creating a standing style preference.
+
+### Fixed
+- Review a grounded diagnostic even without terminal question punctuation. Use a current, independently supported secondary check when an unsafe primary cannot be forwarded.
+- Resolve tied prior subjects for a diagnostic only when the check identifies one nominated subject using the current person's own terms. Verify each named source correction against its original scoped need.
+
 ## [0.1.35] - 2026-12-24
 
 ### Fixed

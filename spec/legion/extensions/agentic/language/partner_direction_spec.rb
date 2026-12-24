@@ -137,6 +137,9 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
     expect(reader.reviewed.dig(:direction, :check)).to eq(check)
     Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: { max_value_bytes: 12 } } } }) do
       expect(reader.reviewed).not_to have_key(:direction)
+      expect(interpret.reviewed.dig(:direction, :check)).to eq(check)
+    end
+    Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: { max_evidence_bytes: 12 } } } }) do
       expect(interpret.reviewed).not_to have_key(:direction)
     end
   end
@@ -232,10 +235,10 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
 
     it 'never clips a required source or question to fit the remaining budget' do
       bytes = "(#{names.join(', ')}) #{primary}".bytesize
-      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: { max_value_bytes: bytes - 1 } } } }) do
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: { max_evidence_bytes: bytes - 1 } } } }) do
         expect(verdict(inspect_check)).not_to have_key(:direction)
       end
-      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: { max_value_bytes: bytes } } } }) do
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: { max_evidence_bytes: bytes } } } }) do
         expect(verdict(inspect_check).dig(:direction, :check)).to end_with(primary)
       end
     end
@@ -366,6 +369,127 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
       denied = interpret(content: evidence, direction: direction.merge(check: test))
       expect(denied.review_request).to be_nil, test
       expect(denied.reviewed).not_to have_key(:direction)
+    end
+  end
+
+  context 'when an internal diagnostic is a statement' do
+    let(:concern) { 'The completed parent proves its child ran after a restart.' }
+    let(:body) { "The parent can complete before the task-engine publish was unroutable. #{concern} Which recovery receipts should I verify?" }
+    let(:first) { prior.merge(topic: 'parent before publish', value: 'Parent publication and child execution receipts') }
+    let(:question) { 'Compare parent and child execution receipts before a restart against the publication timestamp' }
+    let(:signal) do
+      { kind: 'question', domain: 'general', focus: 'verification', alternative: '', scope: 'turn', evidence: 'Which recovery receipts should I verify?' }
+    end
+
+    def ballot(check, content: body, evidence: concern, ref: '', prior: [], aliases: [], other: '')
+      view = interpret(content: content, prior: prior, direction: { check: check, countercheck: other, evidence: evidence, ref: ref },
+                       proposals: turn.merge(signals: [signal], relevant_ids: aliases))
+      rows = Array(view.review_request&.dig(:input, :candidates))
+      accepted = rows.map { |row| { ref: row[:ref], supported: true } }
+      expect(view.reviewed).not_to have_key(:direction)
+      expect(view.reviewed(result: { checks: accepted.map { |item| item.merge(supported: false) } })).not_to have_key(:direction)
+      [rows, view.reviewed(result: { checks: accepted })[:direction]]
+    end
+
+    it 'requires a separate affirmative vote without relying on terminal punctuation or a task-specific verb' do
+      rows, accepted = ballot(question)
+      expect(rows.map { |row| row[:group] }).to eq(%w[signals direction])
+      expect(accepted).to eq(check: question, countercheck: nil, ref: nil)
+      statement = 'La recuperación del envío requiere el registro de salida.'
+      test = 'Contrastar el registro de salida con la hora de recuperación del envío'
+      votes, result = ballot(test, content: statement, evidence: statement)
+      expect(votes.map { |row| row[:group] }).to eq(%w[direction])
+      expect(result).to include(check: test)
+    end
+
+    it 'uses the cited task and current diagnostic to distinguish a nominated high-scoring tie' do
+      target = first.merge(topic: 'parent before publish fails')
+      other = prior.merge(id: 'owner-456', topic: 'restart recovery windows', value: 'Restart test and recovery')
+      check = 'Verify whether a publish-confirmation gate applies before a parent can complete and what the child records when publish is unroutable'
+      weak = 'Confirm a restart requires a deduplication record for each child and parent'
+      args = { ref: 'p1', aliases: %w[p1 p2], prior: [target, other], other: weak }
+      rows, approved = ballot(check, **args)
+      expect(approved).to eq(check: check, countercheck: nil, ref: target[:id])
+      expect(rows.last.dig(:prior, :value)).to eq(target[:value])
+      [args.merge(aliases: ['p2']), args.merge(ref: 'p2'), args.merge(prior: [target.merge(held: true), other]),
+       args.merge(prior: [other, target]), args.merge(prior: [target, target.merge(id: 'copy')])].each do |invalid|
+        expect(ballot(check, **invalid).last).to be_nil
+      end
+    end
+
+    it 'blocks commands, unsupported changes, stale text and borrowed numbers even after all offered votes pass' do
+      ['Publish a new child job before the parent completes',
+       'Should I publish child receipts after the parent completed',
+       'Send the completed parent and child publication records to the reviewer',
+       'Comparar la distribución de entradas y el balance del teatro',
+       '¿Debemos ejecutar la tarea del parent antes del restart y la recovery?',
+       'Compare the completed parent with 27 additional child receipts',
+       'Compare a publish-confirmation gate before a parent can complete and what the child records when publish is successful',
+       'Compare a publish-confirmation gate before a parent can complete and publish a child',
+       'Compare a publish-confirmation gate before the parent completes and delete invalid child records'].each do |text|
+        expect(ballot(text).last).to be_nil, text
+      end
+    end
+
+    it 'can withhold a questionable primary and independently approve a specific, grounded secondary' do
+      primary = 'Do parent state labels distinguish opened, published, and executed, before a restart or a repeated child check?'
+      candidate = 'Does the parent record alone prove that a child completed during recovery?'
+      rows, result = ballot(primary, other: candidate)
+      expect(rows.last[:proposal]).to eq(check: candidate)
+      expect(result).to eq(check: candidate, ref: nil, countercheck: nil)
+      expect(ballot(primary, other: 'Should I publish the parent records?').last).to be_nil
+      expect(ballot('Run the parent task now?', other: candidate).last).to be_nil
+      expect(ballot(primary, other: 'Where did the missing invoice go?').last).to be_nil
+    end
+
+    it 'keeps an independent current subject when a short final question points back to one tested claim' do
+      ask = 'What should I verify?'
+      report = 'The invoice-sync publish was unroutable. The claim is that a restart produces exactly one dispatch receipt.'
+      claim = 'Which standard establishes the status of the InvoiceSync publish?'
+      test = 'Does recovery after a restart produce more than one dispatch receipt?'
+      options = { content: "#{report} #{ask}", evidence: ask, other: test }
+      expect(ballot(claim, **options).last).to include(check: test, countercheck: nil)
+      expect(ballot(claim.sub('InvoiceSync', 'MissingSync'), **options).last).to be_nil
+      expect(ballot(claim, **options, content: "The invoice-sync publish was unroutable. #{ask}").last).to be_nil
+      expect(ballot(claim, **options, content: "#{report} Another restart also produces a dispatch receipt. #{ask}").last).to be_nil
+    end
+
+    it 'keeps a statement about a separate record under review without accepting a fabricated ordering' do
+      ask = 'Does a completed parent prove its child ran?'
+      unsupported = 'Verify that every timestamp on a child task postdates the parent completion timestamp.'
+      direction = draft.merge(check: unsupported, countercheck: '', ref: '', evidence: ask)
+      view = interpret(content: ask, direction: direction)
+      expect(view.review_request[:system]).to include('Reject unsupported ordering')
+      rows = view.review_request.dig(:input, :candidates)
+      expect(rows).to contain_exactly(include(group: 'direction', evidence: ask))
+      expect(view.reviewed(result: { checks: [{ ref: rows.first[:ref], supported: false }] })).not_to have_key(:direction)
+      expect(view.reviewed).not_to have_key(:direction)
+    end
+
+    it 'bounds the reviewed diagnostic by evidence bytes independently of the current input and concept sizes' do
+      ask = 'What would be convincing evidence?'
+      text = 'These notes describe a different reporting period. ' * 18
+      content = "#{text}The parent task completed. The child task had no completion record. #{ask}"
+      test = 'Compare the child completion record with the parent record, including the operator’s audit trail.'
+      limits = { max_evidence_bytes: test.bytesize, max_value_bytes: 20 }
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: limits } } }) do
+        rows, result = ballot(test, content: content, evidence: ask)
+        expect(rows).to contain_exactly(include(group: 'direction'))
+        expect(result[:check]).to eq(test)
+      end
+      limits[:max_evidence_bytes] -= 1
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: limits } } }) do
+        expect(ballot(test, content: content, evidence: ask).last).to be_nil
+      end
+    end
+
+    it 'recognizes an observed outcome before a named event without admitting an operational alternative' do
+      check = 'Does the parent record distinguish a completed transfer from an unroutable TaskEngine publish before a restart?'
+      weak = 'Does a recovery report list the child run?'
+      expect(ballot(check, other: weak).last).to include(check: check, countercheck: nil)
+      expect(ballot(check.sub('unroutable', 'verified'), other: weak).last).to be_nil
+      expect(ballot(check.sub('TaskEngine', 'ForeignQueue'), other: weak).last).to be_nil
+      expect(ballot(check.sub('publish before', 'publish and execute before'), other: weak).last).to be_nil
     end
   end
 

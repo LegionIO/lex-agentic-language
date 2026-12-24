@@ -1,0 +1,312 @@
+# frozen_string_literal: true
+
+require 'legion/extensions/agentic/language/partner_insights'
+
+RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'need-specific deliverables' do
+  let(:task) { 'I need a reusable shipment checklist for each dispatch.' }
+  let(:criteria) { ['Expected package count', 'Receipt timestamp'] }
+  let(:instructions) { "#{task} Include Expected package count and Receipt timestamp." }
+  let(:source) { 'Dispatch references must cite dock.md and cargo.md.' }
+  let(:challenge) { 'Have another reviewer test the claim that dispatch guarantees receipt.' }
+  let(:text) { [instructions, source, challenge].join(' ') }
+  let(:record) do
+    { id: 'a' * 64, kind: 'need', scope: 'standing', source: 'explicit', topic: 'shipment',
+      value: 'Shipment dispatch checks for missing package receipts' }
+  end
+  let(:condition) { { format: 'checklist', criteria: criteria, evidence: instructions } }
+  let(:claim) do
+    record.except(:id).merge(action: 'assert', confidence: 0.95, ref: '', cues: [], evidence: task, deliverable_requirement: condition)
+  end
+  let(:documents) { { scope: 'work', source: 'dock.md and cargo.md', references: %w[dock.md cargo.md], evidence: source } }
+  let(:review) { { kind: 'independent_challenge', claim: 'dispatch guarantees receipt', evidence: challenge } }
+  let(:empty) { { format: 'none', criteria: [], evidence: '' } }
+  let(:proposal) { { topic: '', domain: 'general', relevant_ids: [], cues: [], signals: [], preferences: [], concepts: [] } }
+
+  def inspect_work(entry = claim, content: text, **context)
+    reader = described_class.new(content: content, **context)
+    reader.interpret(result: proposal.merge(concepts: [entry]))
+    reader
+  end
+
+  def decision(view, approved: true)
+    rows = Array(view.review_request&.dig(:input, :candidates))
+    view.reviewed(result: { checks: rows.map { |row| { ref: row[:ref], supported: approved } } })
+  end
+
+  it 'omits explicit abstentions and retains older inputs without guessing a work format' do
+    ordinary = inspect_work(claim.except(:deliverable_requirement))
+    omitted = inspect_work(claim.merge(deliverable_requirement: empty))
+    expect(ordinary.reviewed).to eq(omitted.reviewed)
+    expect(omitted.review_request).to be_nil
+    expect(omitted.reviewed[:concepts].first).not_to have_key(:deliverable_requirement)
+    schema = ordinary.request.dig(:schema, :properties, :concepts, :items)
+    expect(schema[:required]).to include('deliverable_requirement')
+    expect(schema.dig(:properties, :deliverable_requirement, :required)).to match_array(%w[format criteria evidence])
+    expect(schema.dig(:properties, :deliverable_requirement, :additionalProperties)).to be(false)
+  end
+
+  it 'approves one complete request without making a general preference or granting an action' do
+    view = inspect_work(claim.merge(evidence_requirement: documents, review_requirement: review, approach: 'checklist'), project_context: true)
+    rows = view.review_request.dig(:input, :candidates)
+    retained = { deliverable_requirement: condition.except(:evidence), evidence_requirement: documents.except(:evidence),
+                 review_requirement: review.except(:evidence) }
+    expect(rows).to contain_exactly(include(group: 'concepts', purpose: 'deliverable', proposal: include(retained)))
+    expect(view.reviewed[:concepts]).to be_empty
+    expect(decision(view, approved: false)[:concepts]).to be_empty
+    approved = decision(view)
+    expect(approved[:preferences]).to be_empty
+    expect(approved[:concepts]).to contain_exactly(include(retained.merge(scope: 'project')))
+    expect(approved[:concepts].first).not_to have_key(:approach)
+    expect(approved.inspect).not_to include(instructions, challenge, source)
+  end
+
+  it 'keeps an exact product amendment attached to the named prior and requires its own vote' do
+    change = 'For the shipment dispatch I now need a reusable comparison of the missing receipts.'
+    condition = { format: 'comparison', criteria: [], evidence: change }
+    revision = claim.merge(action: 'correct', ref: 'p1', topic: '', value: '', evidence: change, deliverable_requirement: condition)
+    reader = inspect_work(revision, content: change, prior: [record])
+    expect(reader.review_request.dig(:input, :candidates)).to contain_exactly(include(prior: record.except(:source, :id)))
+    expect(decision(reader)[:concepts]).to contain_exactly(include(action: 'correct', ref: record[:id], value: record[:value],
+                                                                   deliverable_requirement: condition.except(:evidence)))
+    [record.merge(held: true), record.merge(source: 'inferred'), record.merge(topic: 'gardening', value: 'Seed inventory')].each do |prior|
+      expect(inspect_work(revision, content: change, prior: [prior]).review_request).to be_nil
+    end
+  end
+
+  it 'resolves a direct statement about the same recently requested product before dispatch' do
+    active = record.merge(topic: 'rehearsal', value: 'Audience arrival checklist for each rehearsal', same_thread: true)
+    first = 'Have Plexus independently challenge the claim that the rehearsal checklist guarantees safe audience arrival.'
+    second = 'Make the rehearsal work a checklist. State what counts as a clear stage. Describe the exit sign test.'
+    [first, second, "#{first} #{second}"].each do |content|
+      expect(described_class.new(content:, prior: [active]).requires_current_reply?).to be(true), content
+    end
+    ['Is there a rehearsal this week?', 'Which days do we reserve the hall?', 'I have a rehearsal today.',
+     'Where is the rehearsal checklist?', 'Please make a checklist for the garden.'].each do |content|
+      expect(described_class.new(content:, prior: [active]).requires_current_reply?).to be(false), content
+    end
+    [active.merge(same_thread: false), active.merge(source: 'inferred'), active.merge(held: true)].each do |row|
+      expect(described_class.new(content: second, prior: [row]).requires_current_reply?).to be(false)
+    end
+    requirement = { kind: 'independent_challenge', claim: 'the rehearsal checklist guarantees safe audience arrival', evidence: first }
+    delivery = { format: 'checklist', criteria: ['State what counts as a clear stage.', 'Describe the exit sign test.'], evidence: second }
+    revision = claim.merge(action: 'correct', ref: 'p1', topic: '', value: '', evidence: first,
+                           review_requirement: requirement, deliverable_requirement: delivery)
+    reader = inspect_work(revision, content: "#{first} #{second}", prior: [active])
+    expect(decision(reader)[:concepts]).to contain_exactly(include(topic: 'rehearsal', ref: active[:id],
+                                                                   deliverable_requirement: delivery.except(:evidence)))
+  end
+
+  it 'retains a reviewed product in another language, with only explicitly stated criteria' do
+    evidence = 'Necesito una lista de verificación para cada envío de paquetes.'
+    part = 'Cantidad de paquetes'
+    condition = { format: 'checklist', criteria: [part], evidence: evidence }
+    data = claim.merge(topic: 'envíos', value: 'Comprobación de paquetes enviados', evidence: evidence, deliverable_requirement: condition)
+    expect(decision(inspect_work(data, content: "#{evidence} Incluye Cantidad de paquetes."))[:concepts])
+      .to contain_exactly(include(deliverable_requirement: condition.except(:evidence)))
+    without_criterion = inspect_work(data, content: evidence, previous_response: part)
+    expect(decision(without_criterion)[:concepts]).to contain_exactly(include(deliverable_requirement: { format: 'checklist', criteria: [] }))
+  end
+
+  it 'reviews only literal current conditions and never offers an invented restriction' do
+    partial = condition.merge(criteria: [criteria.first, 'A fabricated deadline', 'timestamped'])
+    view = inspect_work(claim.merge(deliverable_requirement: partial))
+    rows = view.review_request.dig(:input, :candidates)
+    expect(rows.first.dig(:proposal, :deliverable_requirement, :criteria)).to eq([criteria.first])
+    expect(rows.inspect).not_to include('A fabricated deadline', 'timestamped')
+    expect(decision(view, approved: false)[:concepts]).to be_empty
+    expect(decision(view)[:concepts]).to contain_exactly(include(deliverable_requirement: { format: 'checklist', criteria: [criteria.first] }))
+  end
+
+  it 'rejects temporary, repeated and malformed conditions without accepting unrestricted work' do
+    bad = [
+      condition.merge(criteria: [criteria.first, criteria.first]), condition.merge(criteria: [' Receipt timestamp']),
+      condition.merge(criteria: [1]), condition.merge(format: 'message'), condition.merge(method: 'perform'),
+      condition.merge(evidence: 'a stitched quotation'), empty.merge(criteria: criteria), empty.merge(evidence: task)
+    ]
+    invalid = bad.map { |candidate| claim.merge(deliverable_requirement: candidate) }
+    invalid.push(claim.merge(scope: 'turn'), claim.merge(kind: 'opportunity'), claim.merge(source: 'inferred'),
+                 claim.merge(kind: 'preference'), claim.merge(confidence: 0.4))
+    invalid.each do |entry|
+      view = inspect_work(entry)
+      expect(view.review_request).to be_nil
+      expect(view.reviewed[:concepts]).to be_empty
+    end
+    Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: { max_items: 1 } } } }) do
+      expect(inspect_work.reviewed[:concepts]).to be_empty
+      expect(inspect_work.review_request).to be_nil
+    end
+    spaced = 'Receipt  timestamp'
+    duplicate = condition.merge(criteria: [criteria.last, spaced])
+    view = inspect_work(claim.merge(deliverable_requirement: duplicate), content: "#{text} #{spaced}.")
+    expect(view.review_request).to be_nil
+    expect(view.reviewed[:concepts]).to be_empty
+    unrelated = 'Prepare a family vacation comparison.'
+    wrong = condition.merge(format: 'comparison', criteria: [], evidence: unrelated)
+    expect(inspect_work(claim.merge(deliverable_requirement: wrong), content: "#{text} #{unrelated}").review_request).to be_nil
+  end
+
+  context 'when one current request produced two corrections' do
+    let(:shipment) { record.merge(topic: 'dispatch confirmation', value: 'Verification of exactly one dispatch after a restart for missing shipment receipts') }
+    let(:manual) { record.merge(id: 'b' * 64, topic: 'dispatch manual', value: 'Each shipment must cite the dock and cargo dispatch manuals') }
+    let(:intro) { 'Prepare a reusable shipment checklist for missing shipment receipts' }
+    let(:citation) { 'with citations to the dispatch manual in dock.md and cargo.md' }
+    let(:review_text) { 'Get an independent review of the claim that a restart guarantees exactly one dispatch.' }
+    let(:content) { "#{intro}, #{citation}. #{review_text}" }
+    let(:correction) { claim.except(:deliverable_requirement).merge(action: 'correct', topic: '', value: '', cues: []) }
+    let(:source_edit) do
+      correction.merge(ref: 'p2', evidence: citation, evidence_requirement: documents.merge(source: '', scope: 'none', evidence: citation))
+    end
+    let(:review_edit) do
+      correction.merge(ref: 'p1', evidence: review_text,
+                       review_requirement: review.merge(claim: 'a restart guarantees exactly one dispatch', evidence: review_text))
+    end
+
+    def split_work(prior: [shipment, manual], changes: [source_edit, review_edit], human: content)
+      view = described_class.new(content: human, prior: prior)
+      view.interpret(result: proposal.merge(concepts: changes, relevant_ids: %w[p1 p2], topic: 'shipment checklist'))
+      view
+    end
+
+    it 'resolves a scoped source amendment before dispatch even on a new thread without scheduling unrelated mentions' do
+      expect(split_work.requires_current_reply?).to be(true)
+      [split_work(prior: [shipment]), split_work(prior: [shipment, manual.merge(held: true)]),
+       split_work(prior: [shipment, manual.merge(source: 'inferred')]),
+       split_work(human: 'I saw dock.md and cargo.md yesterday.'),
+       split_work(human: content.sub('dock.md', 'private/dock.md')),
+       split_work(human: content.sub('dock.md', 'unrelated.md'))].each do |view|
+        expect(view.requires_current_reply?).to be(false)
+      end
+    end
+
+    it 'binds all conditions only to the reviewed prior when both constituent votes agree' do
+      [source_edit, review_edit].permutation.each do |items|
+        view = split_work(changes: items)
+        rows = view.review_request.dig(:input, :candidates)
+        expect(rows.map { |row| row[:purpose] }).to match_array(%w[source_scope independent_challenge joint_work])
+        joint = rows.last
+        expect(joint).to include(prior: shipment.except(:id, :source), evidence: "#{intro}, #{citation}")
+        expect(joint[:member_refs]).to match_array(rows.take(2).map { |row| row[:ref] })
+        expect(rows.find { |row| row[:purpose] == 'source_scope' }[:prior]).to eq(manual.except(:id, :source))
+        expect(joint.inspect).not_to include(shipment[:id], manual[:id])
+        votes = rows.map { |row| { ref: row[:ref], supported: true } }
+        expect(view.reviewed(result: { checks: votes.reverse })[:concepts])
+          .to contain_exactly(include(ref: shipment[:id], topic: shipment[:topic], value: shipment[:value],
+                                      deliverable_requirement: { format: 'checklist', criteria: [] },
+                                      evidence_requirement: documents.except(:evidence),
+                                      review_requirement: review_edit[:review_requirement].except(:evidence)))
+        votes.each do |row|
+          partial = votes.map { |vote| row == vote ? vote.merge(supported: false) : vote }
+          expect(view.reviewed(result: { checks: partial })[:concepts]).to be_empty
+        end
+        expect(view.reviewed(result: { checks: votes.take(2) })[:concepts]).to be_empty
+      end
+    end
+
+    it 'never redirects a challenge to an unrelated or unavailable prior' do
+      other = shipment.merge(topic: 'garden planning', value: 'The garden needs seeds before planting')
+      [other, shipment.merge(held: true), shipment.merge(scope: 'project')].each do |row|
+        view = split_work(prior: [row, manual])
+        conditions = decision(view)[:concepts]
+        expect(conditions).not_to include(include(deliverable_requirement: anything))
+        expect(conditions).not_to include(include(review_requirement: anything))
+      end
+    end
+
+    it 'cannot create partial work when two earlier needs cover the same assignment' do
+      duplicate = shipment.merge(id: 'c' * 64, topic: 'warehouse contingency')
+      view = split_work(prior: [shipment, manual, duplicate])
+      rows = view.review_request.dig(:input, :candidates)
+      expect(rows.map { |row| row[:purpose] }).to match_array(%w[source_scope independent_challenge])
+      expect(decision(view)[:concepts]).to be_empty
+    end
+
+    it 'uses the full document set to disambiguate a cited prior without trusting a shared filename prefix' do
+      first = manual.merge(topic: 'safety manuals', value: 'Specific rules in the dock and cargo shipment safety manuals')
+      several = record.merge(id: 'd' * 64, topic: 'orchard checklist', value: 'Inspect a cargo receipt before harvest')
+      quote = 'with citations to orchard-dock-safety.md and orchard-cargo.md'
+      documents = { scope: 'none', source: '', references: %w[orchard-dock-safety.md orchard-cargo.md], evidence: quote }
+      source = source_edit.merge(evidence: quote, evidence_requirement: documents)
+      body = "#{intro}, #{quote}. #{review_text}"
+      view = split_work(prior: [shipment, first, several], changes: [source, review_edit], human: body)
+      votes = view.review_request.dig(:input, :candidates)
+      expect(votes.map { |item| item[:purpose] }).to match_array(%w[source_scope independent_challenge joint_work])
+      expect(votes.find { |item| item[:purpose] == 'source_scope' }[:prior]).to eq(first.except(:id, :source))
+      wrong = split_work(prior: [shipment, several, first], changes: [source, review_edit], human: body)
+      expect(decision(wrong)[:concepts]).not_to include(include(evidence_requirement: anything))
+    end
+
+    it 'reviews a complete current request with a blank scope and a uniquely supported challenge' do
+      citation = 'with a citation from dock.md and cargo.md'
+      paragraph = "#{intro}, #{citation}"
+      requirement = documents.merge(source: '', scope: 'none', evidence: citation)
+      product = { format: 'checklist', criteria: ['missing shipment receipts', 'citation to dock.md'], evidence: intro }
+      proposed = claim.merge(value: 'Reusable checklist for missing shipment receipts', evidence: paragraph,
+                             evidence_requirement: requirement, review_requirement: review_edit[:review_requirement],
+                             deliverable_requirement: product)
+      text = "#{paragraph}. #{review_text}"
+      view = inspect_work(proposed, content: text, prior: [shipment, manual])
+      expect(view.review_request.dig(:input, :candidates)).to contain_exactly(include(purpose: 'deliverable'))
+      expect(decision(view)[:concepts]).to contain_exactly(include(ref: nil, action: 'assert',
+                                                                   deliverable_requirement: { format: 'checklist', criteria: ['missing shipment receipts'] },
+                                                                   evidence_requirement: documents.except(:evidence),
+                                                                   review_requirement: review_edit[:review_requirement].except(:evidence)))
+      expect(inspect_work(proposed, content: text, prior: [manual]).review_request).to be_nil
+      expect(inspect_work(proposed, content: text, prior: [shipment.merge(held: true)]).review_request).to be_nil
+    end
+  end
+
+  it 'allows a contradictory source-only correction to reach review with its authenticated target intact' do
+    quote = 'with a citation to each of these shipment sources: dock.md and cargo.md'
+    narrowed = documents.merge(source: '', scope: 'none', evidence: quote)
+    edit = claim.except(:deliverable_requirement).merge(action: 'correct', ref: 'p1', topic: '', value: '', evidence: quote,
+                                                        evidence_requirement: narrowed)
+    body = "Prepare the shipment checklist #{quote}."
+    view = inspect_work(edit, content: body, prior: [record])
+    expect(view.review_request.dig(:input, :candidates)).to contain_exactly(include(group: 'concepts', purpose: 'source_scope',
+                                                                                    prior: record.except(:id, :source), evidence: quote))
+    expect(decision(view, approved: false)[:concepts]).to be_empty
+    expect(decision(view)[:concepts]).to contain_exactly(include(action: 'correct', ref: record[:id], value: record[:value],
+                                                                 evidence_requirement: documents.except(:evidence)))
+    [record.merge(held: true), record.merge(source: 'inferred'), record.merge(topic: 'gardening', value: 'Seed inventory')].each do |prior|
+      expect(inspect_work(edit, content: body, prior: [prior]).review_request).to be_nil
+    end
+    expect(inspect_work(edit.merge(evidence: 'shipment checklist'), content: body, prior: [record]).review_request).to be_nil
+  end
+
+  it 'reviews the actual product proposed on an earlier qualified need without turning it into a preference' do
+    statement = 'Prepare a reusable shipment checklist for each dispatch, with a citation to each shipment source: dock.md and cargo.md.'
+    proof = 'citation to each shipment source: dock.md and cargo.md'
+    documented = documents.merge(source: 'dock.md; cargo.md', scope: 'none', evidence: proof)
+    legacy = claim.except(:deliverable_requirement).merge(evidence_requirement: documented, evidence: statement,
+                                                          approach: 'checklist', review_requirement: review)
+    reader = inspect_work(legacy, content: "#{statement} #{challenge}")
+    expect(reader.review_request.dig(:input, :candidates)).to contain_exactly(include(purpose: 'deliverable'))
+    expect(decision(reader, approved: false)[:concepts]).to be_empty
+    accepted = decision(reader)
+    expect(accepted[:concepts]).to contain_exactly(include(deliverable_requirement: { format: 'checklist', criteria: [] },
+                                                           evidence_requirement: documents.except(:evidence), review_requirement: review.except(:evidence)))
+    expect(accepted[:preferences]).to be_empty
+    expect(accepted[:concepts].first).not_to have_key(:approach)
+  end
+
+  it 'uses the same whole sentence to review a product and adjacent literal citations on one prior' do
+    task = 'Prepare a reusable checklist for missing delivery receipts'
+    source = 'with a citation to each source, orchard-dock-safety.md and orchard-cargo.md'
+    prior = record.merge(topic: 'safety standards', value: 'Each checklist item identifies the rule in the dock and cargo safety manuals')
+    peer = record.merge(id: 'other', topic: 'orchard planning', value: 'Check cargo receipts before the harvest')
+    citations = { source_phrase: '', coverage: 'whole_work', references: %w[orchard-dock-safety.md orchard-cargo.md], evidence: source }
+    product = { format: 'checklist', evidence: task, criteria: [source] }
+    amendment = claim.merge(ref: 'p1', action: 'correct', topic: '', value: '', evidence: source,
+                            deliverable_requirement: product, evidence_requirement: citations)
+    current = "#{task}, #{source}."
+    reader = inspect_work(amendment, content: current, prior: [prior, peer])
+    expect(reader.review_request.dig(:input, :candidates)).to contain_exactly(include(purpose: 'deliverable', prior: prior.except(:id, :source)))
+    expect(decision(reader, approved: false)[:concepts]).to be_empty
+    result = decision(reader).fetch(:concepts).fetch(0)
+    expect(result).to include(action: 'correct', ref: prior[:id], deliverable_requirement: product.except(:evidence))
+    expect(result[:evidence_requirement]).to include(references: citations[:references], scope: 'work')
+    expect(result).not_to have_key(:review_requirement)
+    expect(inspect_work(amendment, content: current, prior: [peer, prior]).review_request).to be_nil
+    expect(inspect_work(amendment, content: "#{task}. Another document #{source}.", prior: [prior, peer]).review_request).to be_nil
+  end
+end
