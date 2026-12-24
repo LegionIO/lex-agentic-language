@@ -52,6 +52,13 @@ module Legion
               enduring problem per inferred need or opportunity. Leave incidental dates, counts and
               one-off history only in evidence. Include schedules only when explicitly required. An opportunity
               can suggest a concrete later task. Leave solutions open unless the human specifies one.
+              If an explicit need or opportunity requires evidence, preserve that constraint even when
+              it appears in a later question. Add evidence_requirement to that concept. For source
+              copy the exact short name or description of the requested source from human. Quote
+              the current request for proof in evidence. Scope item means proof for each check,
+              work means proof for the whole result. In references list only exact document names
+              from human or verified recent human turns that the current request refers to, otherwise [].
+              Never infer filenames, permissions or findings. Omit evidence_requirement when absent.
               Only a directly preferred work product sets approach. Cite the entire contrast. Respect
               negation and exclude rejected or merely mentioned forms. Use checklist for lists or numbered
               steps, draft for reusable prose, comparison for alternatives, diagnostic_questions to narrow
@@ -89,7 +96,8 @@ module Legion
               cannot corroborate. Changes, conflict or new context need a separate decision. For correct
               identify one prior fact explicitly revised, even if rephrased. Cite the subject and change
               together when present. Give the revised value using the human's new terms. Abstain if the
-              target is unclear. Leave topic and value empty for forget, confirm, reject or resolved.
+              target is unclear. If only the evidence requirement changes, use correct with the
+              original ref and empty value. Leave topic and value empty for forget, confirm, reject or resolved.
             PROMPT
 
             GOAL_LINKS = <<~PROMPT
@@ -218,6 +226,10 @@ module Legion
               # Older observations were collected before a work format could
               # be proposed. Omission must never turn into a guessed format.
               shape[:properties][:approach] = string(values: APPROACHES + [''])
+              shape[:properties][:evidence_requirement] = fields(
+                source: string, scope: string(values: %w[item work]), evidence: string,
+                references: list(items: string, limit: limits[:max_cues])
+              )
               shape
             end
 

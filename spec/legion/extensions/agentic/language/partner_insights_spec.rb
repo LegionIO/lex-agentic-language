@@ -73,7 +73,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
       %i[concepts signals preferences].each do |name|
         item = schema.dig(:properties, name, :items)
         required = item.fetch(:properties).keys.map(&:to_s)
-        required.delete('approach') if name == :concepts
+        required -= %w[approach evidence_requirement] if name == :concepts
         expect(item[:required]).to match_array(required)
         expect(item[:required]).to include('evidence')
         expect(item[:additionalProperties]).to be(false)

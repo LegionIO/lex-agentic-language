@@ -89,6 +89,10 @@ module Legion
               @units.any? { |unit,| unit.any? { |row| copied?(text, row[:content]) } }
             end
 
+            def human_match?(**)
+              @units.any? { |unit,| unit.first[:role] == :user && yield(unit.first[:content]) }
+            end
+
             private
 
             def newest_unit(pending, remaining)

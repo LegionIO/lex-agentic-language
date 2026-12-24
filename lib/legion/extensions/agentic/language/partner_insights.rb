@@ -5,6 +5,7 @@ require 'legion/logging/helper'
 require 'legion/extensions/agentic/defense/epistemic_vigilance'
 require 'legion/extensions/agentic/language/partner_signals'
 require 'legion/extensions/agentic/language/partner_insights/grounding'
+require 'legion/extensions/agentic/language/partner_insights/evidence_requirements'
 require 'legion/extensions/agentic/language/partner_insights/recent_turns'
 require 'legion/extensions/agentic/language/partner_insights/reference_links'
 
@@ -20,6 +21,7 @@ module Legion
           include Legion::JSON::Helper
           include Legion::Logging::Helper
           include Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+          include Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements
           include Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks
 
           SCHEMA_FIELDS = %i[domain topic cues relevant_ids preferences signals concepts].freeze
@@ -82,6 +84,11 @@ module Legion
           # cannot change memory, grade a response or authorize an operation.
           def requires_current_reply?(**)
             return false unless @human
+
+            control_turn? || source_follow_up? == true
+          end
+
+          def control_turn?
             return true if @clarification || work_requested?
 
             text = @human.unicode_normalize(:nfkc).downcase.tr('’', "'").squeeze(' ').strip
@@ -96,6 +103,7 @@ module Legion
               controls.any? { |pattern| clause.match?(pattern) }
             end
           end
+          private :control_turn?
 
           def request(**)
             limits = eligible_limits
@@ -537,7 +545,8 @@ module Legion
             return false unless prior && prior[:kind] == item[:kind] && item[:source] == 'explicit'
             return false if item[:scope] == 'turn' || (item[:scope] == 'project' && prior[:scope] != 'project')
 
-            grounded_reference?(prior, item[:evidence]) || linked_revision?(item: item, prior: prior)
+            grounded_reference?(prior, item[:evidence]) || linked_revision?(item: item, prior: prior) ||
+              linked_source_request?(item, prior)
           end
 
           def concept(raw)
@@ -561,7 +570,7 @@ module Legion
             item[:scope] = prior[:scope] if prior
 
             if %w[assert correct].include?(item[:action])
-              return unless (prior && item[:action] == 'assert') || grounded_fact?(item, prior)
+              return unless (prior && item[:action] == 'assert') || grounded_work?(item, prior)
 
               item[:cues] = cues(item[:cues], [item[:evidence], item[:topic], item[:value]])
             else
@@ -575,10 +584,11 @@ module Legion
           def concept_fields(raw)
             return unless raw.is_a?(Hash)
 
-            optional = raw.key?(:approach) || raw.key?('approach')
-            item = record(raw, optional ? CONCEPT_FIELDS + [:approach] : CONCEPT_FIELDS)
+            optional = %i[approach evidence_requirement].select { |name| raw.key?(name) || raw.key?(name.to_s) }
+            item = record(raw, CONCEPT_FIELDS + optional)
             return unless item
-            if optional && item[:approach] != '' && !Legion::Extensions::Agentic::Language::PartnerInsights::Contract::APPROACHES.include?(item[:approach])
+            return if item.key?(:evidence_requirement) && !qualify_work!(item)
+            if optional.include?(:approach) && item[:approach] != '' && !Legion::Extensions::Agentic::Language::PartnerInsights::Contract::APPROACHES.include?(item[:approach])
               return
             end
 
@@ -591,7 +601,7 @@ module Legion
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
             return false unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract::KINDS.include?(item[:kind])
             return false unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract::SCOPES.include?(item[:scope])
-            return false unless %w[explicit inferred].include?(item[:source]) && evidence?(item)
+            return false unless %w[explicit inferred].include?(item[:source]) && claim_evidence?(item)
             return false unless item[:cues].is_a?(Array) && item[:cues].size <= limits[:max_cues]
             return false unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract.valid_confidence?(item: item)
             return Legion::Extensions::Agentic::Language::PartnerInsights::Contract::GOAL_ACTIONS.include?(item[:action]) if item[:kind] == 'goal'

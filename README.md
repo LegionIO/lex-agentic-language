@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.26
+**Version**: 0.1.27
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -339,6 +339,19 @@ The existing interpretation request can propose a `direction`. Its `check` is a 
 Use `reader.reviewed[:direction]` only for the originating turn. An absent check leaves the reply unchanged. Neither a check nor its countercheck is evidence about the person, a tool instruction, or authorization to act.
 
 Both questions together must fit `max_value_bytes`. A proposed method may introduce new diagnostic terms. When ordinary lexical support is insufficient, the reviewer must independently support it. The reader abstains if no review was already needed.
+
+### Evidence for prepared work
+
+When someone explicitly requests proof for a recurring need, the optional
+`evidence_requirement` on that concept records the source phrase, a `scope`
+of `item` or `work` and bounded `references`. Source wording must occur in
+the current human statement. Document labels may also come from verified
+earlier human messages in the same conversation. If the person names a
+source but supplies no document label, `references` can be empty.
+The evidence quote remains local to interpretation. A source label grants
+no read access. The host still verifies eligibility and supports each finding
+with actual observations. A source-only correction of an existing explicit
+need must pass independent review.
 
 ### Requests for prepared work
 

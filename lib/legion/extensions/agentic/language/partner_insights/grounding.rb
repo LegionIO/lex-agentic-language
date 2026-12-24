@@ -115,7 +115,7 @@ module Legion
             def grounded_direction(raw, limits)
               item = record(raw, %i[check countercheck evidence ref])
               return unless item && evidence?(item.merge(kind: 'question'))
-              return if requires_current_reply?
+              return if control_turn?
 
               if item[:ref] != ''
                 prior = reference(item[:ref])

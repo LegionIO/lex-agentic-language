@@ -70,6 +70,9 @@ module Legion
             A correction must explicitly revise the referenced fact. Check the new meaning and scope
             against the original, including rephrased corrections. Require clear intent to forget,
             reject, cancel, confirm or resolve.
+            An evidence requirement can revise an existing need without changing its wording.
+            Require the current human to explicitly ask for that proof on the same work. Earlier
+            human turns can identify documents only. Neither a source name nor its mention grants access.
           PROMPT
 
           BENEFIT = <<~PROMPT
@@ -105,7 +108,7 @@ module Legion
           FIELDS = {
             preferences: %i[domain value task operation scope].freeze,
             signals:     %i[kind domain focus alternative scope veto temporary].freeze,
-            concepts:    %i[kind action scope topic value source].freeze
+            concepts:    %i[kind action scope topic value source evidence_requirement].freeze
           }.freeze
           NEGATION = /\b(?:no|not|never|don't|don’t|didn't|didn’t|nunca|jamás|não|pas|jamais|nicht|kein|keine|нет|не)\b|(?:不想|不要|不喜欢|興味がない|必要ない|싫어)/i
           CLAUSE = /[.!?,;。！？،，；؟]|\b(?:but|instead|pero|sino|mais|aber|mas)\b/i

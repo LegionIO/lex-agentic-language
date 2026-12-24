@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.27] - 2026-12-24
+
+### Added
+- Retain a separately cited evidence requirement on an explicit need or opportunity. Resolve document labels from the current or authenticated recent human input. Require the ordinary correction review before changing the sources of an existing need.
+
 ## [0.1.26] - 2026-12-24
 
 ### Changed
