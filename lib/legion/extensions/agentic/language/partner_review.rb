@@ -54,6 +54,11 @@ module Legion
             about the person, requests for permission and questions directed back to the person.
           PROMPT
 
+          WORK_REQUEST = <<~PROMPT
+            A work_request must directly ask to see this particular existing result. Reject requests
+            for an explanation, verification, a change, new work or a different prior result.
+          PROMPT
+
           APPROACH = <<~PROMPT
             Identify the desired form from the full contrast before checking approach.
             “X rather than Y” chooses X. “XよりもY” chooses Y. A checklist gives steps or a list,
@@ -139,7 +144,8 @@ module Legion
                 collect(group, row, evidence[row], prior, previous_response)
               end
             end
-            consider_direction(context[:direction], prior) if context[:direction]
+            consider_guidance(:direction, context[:direction], prior) if context[:direction]
+            consider_guidance(:work_request, context[:work_request], prior) if context[:work_request]
           end
 
           def inspect(**)
@@ -152,7 +158,8 @@ module Legion
             if @candidates.empty?
               log.debug do
                 'action=partner_review status=skipped reason=no_candidates candidates=0 ' \
-                  "proposed=#{@nominations} retained=0 rejected=#{@nominations} base_concepts=#{@base[:concepts].size} direction=#{@base.key?(:direction)}"
+                  "proposed=#{@nominations} retained=0 rejected=#{@nominations} base_concepts=#{@base[:concepts].size} " \
+                  "direction=#{@base.key?(:direction)} work_requested=#{@base.key?(:requested_goal_id)}"
               end
               return
             end
@@ -178,9 +185,9 @@ module Legion
             end
 
             @requested = @candidates
-            if @direction
-              request, bytes = review_direction(request: request, bytes: bytes, limits: limits)
-              groups << :direction if @requested.size > items.size
+            if @guidance
+              request, bytes = review_guidance(request: request, bytes: bytes, limits: limits)
+              groups << @guidance[:group] if @requested.size > items.size
             end
             log.debug do
               "action=partner_review status=selected candidates=#{@requested.size} groups=#{groups.uniq.join(',')} " \
@@ -219,7 +226,8 @@ module Legion
               "action=partner_review status=complete candidates=#{@requested.size} supported=#{supported} " \
                 "rejected=#{accepted.size - supported} preferences=#{output[:preferences].size} signals=#{output[:signals].size} " \
                 "concepts=#{output[:concepts].size} approaches=#{approaches} clarification=#{output.key?(:clarification)} " \
-                "proposed=#{accepted.size} retained=#{retained} withheld=#{supported - retained} direction=#{output.key?(:direction)}"
+                "proposed=#{accepted.size} retained=#{retained} withheld=#{supported - retained} " \
+                "direction=#{output.key?(:direction)} work_requested=#{output.key?(:requested_goal_id)}"
             end
             output
           end
@@ -233,6 +241,8 @@ module Legion
 
               supported += 1
               case item[:group]
+              when :work_request
+                output[:requested_goal_id] = item[:row][:ref].dup
               when :direction
                 output[:direction] = copy(item[:row])
               when :approach
@@ -272,15 +282,21 @@ module Legion
 
           # An internal question is not a vote on a human preference. Use
           # the existing review when one was needed, never start one for it.
-          def consider_direction(direction, prior)
-            row = direction.slice(:check, :countercheck, :ref)
+          def consider_guidance(group, candidate, prior)
+            row = candidate.except(:evidence, :review_only)
             if @candidates.empty?
-              @base[:direction] = copy(row)
+              return if candidate[:review_only]
+
+              if group == :work_request
+                @base[:requested_goal_id] = row[:ref].dup
+              else
+                @base[:direction] = copy(row)
+              end
               return
             end
 
             ref = "c#{@candidates.size + 1}-#{@nonce}"
-            request = { ref: ref, group: 'direction', proposal: row.except(:ref).compact, evidence: direction.fetch(:evidence) }
+            request = { ref: ref, group: group.to_s, proposal: row.except(:ref).compact, evidence: candidate.fetch(:evidence) }
             if row[:ref]
               source = prior.find { |item| item[:id] == row[:ref] }
               return unless source
@@ -288,16 +304,17 @@ module Legion
               request[:prior] = source.slice(:kind, :topic, :value, :scope)
             end
             @nominations += 1
-            @direction = { group: :direction, row: copy(row), request: copy(request) }
+            @guidance = { group: group, row: copy(row), request: copy(request) }
           end
 
           # An optional question must never displace the evidence or earlier
           # dialogue on which a human preference or correction depends.
-          def review_direction(request:, bytes:, limits:)
-            candidate = @direction.fetch(:request)
-            expanded = @candidates.merge(candidate.fetch(:ref) => @direction)
+          def review_guidance(request:, bytes:, limits:)
+            candidate = @guidance.fetch(:request)
+            expanded = @candidates.merge(candidate.fetch(:ref) => @guidance)
             input = request[:input].merge(candidates: request[:input][:candidates] + [candidate])
-            combined = { system: request[:system] + DIRECTION, input: input, schema: schema(refs: expanded.keys) }
+            prompt = @guidance[:group] == :work_request ? WORK_REQUEST : DIRECTION
+            combined = { system: request[:system] + prompt, input: input, schema: schema(refs: expanded.keys) }
             total = json_dump(combined).bytesize
             return [request, bytes] if total > limits[:max_request_bytes]
 

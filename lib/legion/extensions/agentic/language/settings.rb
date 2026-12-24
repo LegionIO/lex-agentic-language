@@ -52,7 +52,8 @@ module Legion
 
         def self.default_settings(**)
           {
-            narrator: {
+            inner_speech: { decay_interval_seconds: 60 },
+            narrator:     {
               max_journal_size: JOURNAL_SIZE_RANGE.end, recent_entries_limit: 10, mood_history_limit: 20,
               dream_history_limit: 12, dream_item_limit: 16, dream_max_output_tokens: 32_768,
               dream_item_bytes: nil, dream_narrative_bytes: nil, dream_prompt_bytes: nil, dream_inquiry_bytes: 768,
@@ -66,7 +67,7 @@ module Legion
                 health: { excellent: 0.9, good: 0.7, fair: 0.5, poor: 0.3 }
               }
             },
-            partner:  PARTNER_MAXIMUMS.transform_values(&:end).merge(
+            partner:      PARTNER_MAXIMUMS.transform_values(&:end).merge(
               PARTNER_MINIMUMS.transform_values(&:begin),
               max_recent_messages: 8, max_recent_bytes: 16_384,
               stop_words: REQUIRED_STOP_WORDS.dup, reference_stop_words: REQUIRED_REFERENCE_STOP_WORDS.dup, clarifications_enabled: true

@@ -34,8 +34,13 @@ module Legion
               neither option. An assistant recommendation alone proves no human choice.
               accepted and rejected require human judgment, veto an explicit lasting stop.
               Use turn for exceptions and temporary requests.
-              Routine questions and one-off tasks establish no lasting claims. Use standing for enduring
-              needs, project for explicit project limits and all durable claims when project_context is true.
+              Assess each intent independently. Routine questions and one-off tasks alone establish
+              no lasting claims. They do not erase a separately stated recurring need in the same turn.
+              When the person explicitly needs a reusable work product for a recurring problem,
+              represent it once as an explicit need in concepts. Cite the request and preserve its
+              purpose. A related question is turn-only. The requested format is not a general preference.
+              Use standing for enduring needs, project for explicit project limits and all durable
+              claims when project_context is true.
               Use concepts for work preferences, interests, recurring needs and opportunities for private
               preparation. Keep distinct lasting workflow details here when no exact signal fits.
               Use assert with empty ref for new concepts. In the original language choose one or two
@@ -60,17 +65,21 @@ module Legion
             PROMPT
 
             DIRECTION = <<~PROMPT
-              Optionally give the answering model one internal check that would improve this reply.
-              Write a specific verification question in the human's language. Distinguish a plausible
-              failure from a concrete alternative or identify what evidence would change the answer.
-              Do not ask the person, prescribe an action, repeat their request or assume a result.
-              Quote the exact current concern in direction.evidence. Use recent dialogue to resolve
-              references only. If an applicable constraint from prior sharpens the check, cite its ref.
-              Make the check self-contained. Select relevant_ids separately and only when the actual
-              prior context would help answer this human request.
-              Add a countercheck only for a distinct way the first check could mislead.
-              Each check must name the current subject and fit the concept value limit. Leave unused
-              fields empty. Omit direction entirely when it would not improve the answer.
+              Optionally give the answering model one short internal verification question in the
+              human's language. Name what to compare and the observation that would decide the
+              current question. Distinguish what the model can see from what requires direct evidence.
+              Do not ask the person for a check. Never assume the answer, prescribe tools or echo the request.
+              Quote the exact current concern in direction.evidence. Cite an applicable prior.ref
+              only if it sharpens the check. Keep it self-contained. Select relevant_ids separately.
+              Only add a countercheck for a distinct diagnostic risk. Both checks together must fit
+              the concept value limit. Leave unused fields empty. Omit direction when it adds no value.
+            PROMPT
+
+            WORK_REQUEST = <<~PROMPT
+              Use work_request only for a direct request to see one existing prepared work product.
+              Select the matching goal in relevant_ids. Copy its ref and the entire human request
+              verbatim as evidence. Discussion, feedback, new work and general help do not qualify.
+              If uncertain, omit work_request.
             PROMPT
 
             FACT_LINKS = <<~PROMPT
@@ -84,8 +93,9 @@ module Legion
             PROMPT
 
             GOAL_LINKS = <<~PROMPT
-              Existing goals require one exact ref. Use only helpful, unhelpful, cancelled, resolved
-              or forget. Completion alone shows no benefit.
+              Existing goals describe proposed work. Their wording is neither a finding nor a request for
+              delivery. A goal outcome requires one exact ref and only helpful, unhelpful, cancelled,
+              resolved or forget. Completion alone shows no benefit.
             PROMPT
 
             QUESTION_USES = {
@@ -180,6 +190,10 @@ module Legion
 
             def direction(**)
               fields(check: string, countercheck: string, evidence: string, ref: string)
+            end
+
+            def work_request(**)
+              fields(evidence: string, ref: string)
             end
 
             def preference(**)

@@ -82,7 +82,7 @@ module Legion
           # cannot change memory, grade a response or authorize an operation.
           def requires_current_reply?(**)
             return false unless @human
-            return true if @clarification
+            return true if @clarification || work_requested?
 
             text = @human.unicode_normalize(:nfkc).downcase.tr('’', "'").squeeze(' ').strip
             signals = Legion::Extensions::Agentic::Language::PartnerSignals
@@ -115,12 +115,13 @@ module Legion
               log.warn "action=partner_interpretation status=skipped reason=request_budget request_bytes=#{bytes} limit=#{limits[:max_request_bytes]}"
               return
             end
-            bytes = offer_direction!(request: arguments, bytes: bytes, limit: limits[:max_request_bytes])
+            bytes = offer_guidance!(request: arguments, bytes: bytes, limit: limits[:max_request_bytes])
             log.debug do
               "action=partner_interpretation status=prepared request_bytes=#{bytes} human_bytes=#{@human.bytesize} " \
                 "prior=#{prior.size} prior_incomplete=#{@incomplete_prior == true} reply_bytes=#{@previous&.bytesize || 0} " \
-                "reply_omitted=#{@reply_omitted == true} project_context=#{@project_context} direction_offered=#{@direction_offered} " \
-                "clarification=#{@clarification&.fetch(:decision) || :none} recent_messages=#{arguments.dig(:input, :recent_turns)&.size || 0}"
+                "reply_omitted=#{@reply_omitted == true} project_context=#{@project_context} direction_offered=#{@offered == :direction} " \
+                "work_request_offered=#{@offered == :work_request} clarification=#{@clarification&.fetch(:decision) || :none} " \
+                "recent_messages=#{arguments.dig(:input, :recent_turns)&.size || 0}"
             end
             arguments
           end
@@ -155,7 +156,7 @@ module Legion
             reviewer = Legion::Extensions::Agentic::Language::PartnerReview.new(
               human: @human, turn: turn, evidence: @evidence, prior: @references.values, previous_response: @previous,
               project_context: @project_context, clarification: answer, delivered_question: @clarification&.dig(:question),
-              direction: direction
+              direction: direction, work_request: requested_work(data[:work_request], turn)
             )
             @evidence.clear
             return neutral unless current_settings?(Legion::Extensions::Agentic::Language.settings[:partner])
@@ -179,19 +180,24 @@ module Legion
 
           # Reserve the full original input and its admitted dialogue first.
           # A model cannot return a check that was omitted from its schema.
-          def offer_direction!(request:, bytes:, limit:, **)
-            @direction_offered = false
+          def offer_guidance!(request:, bytes:, limit:, **)
+            @offered = nil
             return bytes if @clarification
 
             contract = Legion::Extensions::Agentic::Language::PartnerInsights::Contract
+            field, spec, prompt = if work_requested?
+                                    [:work_request, contract.work_request, contract::WORK_REQUEST]
+                                  else
+                                    [:direction, contract.direction, contract::DIRECTION]
+                                  end
             schema = request[:schema]
-            extended = schema.merge(properties: schema[:properties].merge(direction: contract.direction))
-            proposal = request.merge(system: request[:system] + contract::DIRECTION, schema: extended)
+            extended = schema.merge(properties: schema[:properties].merge(field => spec))
+            proposal = request.merge(system: request[:system] + prompt, schema: extended)
             total = json_dump(proposal).bytesize
             return bytes if total > limit
 
             request.replace(proposal)
-            @direction_offered = true
+            @offered = field
             total
           end
 
@@ -202,7 +208,8 @@ module Legion
               "retained=#{retained} rejected=#{proposed - retained} " \
               "preferences=#{turn[:preferences].size} signals=#{turn[:signals].size} concepts=#{turn[:concepts].size} " \
               "references=#{turn[:relevant_ids].size} clarification=#{!answer.nil?} " \
-              "direction_proposed=#{data.key?(:direction)} direction_grounded=#{!direction.nil?}"
+              "direction_proposed=#{data.key?(:direction)} direction_grounded=#{!direction.nil?} " \
+              "direction_review_required=#{direction&.dig(:review_only) == true} work_proposed=#{data.key?(:work_request)}"
           end
 
           def prepare_dialogue(turns, previous, limits)
@@ -251,13 +258,13 @@ module Legion
             fields = @clarification ? SCHEMA_FIELDS + [:clarification] : SCHEMA_FIELDS
             raw = unwrap(result)
             if !@clarification && raw.is_a?(Hash)
-              direction = field(raw, :direction) if @direction_offered
-              raw = raw.except(:direction, 'direction')
+              suggestion = field(raw, @offered) if @offered
+              raw = raw.except(:direction, 'direction', :work_request, 'work_request')
             end
             data = record(raw, fields)
             return unless data && Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS.include?(data[:domain])
 
-            data[:direction] = direction if direction
+            data[@offered] = suggestion if suggestion
             data if bounded_lists?(data)
           end
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.26] - 2026-12-24
+
+### Changed
+- Ask the interpreter to consider an explicitly recurring need separately from a one-off task in the same turn. Keep ordinary questions turn-scoped and require grounded proposals before learning.
+- Distinguish explicit requests for an existing, prepared work product from ordinary references to its subject. Return only the selected, scoped goal ID after checking the exact request. Reuse independent review when already needed. The host rechecks delivery eligibility.
+- Let an existing independent vote assess a grounded diagnostic question with new vocabulary. Preserve the primary check when a secondary contributes no grounded detail. The combined text must fit the existing value budget.
+- Read the inner speech decay period from `extensions.agentic.language.inner_speech.decay_interval_seconds`. Keep the 60-second default and reject invalid timer intervals.
+
 ## [0.1.25] - 2026-12-24
 
 ### Added

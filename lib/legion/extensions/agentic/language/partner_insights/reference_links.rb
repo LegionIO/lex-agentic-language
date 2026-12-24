@@ -20,7 +20,53 @@ module Legion
               |(?:已经解决|已解决|已解決|解決済み|もう必要ない)
             /ix
 
+            RETRIEVAL = /
+              \A[¿ ]*(?:
+                (?:(?:can|could|would)[ ]you[ ])?(?:please[ ])?(?:show(?:[ ]me)?|display|paste|retrieve|give[ ]me|let[ ]me[ ]see)[ ](?:the|that|your|my)[ ]|
+                (?:por[ ]favor,?[ ])?(?:mu[eé]strame|ens[eé]ñame|dame|puedes[ ]mostrarme)[ ](?:la|el|las|los|esa|ese)[ ]|
+                (?:montre-moi|affiche|donne-moi|zeig[ ]mir|mostre-me)[ ]|
+                (?:请|請)(?:显示|顯示|出示|给我看|給我看)|
+                (?:前に|先ほど|以前).+(?:見せて|表示して|提示して)(?:ください)?[。？?]?\z
+              )
+            /ix
+            PREPARED = /
+              \b(?:prepared|saved|completed|previous|earlier|finished|drafted|already[ ]made|preparaste|guardaste|anterior|
+                terminaste|préparé|préparée|enregistré|vorbereitet|erstellt|preparou)\b
+              |(?:作成した|準備した|准备好|準備好)
+            /ix
+            CONFLICT = /\b(?:not|never|don't|instead|unless|except|no|nunca|salvo|pero|pas|nicht|nein|não)\b|(?:不要|别|別|ないで)/i
+
             private
+
+            # Asking about a subject alone never requests earlier work.
+            def work_requested?
+              return false if @incomplete_prior || @clarification || @references.values.none? { |row| row[:kind] == 'goal' }
+
+              text = @human.strip
+              boundary = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+              text.match?(RETRIEVAL) && text.match?(PREPARED) && !text.match?(CONFLICT) &&
+                !text.match?(boundary::QUOTED) && text.split(boundary::CLAUSE_BREAK).size == 1
+            end
+
+            def requested_work(raw, turn)
+              item = record(raw, %i[ref evidence])
+              return unless item && item[:evidence] == @human && evidence?(item.merge(kind: 'question'))
+
+              target = reference(item[:ref])
+              return unless target && target[:kind] == 'goal' && target[:source]
+              return unless target[:scope] == (@project_context ? 'project' : 'standing')
+              return unless turn[:relevant_ids].include?(target[:id])
+
+              goals = @references.values.select do |row|
+                next unless row[:kind] == 'goal'
+
+                product = reference_terms(row[:value]) - reference_terms(row[:topic]) - @reference_ignored
+                product.intersect?(reference_terms(@human))
+              end
+              return unless goals == [target]
+
+              { ref: target[:id], kind: 'goal', scope: target[:scope], evidence: item[:evidence] }
+            end
 
             def reference_terms(text)
               terms(text).uniq.reject do |word|

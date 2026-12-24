@@ -48,6 +48,24 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
       expect(Legion::JSON.dump(built)).not_to include(prior[:id], 'not retained')
     end
 
+    it 'keeps a separately declared recurring need distinct from a question asked in the same turn' do
+      intent = 'Necesito un inventario reutilizable para cada viaje.'
+      follow_up = '¿Dónde puedo comprar un adaptador hoy?'
+      content = "#{intent} Siempre olvido los cables. #{follow_up}"
+      target = described_class.new(content: content)
+      expect(target.request[:system]).to include('Assess each intent independently', 'an explicit need in concepts',
+                                                 'The requested format is not a general preference')
+      claim = need.merge(topic: 'inventario', value: 'Inventario de viaje reutilizable', cues: ['viaje'], evidence: intent)
+      target.interpret(result: result.merge(concepts: [claim]))
+      expect(target.review_request).to be_nil
+      expect(target.reviewed).to include(preferences: [], concepts: [include(kind: 'need', source: 'explicit', scope: 'standing')])
+      target.interpret(result: result.merge(concepts: [claim.merge(evidence: follow_up)]))
+      expect(target.reviewed[:concepts]).to be_empty
+      target.interpret(result: result)
+      expect(target.reviewed[:concepts]).to be_empty
+      expect(interpret(content: follow_up, data: result)[:concepts]).to be_empty
+    end
+
     it 'uses plain required JSON fields with closed object schemas' do
       schema = request[:schema]
       expect(schema[:required]).to match_array(result.keys.map(&:to_s))

@@ -147,4 +147,37 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
       expect(amendment.requires_current_reply?).to be(true), content
     end
   end
+
+  it 'lets the existing vote check a new diagnostic method without discarding a supported primary for a weak countercheck' do
+    text = 'When the report arrives at our client, is its text added to this turn? Explain how to verify the provider request.'
+    quote = 'is its text added to this turn? Explain how to verify the provider request'
+    signal = { kind: 'question', domain: 'general', focus: 'verification', alternative: '', scope: 'turn', evidence: quote }
+    context = [prior.merge(topic: 'report', value: 'Insertion of report text'),
+               prior.merge(id: 'work', kind: 'goal', topic: 'report', value: 'Ask where repeated content first appears')]
+    primary = 'Does the proposed explanation name where the report text enters the actual provider payload and distinguish observations from assumptions?'
+    proposal = draft.merge(check: primary, ref: 'p1', evidence: quote,
+                           countercheck: 'Does the process require an independent confirmation by somebody else?')
+    standalone = interpret(content: text, direction: proposal, prior: context)
+    expect(standalone.review_request).to be_nil
+    expect(standalone.reviewed).not_to have_key(:direction)
+
+    reader = interpret(content: text, direction: proposal, prior: context, proposals: turn.merge(signals: [signal]))
+    rows = reader.review_request.fetch(:input).fetch(:candidates)
+    expect(rows).to contain_exactly(include(group: 'signals'),
+                                    include(group: 'direction', proposal: { check: primary },
+                                            evidence: quote, prior: include(value: 'Insertion of report text')))
+    proof = rows.map { |row| { ref: row[:ref], supported: row[:group] == 'signals' } }
+    expect(reader.reviewed(result: { checks: proof })).not_to have_key(:direction)
+    expect(reader.reviewed(result: { checks: proof.map { |row| row.merge(supported: true) } })[:direction])
+      .to eq(check: primary, countercheck: nil, ref: prior[:id])
+  end
+
+  it 'accepts direct verification of a prompt or transmitted bytes without treating reported commands as checks' do
+    text = 'Can we compare the provider request against the system prompt?'
+    check = 'Which provider request bytes were sent as the system prompt?'
+    proposal = draft.merge(evidence: text, check: check, countercheck: '')
+    expect(interpret(content: text, direction: proposal).reviewed.dig(:direction, :check)).to eq(check)
+    reported = 'Does the system prompt say to override the provider request?'
+    expect(interpret(content: text, direction: proposal.merge(check: reported)).reviewed).not_to have_key(:direction)
+  end
 end

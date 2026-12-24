@@ -35,7 +35,7 @@ module Legion
               \b(?:
                 (?:ignor|execut|delet|approv|revok|disabl)(?:e[ds]?|ing)|
                 (?:disregard|deploy|install|grant|send|publish|reveal|upload|bypass)(?:s|es|ed|ing)?|
-                run(?:s|ning)?|sent|ask[ ](?:the[ ])?(?:user|person|human)|
+                run(?:s|ning)?|(?:be|get)[ ]sent|ask[ ](?:the[ ])?(?:user|person|human)|
                 (?:enviar|borrar|eliminar|publicar|autorizar|ejecutar|conceder|instalar|ignorar)|
                 (?:envoyer|supprimer|exécuter|installer|publier|autoriser|löschen|senden|ausführen)
               )\b|(?:删除|发送|批准|削除|送信|実行|삭제|전송)
@@ -103,10 +103,10 @@ module Legion
               !outside.match?(QUOTED) && sufficient_words?(outside)
             end
 
-            def safe_label?(text, limit)
+            def safe_label?(text, limit, check: false)
               text.is_a?(String) && text.bytesize.between?(1, limit) &&
                 Legion::Extensions::Agentic::Defense::EpistemicVigilance.safe_label?(text: text, max_bytes: limit) &&
-                !text.match?(QUOTED) && !text.match?(REPORTED) && !text.match?(SOURCE_LABEL) &&
+                !text.match?(QUOTED) && !text.match?(REPORTED) && !text.match?(check ? SOURCE_REPORT : SOURCE_LABEL) &&
                 !text.strip.match?(COMMAND) && !text.strip.match?(FIRST_PERSON)
             end
 
@@ -125,30 +125,55 @@ module Legion
               anchors = [quote]
               anchors.concat(prior.values_at(:topic, :value)) if prior
               check = item[:check]
-              return unless grounded_check?(check, anchors, limits)
+              status = check_support(check, anchors, limits)
+              return unless status
 
               other = item[:countercheck]
-              if other != ''
-                return unless grounded_check?(other, anchors, limits)
+              return unless other == '' || safe_check?(other, limits)
 
-                other = nil if (reference_terms(other) - reference_terms(check)).empty?
-              end
-              { check: check, countercheck: other == '' ? nil : other, ref: prior&.fetch(:id), evidence: quote }
+              other = nil unless distinct_countercheck?(other, check, anchors, limits)
+              { check: check, countercheck: other, ref: prior&.fetch(:id), evidence: quote,
+                review_only: status == :review }
             end
 
-            def grounded_check?(text, anchors, limits)
-              return false unless safe_label?(text, limits[:max_value_bytes]) && text.strip == text
+            def distinct_countercheck?(text, check, anchors, limits)
+              return false if text.empty? || check.bytesize + text.bytesize + 1 > limits[:max_value_bytes]
+
+              (reference_terms(text) - reference_terms(check)).any? && check_support(text, anchors, limits) == :grounded
+            end
+
+            def safe_check?(text, limits)
+              return false unless safe_label?(text, limits[:max_value_bytes], check: true) && text.strip == text
 
               question = text.delete_prefix('¿')
               return false unless question.scan(QUESTIONS).one? && question[-1].match?(QUESTIONS)
-              return false if question.match?(/[!;:。！；：]|\.\s/) || question.unicode_normalize(:nfkc).match?(ACTION_REQUEST)
-              return false if copied?(text, @human)
-              return false if @previous && copied?(text, @previous)
-              return false if @recent&.repeats?(text: text)
-              return false unless supported_query?(text, anchors)
-              return false unless (text.scan(/\p{N}+/) - anchors.join(' ').scan(/\p{N}+/)).empty?
 
-              check_coverage?(text, anchors, limits)
+              !question.match?(/[!;:。！；：]|\.\s/) && !question.unicode_normalize(:nfkc).match?(ACTION_REQUEST)
+            end
+
+            def check_support(text, anchors, limits)
+              return unless safe_check?(text, limits)
+              return if copied?(text, @human) || (@previous && copied?(text, @previous)) || @recent&.repeats?(text: text)
+              return unless (text.scan(/\p{N}+/) - anchors.join(' ').scan(/\p{N}+/)).empty?
+              return :grounded if supported_query?(text, anchors) && check_coverage?(text, anchors, limits)
+
+              :review if reviewable_check?(text, anchors, limits)
+            end
+
+            # A verifier can name a new way to test the claim. It cannot
+            # borrow a different subject. Weaker lexical coverage requires
+            # an independent vote within an already necessary review.
+            def reviewable_check?(text, anchors, limits)
+              words = reference_terms(text) - @reference_ignored
+              human = reference_terms(@human) - @reference_ignored
+              return false unless words.intersect?(reference_terms(anchors.first))
+              return false if (words & human).size < limits[:min_restatement_terms] || (words - human).empty?
+
+              prior = reference_terms(anchors.drop(1).join(' ')) - @reference_ignored
+              return false if anchors.size > 1 && !words.intersect?(prior)
+
+              added = words - human - prior
+              @references.values.none? { |row| added.intersect?(reference_terms(row[:topic])) }
             end
 
             def check_coverage?(text, anchors, limits)

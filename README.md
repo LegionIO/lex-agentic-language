@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.25
+**Version**: 0.1.26
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 ## Sub-Modules
@@ -243,7 +243,7 @@ These events leave out utterance text and topics.
 
 ## Actors
 
-- `Language::InnerSpeech::Actor::DecayInnerSpeech` — every 60s, decays utterance salience in the inner voice stream via `update_inner_speech`
+- `Language::InnerSpeech::Actor::DecayInnerSpeech` decays utterance salience via `update_inner_speech`. Set `extensions.agentic.language.inner_speech.decay_interval_seconds` to a positive finite number of seconds. The default is 60. The first tick waits one interval.
 
 This is the first actor added to this gem. Without it the inner speech stream grows indefinitely.
 
@@ -337,6 +337,12 @@ Language builds and validates each request. GAIA owns inference, permissions and
 The existing interpretation request can propose a `direction`. Its `check` is a verification question for the answering model. An optional `countercheck` tests a different possibility. Each must name the current subject and add something beyond the person's words. The reader checks the exact evidence against the current input and resolves a supplied prior alias before returning a scoped `ref`. If a review was already necessary, it votes separately on the check. No additional request runs solely for a check.
 
 Use `reader.reviewed[:direction]` only for the originating turn. An absent check leaves the reply unchanged. Neither a check nor its countercheck is evidence about the person, a tool instruction, or authorization to act.
+
+Both questions together must fit `max_value_bytes`. A proposed method may introduce new diagnostic terms. When ordinary lexical support is insufficient, the reviewer must independently support it. The reader abstains if no review was already needed.
+
+### Requests for prepared work
+
+A direct request to show an earlier result can nominate one existing goal through `work_request`. The reader requires a verbatim current request, a matching product and a single relevant goal. A request to discuss the same subject cannot select a work product. An existing review may veto delivery. The host receives `requested_goal_id` only on success and must still check the owning scope, the current verification seal and eligibility before showing anything. This selection does not create a goal or prove the work helped.
 
 The interpreter always considers new work, preferences and recurring needs in
 the original language. It adds rules for existing facts or goals only when
