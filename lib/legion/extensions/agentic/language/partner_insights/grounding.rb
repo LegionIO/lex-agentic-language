@@ -75,6 +75,25 @@ module Legion
               question.scan(QUESTIONS).one? && question[-1].match?(QUESTIONS)
             end
 
+            # Both the host's delivery receipt and an in-memory comparison
+            # must consider exactly the same spans of a verified reply.
+            def self.each_assistant_span(text:, **)
+              return enum_for(__method__, text: text, **) unless block_given?
+              return unless text.is_a?(String) && [Encoding::UTF_8, Encoding::US_ASCII].include?(text.encoding) && text.valid_encoding?
+
+              reply = text.strip
+              return if reply.empty?
+
+              yield reply
+              text.each_line do |line|
+                line.split(CLAUSE_BREAK) do |part|
+                  span = part.strip
+                  yield span unless span.empty?
+                end
+              end
+              nil
+            end
+
             private
 
             # Extra stop words can remove support, never shorten a proposed
@@ -194,11 +213,7 @@ module Legion
             # Compare the entire current comment, never a shared topic or phrase.
             def assistant_echo?
               comment = @human.strip
-              matches = lambda do |reply|
-                reply.strip == comment || reply.each_line.any? do |line|
-                  line.split(CLAUSE_BREAK).any? { |part| part.strip == comment }
-                end
-              end
+              matches = ->(reply) { Grounding.each_assistant_span(text: reply).include?(comment) }
               (@previous && matches.call(@previous)) || @recent&.assistant_match?(&matches)
             end
 

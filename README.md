@@ -382,6 +382,13 @@ An exact repeat of a verified assistant sentence alone cannot rate a goal
 as helpful or unhelpful. An independent comment about the same work can
 still go through the regular review.
 
+For a verified, bounded reply, `PartnerInsights::Grounding.each_assistant_span(text: reply)`
+yields the entire reply first, then the nonempty clauses on each line.
+It strips surrounding whitespace and preserves spelling and punctuation.
+The host can use these same spans for a scoped delivery receipt without
+reintroducing the earlier answer into the model request. The host verifies
+the source of the reply and controls receipt size and retention.
+
 ### Requests for prepared work
 
 Two prepared results may both be lists. A request for the list prepared

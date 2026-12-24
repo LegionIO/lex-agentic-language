@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.31] - 2026-12-24
+
+### Added
+- Expose the exact reply and sentence boundaries used to withhold echoed assistant feedback. A host can check a verified delivery against the same text after a restart.
+
 ## [0.1.30] - 2026-12-24
 
 ### Fixed
