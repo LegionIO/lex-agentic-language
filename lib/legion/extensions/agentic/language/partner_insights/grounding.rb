@@ -136,6 +136,7 @@ module Legion
               return unless item && evidence?(item.merge(kind: 'question'))
               return if control_turn?
 
+              item = embedded_inquiry(item, work.first, limits) if work.one?
               if item[:ref] != ''
                 prior = relevant_references([item[:ref]]).first
                 return unless prior&.dig(:source)
@@ -162,6 +163,27 @@ module Legion
                 review_only: status == :review }
             end
 
+            # Keep only a verbatim embedded question from a named source
+            # clause. No preceding instruction or follow-on operation is
+            # offered, and the resulting question still needs a review.
+            def embedded_inquiry(item, work, limits)
+              text = item[:check]
+              return item unless safe_label?(text, limits[:max_evidence_bytes], check: true) && !text.match?(QUESTIONS)
+              return item unless item[:countercheck] == '' || safe_label?(item[:countercheck], limits[:max_evidence_bytes], check: true)
+
+              clause, rest = text.split(/[;；]/, 2)
+              return item unless rest && !clause.match?(ACTION_REQUEST)
+
+              labels = clause.scan(EvidenceRequirements::DOCUMENT)
+              return item unless labels.any? && (labels - work.dig(:evidence_requirement, :references)).empty?
+
+              question = Legion::Extensions::Agentic::Language::PartnerSignals::QUESTION
+              words = clause.split(/(?<=\s)/).drop_while { |word| !word.downcase.match?(question) }
+              return item if words.empty?
+
+              item.merge(check: "#{words.join.strip}?", countercheck: '')
+            end
+
             def distinct_countercheck?(text, check, anchors, limits)
               return false if text.empty? || check.bytesize + text.bytesize + 1 > limits[:max_value_bytes]
 
@@ -175,8 +197,10 @@ module Legion
               return unless question.scan(QUESTIONS).one? && question[-1].match?(QUESTIONS)
               return if question.match?(/[!;:。！；：]|\.\s/)
 
-              action = question.unicode_normalize(:nfkc).match(ACTION_REQUEST)
+              question = question.unicode_normalize(:nfkc)
+              action = question.match(ACTION_REQUEST)
               return :grounded unless action
+              return :review if quote && measured_event?(question, quote)
 
               # A question can test an earlier event without requesting it.
               # Its subject must occur in the cited concern. Never pass a
@@ -186,6 +210,25 @@ module Legion
               subject = action.pre_match[/\b([\p{L}\p{M}\p{N}_-]+)\s+(?:has|have|had|was|were|never|already|previously)\s+\z/i, 1]
               subject ||= action.pre_match[/\A(?:was|were|has|have|had)\s+(?:[\p{L}\p{M}\p{N}_-]+\s+)*([\p{L}\p{M}\p{N}_-]+)\s+\z/i, 1]
               :review if subject && reference_terms(subject).intersect?(reference_terms(quote) - @reference_ignored)
+            end
+
+            # A term in a list of measurements may also be the name of an
+            # event. Require the named event in the human input and the
+            # measurement subject in the quote. The reviewer decides intent.
+            def measured_event?(question, quote)
+              parts = question.split(/[()]/, -1)
+              return false unless parts.size == 3
+
+              head, fields, tail = parts
+              metric = head.scan(TERMS).last
+              return false unless metric && reference_terms(metric).intersect?(reference_terms(quote))
+              return false unless fields.match?(/[,،、]/) && !head.match?(ACTION_REQUEST)
+
+              event = tail.match(ACTION_REQUEST)
+              return false unless event && !event.post_match.match?(ACTION_REQUEST) && fields.scan(ACTION_REQUEST) == [event[0]]
+
+              name = event.pre_match[/\b([\p{L}\p{N}_-]+)\s+\z/, 1]
+              name&.match?(/\p{Ll}\p{Lu}|[_\p{N}-]/) && named_in?("#{name} #{event[0]}", @human)
             end
 
             def check_support(text, anchors, limits)
@@ -203,7 +246,8 @@ module Legion
             # an independent vote within an already necessary review.
             def reviewable_check?(text, anchors, limits)
               words = reference_terms(text) - @reference_ignored
-              human = reference_terms(@human) - @reference_ignored
+              names = @human.scan(/[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)+/)
+              human = (reference_terms(@human) | names.flat_map { |name| reference_terms(name.delete('_-')) }) - @reference_ignored
               return false unless words.intersect?(reference_terms(anchors.first))
               return false if (words & human).size < limits[:min_restatement_terms] || (words - human).empty?
 

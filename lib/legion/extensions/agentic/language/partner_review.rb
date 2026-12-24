@@ -93,7 +93,15 @@ module Legion
             Reject a premise, condition, step, claim to test or other detail of the requested work.
             Do not approve a second version that omits required evidence.
           PROMPT
-          PURPOSES = { 'corroboration' => CORROBORATION, 'independent_work' => INDEPENDENT_WORK }.freeze
+
+          INDEPENDENT_CHALLENGE = <<~PROMPT
+            For independent_challenge verify an explicit request for a separate assessment of the
+            exact claim on this same lasting work. Reject mere mentions, suggestions, known facts,
+            unrelated reviews and temporary requests. Require every named source on the same work.
+            A proposed check is not proof, permission or a completed assessment.
+          PROMPT
+          PURPOSES = { 'corroboration' => CORROBORATION, 'independent_work' => INDEPENDENT_WORK,
+                       'independent_challenge' => INDEPENDENT_CHALLENGE }.freeze
 
           CLARIFICATION = <<~PROMPT
             The delivered question asks whether to %<use>s.
@@ -117,7 +125,7 @@ module Legion
           FIELDS = {
             preferences: %i[domain value task operation scope].freeze,
             signals:     %i[kind domain focus alternative scope veto temporary].freeze,
-            concepts:    %i[kind action scope topic value source evidence_requirement].freeze
+            concepts:    %i[kind action scope topic value source evidence_requirement review_requirement].freeze
           }.freeze
           NEGATION = /\b(?:no|not|never|don't|don’t|didn't|didn’t|nunca|jamás|não|pas|jamais|nicht|kein|keine|нет|не)\b|(?:不想|不要|不喜欢|興味がない|必要ない|싫어)/i
           CLAUSE = /[.!?,;。！？،，；؟]|\b(?:but|instead|pero|sino|mais|aber|mas)\b/i
@@ -362,7 +370,8 @@ module Legion
             return if evidence.is_a?(String) && evidence.bytesize > Legion::Extensions::Agentic::Language.settings[:partner][:max_evidence_bytes]
 
             claim = row.except(:approach)
-            return nominate(group, claim, evidence, prior, previous, independent: true) if independent_work?(claim)
+            return nominate(group, claim, evidence, prior, previous, purpose: 'independent_challenge') if claim[:review_requirement] && claim[:ref].nil?
+            return nominate(group, claim, evidence, prior, previous, purpose: 'independent_work') if independent_work?(claim)
 
             if row[:ref].nil? && row[:action] == 'assert'
               @base[:concepts] << copy(claim)
@@ -408,12 +417,12 @@ module Legion
             end
           end
 
-          def nominate(group, row, evidence, prior, previous, independent: false)
+          def nominate(group, row, evidence, prior, previous, purpose: nil)
             @nominations += 1
             evidence = cited_text(group, evidence)
             return unless evidence
 
-            corroboration = group == :concepts && row[:action] == 'assert' && !independent
+            corroboration = group == :concepts && row[:action] == 'assert' && !purpose
             return if affirmative?(group, row) && negated?(evidence, corroborating: corroboration)
 
             ref = "c#{@candidates.size + 1}-#{@nonce}"
@@ -423,14 +432,15 @@ module Legion
                      else FIELDS.fetch(group)
                      end
             request = { ref: ref, group: group.to_s, proposal: row.slice(*fields), evidence: evidence }
-            if independent
-              request[:purpose] = 'independent_work'
+            if purpose
+              request[:purpose] = purpose
             elsif %i[concepts clarification].include?(group) || (group == :approach && row[:ref])
               context = prior_context(row, prior, previous)
               return unless context
 
               request.merge!(context)
-              request[:purpose] = 'corroboration' if group == :concepts && row[:action] == 'assert'
+              request[:purpose] = 'corroboration' if corroboration
+              request[:purpose] = 'independent_challenge' if row[:review_requirement]
             end
             @candidates[ref] = { group: group, row: copy(row), request: copy(request) }
           end

@@ -398,6 +398,35 @@ If the model presents a detail of sourced work as a separate ongoing need,
 the reviewer must find independent evidence for that second request before
 it can become a goal.
 
+### Independent challenges
+
+An explicit request for a second assessment can qualify a standing or
+project need. Keep the claim and the requested documents on the same
+concept. For example, a shipment checklist can require an independent check
+of whether dispatch proves receipt.
+
+```ruby
+review_requirement = {
+  kind: 'independent_challenge',
+  claim: 'dispatch proves receipt of the shipment',
+  evidence: 'Obtain an independent review of the claim that dispatch proves receipt of the shipment.'
+}
+```
+
+The proposed claim must occur verbatim inside its own current human quote.
+The reader enforces `max_value_bytes` for the claim and `max_evidence_bytes`
+for the quote. The regular review must confirm that the person requested
+this assessment on the same work. Only `kind` and `claim` remain after approval.
+A refusal or missing vote withholds that work, including an interpretation
+that split its citation request and challenge across proposals.
+
+Generated proposals without this requirement use `kind: 'none'` and empty
+strings for `claim` and `evidence`. Older inputs may omit the field. Neither
+a request nor its approval grants a tool, identifies an operator or counts
+as a completed review.
+
+### Feedback on delivered work
+
 An exact repeat of a verified assistant sentence alone cannot rate a goal
 as helpful or unhelpful. An independent comment about the same work can
 still go through the regular review.

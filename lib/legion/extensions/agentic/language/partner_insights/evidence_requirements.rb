@@ -30,6 +30,8 @@ module Legion
               # need, especially when the proof request itself is malformed.
               @qualified_work = true
               return false unless evidence?(requirement.merge(kind: 'question'))
+
+              return false if item[:scope] == 'turn' && requirement[:source] == item[:source] && !document_clause!(requirement, limits)
               return false if denied?(requirement[:evidence])
               return false unless admissible_name?(requirement[:source], limits[:max_topic_bytes])
               return false unless cited_source!(requirement, limits)
@@ -80,10 +82,34 @@ module Legion
               return unless names.size >= 2 && source.gsub(DOCUMENT, '').match?(/\A[[:space:],،、]+\z/)
               return unless proof.scan(DOCUMENT) == names
 
+              document_span(names, proof, limits)
+            end
+
+            def document_span(names, proof, limits)
               literal = proof[proof.index(names.first)...(proof.rindex(names.last) + names.last.length)]
               return unless admissible_name?(literal, limits[:max_topic_bytes]) && named_in?(literal, proof, phrase: true)
 
               literal if reference_terms(literal.gsub(DOCUMENT, ' ')).empty?
+            end
+
+            # A provenance label is not a source. For an optional current
+            # check only, the explicitly named files and citation must form
+            # one continuous, unambiguous clause subject to a separate vote.
+            def document_clause!(requirement, limits)
+              names = requirement[:references]
+              quote = requirement[:evidence]
+              return unless names.is_a?(Array) && names.any? && @human.scan(DOCUMENT) == names && @human.scan(quote).one?
+
+              source = document_span(names, @human, limits)
+              return unless source && @human.index(source) < @human.index(quote)
+
+              clause = @human[@human.index(source)...(@human.index(quote) + quote.length)]
+              return unless clause.include?(source) && clause.bytesize <= limits[:max_evidence_bytes]
+
+              prose = clause.gsub(DOCUMENT, ' ')
+              return unless prose.split(Grounding::CLAUSE_BREAK).one? && !prose.match?(Legion::Extensions::Agentic::Language::PartnerReview::NEGATION)
+
+              requirement.merge!(source: source, evidence: clause)
             end
 
             # One-off requirements can qualify an independently reviewed
@@ -154,7 +180,7 @@ module Legion
             end
 
             def source_revision?(item)
-              item[:action] == 'correct' && item[:evidence_requirement] && item[:value] == ''
+              item[:action] == 'correct' && (item[:evidence_requirement] || item[:review_requirement]) && item[:value] == ''
             end
 
             def claim_evidence?(item)

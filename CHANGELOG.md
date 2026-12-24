@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.33] - 2026-12-24
+
+### Added
+- Keep an explicit independent challenge and its exact claim on the same reviewed need as the requested documents. Require a separate vote before learning that work. Ordinary and older records omit the extra condition.
+
+### Fixed
+- Send grounded questions about a measured event or an embedded timing question through the existing review. Exclude instructions to act and withhold optional checks without approval.
+- Keep a one-time source request separate from lasting work. Require current human evidence and a fresh review before combining a split document list and challenge.
+
 ## [0.1.32] - 2026-12-24
 
 ### Fixed

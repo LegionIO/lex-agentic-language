@@ -6,6 +6,7 @@ require 'legion/extensions/agentic/defense/epistemic_vigilance'
 require 'legion/extensions/agentic/language/partner_signals'
 require 'legion/extensions/agentic/language/partner_insights/grounding'
 require 'legion/extensions/agentic/language/partner_insights/evidence_requirements'
+require 'legion/extensions/agentic/language/partner_insights/review_requirements'
 require 'legion/extensions/agentic/language/partner_insights/recent_turns'
 require 'legion/extensions/agentic/language/partner_insights/reference_links'
 
@@ -22,6 +23,7 @@ module Legion
           include Legion::Logging::Helper
           include Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
           include Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements
+          include Legion::Extensions::Agentic::Language::PartnerInsights::ReviewRequirements
           include Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks
 
           SCHEMA_FIELDS = %i[domain topic cues relevant_ids preferences signals concepts].freeze
@@ -161,6 +163,7 @@ module Legion
             end
 
             turn = answer ? neutral : grounded_turn(data, limits)
+            propose_combined_work!(turn, data[:concepts], limits)
             direction = grounded_direction(data[:direction], limits, work: take_turn_work!(turn))
             reviewer = Legion::Extensions::Agentic::Language::PartnerReview.new(
               human: @human, turn: turn, evidence: @evidence, prior: @references.values, previous_response: @previous,
@@ -171,7 +174,9 @@ module Legion
             return neutral unless current_settings?(Legion::Extensions::Agentic::Language.settings[:partner])
 
             @reviewer = reviewer
-            # Reserve the actionable annotation for a successful second check.
+            # Reserve these proposals for a successful second check. Do
+            # not return the underlying work without its required review.
+            turn[:concepts].reject! { |row| row[:review_requirement] }
             turn[:concepts].each { |row| row.delete(:approach) }
             log.info { interpretation_summary(data:, turn:, answer:, direction:) }
             turn
@@ -573,6 +578,7 @@ module Legion
 
             if %w[assert correct].include?(item[:action])
               return unless (prior && item[:action] == 'assert') || grounded_work?(item, prior)
+              return if item[:review_requirement] && !supported?(item[:review_requirement][:claim], item[:value])
 
               item[:cues] = cues(item[:cues], [item[:evidence], item[:topic], item[:value]])
             else
@@ -586,12 +592,16 @@ module Legion
           def concept_fields(raw)
             return unless raw.is_a?(Hash)
 
-            optional = %i[approach evidence_requirement].select { |name| raw.key?(name) || raw.key?(name.to_s) }
+            optional = %i[approach evidence_requirement review_requirement].select { |name| raw.key?(name) || raw.key?(name.to_s) }
             item = record(raw, CONCEPT_FIELDS + optional)
             return unless item
 
             if item.key?(:evidence_requirement) && !qualify_work!(item)
               log.debug 'action=partner_interpretation status=withheld reason=invalid_evidence_requirement'
+              return
+            end
+            if item.key?(:review_requirement) && !qualify_review!(item)
+              log.debug 'action=partner_interpretation status=withheld reason=invalid_review_requirement'
               return
             end
             if optional.include?(:approach) && item[:approach] != '' && !Legion::Extensions::Agentic::Language::PartnerInsights::Contract::APPROACHES.include?(item[:approach])

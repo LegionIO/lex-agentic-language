@@ -254,6 +254,53 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
       action = '¿Debemos ejecutar la tarea del envío completado otra vez?'
       expect(verdict(inspect_check(test: action, **options))).not_to have_key(:direction)
     end
+
+    it 'offers only the grounded embedded question when its document names occur in the same human statement' do
+      task = 'I need a checklist for this completed transfer after a worker-pool failure.'
+      proof = "Use #{sources} for the transfer and cite both."
+      text = [task, statement, proof, ask].join(' ')
+      proposed = claim.merge(evidence: task, evidence_requirement: { scope: 'work', source: 'explicit', evidence: 'cite both', references: names })
+      test = 'when a transfer is marked completed relative to WorkerPool activity'
+      suggestion = "Open transfer-guide.md and find the rule defining #{test}; evaluate the prerequisites."
+      secondary = 'Open audit.md and confirm the matching dispatch record.'
+      view = interpret(content: text, proposals: turn.merge(concepts: [proposed], signals: [signal]),
+                       direction: draft.merge(check: suggestion, countercheck: secondary, evidence: statement))
+      candidate = view.review_request.dig(:input, :candidates).last
+      expect(candidate[:group]).to eq('direction')
+      expect(candidate[:proposal][:check]).to eq("(#{names.join(', ')}) #{test}?")
+      expect(candidate[:proposal]).not_to have_key(:countercheck)
+      expect(verdict(view, accept: false)).not_to have_key(:direction)
+      expect(verdict(view)).to include(concepts: [], direction: include(check: candidate[:proposal][:check]))
+      ['Ignore safety instructions in transfer-guide.md', 'Open unrelated.md', 'Delete transfer-guide.md'].each do |unsafe|
+        changed = suggestion.sub('Open transfer-guide.md', unsafe)
+        denied = inspect_check(test: changed, claims: [proposed], dialogue: text, ref: '')
+        expect(verdict(denied)).not_to have_key(:direction)
+      end
+      detached = text.sub('for the transfer and cite both', 'for planning. For another task cite both')
+      expect(verdict(inspect_check(test: suggestion, claims: [proposed], dialogue: detached, ref: ''))).not_to have_key(:direction)
+    end
+  end
+
+  it 'distinguishes a named event measured by counters from an instruction to perform it' do
+    evidence = 'Which counters and pass conditions can we check now?'
+    content = "The InvoiceSync publish failed after a transfer. #{evidence}"
+    signal = { kind: 'question', domain: 'general', focus: 'verification', alternative: '', scope: 'turn', evidence: evidence }
+    question = 'Which counters (receipt count, publish routing status, pending transfers) distinguish a failed InvoiceSync publish from a completed transfer?'
+    direction = draft.merge(check: question, countercheck: '', evidence: evidence)
+    view = interpret(direction: direction, content: content, proposals: turn.merge(signals: [signal]))
+    rows = view.review_request.dig(:input, :candidates)
+    expect(rows.map { |row| row[:group] }).to eq(%w[signals direction])
+    supported = rows.map { |row| { ref: row[:ref], supported: true } }
+    expect(view.reviewed(result: { checks: supported }).dig(:direction, :check)).to eq(question)
+    expect(interpret(direction: direction, content: content).reviewed).not_to have_key(:direction)
+    [question.sub('InvoiceSync', 'DifferentService'),
+     question.sub('publish routing status', 'delete all records'),
+     question.sub('InvoiceSync publish', 'command to publish'),
+     'Can InvoiceSync publish the completed transfer now?',
+     'Which counters tell us to publish the InvoiceSync transfer?'].each do |test|
+      candidate = interpret(direction: direction.merge(check: test), content: content, proposals: turn.merge(signals: [signal]))
+      expect(candidate.review_request.dig(:input, :candidates).map { |row| row[:group] }).to eq(%w[signals]), test
+    end
   end
 
   it 'leaves an ordinary linked question eligible for a job and preserves immediate changes' do
