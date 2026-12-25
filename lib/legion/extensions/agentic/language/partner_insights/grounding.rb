@@ -15,6 +15,8 @@ module Legion
             # range or a dotted identifier in the verified answer.
             ASSISTANT_BREAK = /(?<=\.)(?=[[:space:]]|\z)|(?<=[!?;。！？؟؛；])|(?<=[[:space:]])[—–](?=[[:space:]]+\p{L})|\s(?=¿)/
             TERMS = /[\p{L}\p{M}\p{N}]+/
+            # Keep connected identifiers whole, including one-character suffixes.
+            SUBJECT_WORD = %r{#{TERMS}(?:[._/-]#{TERMS})*}o
             # Only the assistant side can supply a quoted or labelled span.
             # Never shorten the person's comment or split numeric ratios.
             ASSISTANT_LABEL = /\A\p{L}[\p{L}\p{M}\p{Zs}\t-]*[:：](?:[[:blank:]]+|(?=#{COMPACT_SCRIPT}))/
@@ -166,6 +168,54 @@ module Legion
               end
             end
             private_class_method :each_assistant_clause
+
+            # A prior has already been selected by the scoped reference check.
+            # Match its actual spelling without stemming or optional vocabulary.
+            # A missing word never becomes optional because of its frequency.
+            def self.condition_subject?(prior:, evidence:, **)
+              subject = prior.fetch(:topic).unicode_normalize(:nfkc)
+              parts = evidence.unicode_normalize(:nfkc).downcase(:fold).split(ASSISTANT_BREAK)
+              index = parts.index { |part| part.match?(QUANTITY) }
+              return false unless index
+
+              nearby = parts[[index - 1, 0].max..index]
+              return nearby.any? { |part| part.include?(subject.downcase(:fold)) } if subject.match?(COMPACT_SCRIPT)
+
+              original = subject.scan(SUBJECT_WORD)
+              return false if original.empty?
+
+              names = original.map { |word| word.downcase(:fold) }
+              words = cited_words(nearby:, names:, previous: prior.fetch(:value))
+              !words.nil? && cited_name?(names:, words:)
+            end
+
+            # A closed subject mentioned before a different amendment cannot
+            # supply its missing name. Prefer the designation nearest the limit.
+            def self.cited_words(nearby:, names:, previous:, **)
+              anchors = names - Legion::Extensions::Agentic::Language::REQUIRED_STOP_WORDS
+              unique = anchors - previous.unicode_normalize(:nfkc).downcase(:fold).scan(SUBJECT_WORD)
+              anchors = unique unless unique.empty?
+              clauses = nearby.flat_map { |part| part.split(/[,:](?=[[:space:]])/) }
+              clause = clauses.reverse_each.find { |part| part.scan(SUBJECT_WORD).intersect?(anchors) }
+              return unless clause
+
+              words = clause.scan(SUBJECT_WORD)
+              return unless words.last == names.last || clause.match?(QUANTITY)
+
+              words
+            end
+            private_class_method :cited_words
+
+            def self.cited_name?(names:, words:, **)
+              grammar = Legion::Extensions::Agentic::Language::REQUIRED_STOP_WORDS
+              anchors = names.each_with_object([]) do |name, sequence|
+                sequence << name unless grammar.include?(name) && sequence.include?(name)
+              end
+              index = 0
+              words.each { |word| index += 1 if anchors[index] == word }
+              anchors.any? && index == anchors.size
+            end
+            private_class_method :cited_name?
 
             private
 
@@ -598,13 +648,30 @@ module Legion
               value = item[:value]
               return false unless safe_label?(value, limits[:max_value_bytes]) && safe_label?(topic, limits[:max_topic_bytes])
               return false if denied?(item[:evidence])
-              return false if copied?(value, item[:evidence]) || copied?(topic, item[:evidence])
+              return false if copied?(value, item[:evidence])
+              return false unless supported_subject?(item, prior, topic)
               return false unless prior || enough_support?(topic)
               return false unless screen_quantities!(item, prior)
               return false unless grounded_summary?(item, limits)
 
               item[:topic] = topic
               true
+            end
+
+            # Repeating a bound name introduces no new label. Keep the copy
+            # checks for new topics and every newly proposed value. Comparisons
+            # quoting both amounts still require their own displaced quantities.
+            def supported_subject?(item, prior, topic)
+              quote = item[:evidence]
+              edit = item.values_at(:kind, :action, :source) == %w[need correct explicit]
+              return !copied?(topic, quote) unless edit && prior && prior[:source] == 'explicit' && item[:value].match?(QUANTITY)
+              return false unless current_condition_target?(prior)
+              return true if Grounding.condition_subject?(prior:, evidence: quote)
+              return true if quote == @human && @verified_restatement&.call(ref: prior[:id], value: item[:value]) == true
+
+              return false if quote.scan(QUANTITY) == item[:value].scan(QUANTITY)
+
+              quote.split(ASSISTANT_BREAK).one? && contrasts_value?(quote, target: prior)
             end
 
             def grounded_summary?(item, limits)

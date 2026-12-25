@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.50] - 2026-12-24
+
+### Fixed
+- Check the named subject of a numeric correction against the selected earlier need. Keep a quoted name eligible for review. A shortened amount-only restatement requires the host to verify the original wording.
+- Recognize a complete opening task before same-line context. Withhold the new fallback on an immediate correction or competing task, including on the first continuation line. Attached text supplies no preference or outcome evidence.
+
 ## [0.1.49] - 2026-12-24
 
 ### Fixed

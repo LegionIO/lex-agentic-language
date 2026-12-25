@@ -116,6 +116,104 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'standing
     end
   end
 
+  context 'when a correction cites an existing named condition' do
+    let(:prior) do
+      { id: 'a' * 64, kind: 'need', source: 'explicit', scope: 'standing', topic: 'revisión de los paquetes de Cedro',
+        value: 'El lector rechaza como máximo 7 de cada 1000 tarjetas del lote de entrada' }
+    end
+    let(:new_limit) { prior[:value].sub('máximo 7', 'máximo 3') }
+    let(:subject_name) { prior[:topic] }
+
+    def change(name, history: [prior], **)
+      text = "En cada #{name}, necesito que el lector rechace como máximo 3 de cada 1000 tarjetas del lote de entrada."
+      item = need.slice(:kind, :source, :scope, :confidence).merge(action: 'correct', ref: 'p1', topic: '', value: new_limit,
+                                                                   cues: [], evidence: text)
+      read(item, content: text, prior: history, **)
+    end
+
+    it 'offers a repeated name only for the matched prior' do
+      [subject_name, subject_name.sub('de Cedro', 'identificados como Cedro')].each do |label|
+        view = change(label)
+        expect(view.review_request.dig(:input, :candidates)).to contain_exactly(
+          include(purpose: 'standing_condition', prior: include(topic: subject_name, value: prior[:value]))
+        )
+        expect(resolve(view, vote: false)[:concepts]).to be_empty
+        expect(resolve(view)[:concepts]).to contain_exactly(include(action: 'correct', ref: prior[:id], topic: subject_name, value: new_limit))
+      end
+    end
+
+    it 'does not reconstruct a missing qualifier or a prior subject from untrusted metadata' do
+      [subject_name, subject_name.sub('los', 'no'), subject_name.sub('los', 'cada'),
+       subject_name.sub('los', 'su')].each do |known|
+        source = prior.merge(topic: known, statement_match: true)
+        claim = change(subject_name.sub('de los', 'de'), history: [source], statement_match: { ref: 'p1', value: new_limit })
+        expect(resolve(claim)[:concepts]).to be_empty, known
+      end
+    end
+
+    it 'does not treat a legacy constructor block as proof of the original statement' do
+      text = 'En cada revisión de paquetes de Cedro, necesito que el lector rechace como máximo 3 de cada 1000 tarjetas del lote de entrada.'
+      item = need.slice(:kind, :source, :scope, :confidence).merge(action: 'correct', ref: 'p1', topic: '', value: new_limit,
+                                                                   cues: [], evidence: text)
+      view = described_class.new(content: text, prior: [prior]) { raise 'Unexpected callback' }
+      view.interpret(result: base.merge(concepts: [item]))
+      expect(view.review_request).to be_nil
+      expect(resolve(view)[:concepts]).to be_empty
+    end
+
+    it 'cannot use a sole partial reference, changed proper noun or reordered name as the target' do
+      [subject_name.sub('Cedro', 'Olivo'), subject_name.sub('paquetes', 'sobres'), 'Cedro para revisión de los paquetes',
+       subject_name.sub('de los', 'para mis')].each do |label|
+        expect(resolve(change(label))[:concepts]).to be_empty, label
+      end
+    end
+
+    it 'does not let an omitted code, revision or qualifier inherit a similar subject' do
+      %w[A B AZ nocturnos].each do |identifier|
+        extended = prior.merge(topic: subject_name.sub('paquetes', "paquetes #{identifier}"))
+        expect(resolve(change(subject_name, history: [extended]))[:concepts]).to be_empty, identifier
+      end
+    end
+
+    it 'does not borrow an earlier named subject from an unrelated correction' do
+      [subject_name.sub('Cedro', 'Cedro-B'), "#{subject_name} Suplemento", subject_name.sub('Cedro', 'Clavel')].each do |name|
+        statement = "Ya cerré la #{subject_name}. En cada #{name}, necesito que el lector rechace como máximo 3 de cada 1000 tarjetas del lote de entrada."
+        item = need.slice(:kind, :source, :scope, :confidence).merge(action: 'correct', ref: 'p1', topic: '', value: new_limit,
+                                                                     cues: [], evidence: statement)
+        expect(resolve(read(item, content: statement, prior: [prior]))[:concepts]).to be_empty, statement
+      end
+    end
+
+    it 'distinguishes the quoted name from words already present in the measured condition' do
+      name = 'revisión del lector de Cedro'
+      previous = prior.merge(topic: name)
+      expect(resolve(change(name, history: [previous]))[:concepts]).to contain_exactly(include(value: new_limit, topic: name))
+    end
+
+    it 'preserves a valid project reference and keeps an identical standing fact outside the project' do
+      local = prior.merge(scope: 'project')
+      current = change(subject_name, history: [local], project_context: true)
+      expect(resolve(current)[:concepts]).to contain_exactly(include(ref: prior[:id], scope: 'project', value: new_limit))
+      expect(resolve(change(subject_name, history: [prior], project_context: true))[:concepts]).to be_empty
+    end
+
+    it 'keeps a prior held back, revoked, ambiguous or outside this scope unavailable' do
+      [[prior.merge(held: true)], [prior.merge(revoked: true)], [prior.merge(scope: 'project')],
+       [prior, prior.merge(id: 'b' * 64)]].each do |history|
+        expect(resolve(change(subject_name, history: history))[:concepts]).to be_empty
+      end
+      expect(resolve(change(subject_name, generated: true))[:concepts]).to be_empty
+      expect(resolve(change(subject_name, project_context: true))[:concepts]).to be_empty
+    end
+
+    it 'continues to reject a new label copied from the human statement' do
+      text = "En cada #{subject_name} necesito que el lector rechace como máximo 3 de cada 1000 tarjetas del lote de entrada."
+      proposal = need.slice(:kind, :scope, :confidence, :source).merge(topic: subject_name, action: 'assert', value: new_limit,
+                                                                       evidence: text, ref: '', cues: [])
+      expect(resolve(read(proposal, content: text))[:concepts]).to be_empty
+    end
+  end
+
   it 'can revise either half of a ratio when a repeated number belongs to both limits' do
     original = need.slice(:kind, :topic, :scope, :source, :value).merge(id: record[:id])
     old = '3 rejections per 1000 records'

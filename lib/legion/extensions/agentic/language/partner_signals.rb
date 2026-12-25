@@ -167,7 +167,9 @@ module Legion
             Legion::Extensions::Agentic::Language.validate_partner!(partner: limits)
             max_bytes = [limits[:max_input_bytes], limits[:max_signal_bytes]].min
             unless plain_text?(content: content, max_bytes: max_bytes)
-              return empty.merge(domain: routing_only(content: content, hint: domain, max_bytes: [limits[:max_clause_bytes], max_bytes].min))
+              task = routing_only(content: content, hint: domain, max_bytes: [limits[:max_clause_bytes], max_bytes].min)
+              task = sentence_heading(content: content, hint: domain, limits: limits, max_bytes: max_bytes) || task if task == 'general'
+              return empty.merge(domain: task)
             end
 
             text = content.downcase.tr('’', "'").squeeze(' ').strip
@@ -297,6 +299,49 @@ module Legion
               content.match?(/\A[a-zA-Z0-9 ,.!?;’'-]+\z/) && !content.match?(/(?<![a-zA-Z])['’]|['’](?![a-zA-Z])/)
           end
 
+          # A complete task may be followed by prose on the same line.
+          # Only its heading supplies the task. Body text cannot supply
+          # preferences or choices, or overturn a competing request.
+          def sentence_heading(content:, hint:, limits:, max_bytes:, **)
+            return if content.bytesize > max_bytes || !content.valid_encoding?
+
+            line, _, attachment = content.partition(/\r?\n/)
+            first, stop, tail = line.downcase.tr('’', "'").partition(/\p{Sentence_Terminal}(?=[[:blank:]])|[。．：]/)
+            return if stop.empty? || first.bytesize > limits[:max_clause_bytes] || first.match?(REPORTED)
+            return if stop.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUESTIONS)
+
+            tasks = headings(text: first.strip.squeeze(' '), complete: true)
+            return unless tasks.one?
+            return if interrupted_heading?(tail:, attachment:, tasks:)
+
+            boundary = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::ASSISTANT_BREAK
+            parts = tail.split(boundary, limits[:max_clauses])
+            return if parts.size >= limits[:max_clauses]
+            return if parts.any? { |part| part.bytesize > limits[:max_clause_bytes] || competing_task?(text: part.strip, tasks: tasks) }
+
+            known_topic(hint: hint) || tasks.first
+          end
+
+          # The first unmarked continuation can be a correction by the person.
+          # It may withhold this fallback, never supply a different task.
+          def interrupted_heading?(tail:, attachment:, tasks:, **)
+            line = attachment.lstrip.partition(/\r?\n/).first
+            return tail.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUESTIONS) if line.empty?
+            return false unless line.match?(/\A\p{L}/)
+
+            competing_task?(text: line.downcase.tr('’', "'").squeeze(' '), tasks:, leading: true)
+          end
+
+          def competing_task?(text:, tasks:, leading: false, **)
+            return true if (headings(text: text) - tasks).any?
+
+            grammar = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+            [REVISION, RETRACTED, QUALIFIER, grammar::AMENDMENT, grammar::DENIAL].any? do |pattern|
+              found = pattern.match(text)
+              found && (!leading || found.begin(0).zero?)
+            end
+          end
+
           def routing_only(content:, hint:, max_bytes:, **)
             intro, separator, = content.byteslice(0, max_bytes).b.partition(/:|\r?\n/)
             return 'general' if separator.empty?
@@ -412,7 +457,8 @@ module Legion
             FOCUS_TERMS.find { |_name, pattern| target.match?(pattern) }&.first
           end
 
-          private_class_method :evidence, :plain_text?, :routing_only, :known_topic, :topic_for, :parse_clause, :request_task, :headings,
+          private_class_method :evidence, :plain_text?, :sentence_heading, :interrupted_heading?, :competing_task?, :routing_only, :known_topic,
+                               :topic_for, :parse_clause, :request_task, :headings,
                                :clause_requests, :current_topic?, :mentioned_task,
                                :classify, :prohibition, :question, :scope_for, :style_preference, :revoke, :focus_signal, :label
         end

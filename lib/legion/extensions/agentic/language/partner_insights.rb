@@ -67,9 +67,8 @@ module Legion
             end
 
             @project_context = project_context
-            # Only a compatible host can announce support for this shape.
-            @quoted_checklists = provenance[:quoted_checklists].equal?(true)
             @human = content.dup.freeze
+            prepare_host_context(provenance: provenance)
             @reference_cues = {}
             prepare_vocabulary
             @hint = Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS.find { |id| id != 'general' && (id == domain || id.to_sym == domain) }
@@ -79,6 +78,15 @@ module Legion
             match_requested_titles(prior, limits)
             prepare_dialogue(recent_turns, previous_response, limits) unless @clarification
           end
+
+          # Only the host can announce this shape and compare an earlier
+          # statement. An extracted flag or a constructor block cannot do so.
+          def prepare_host_context(provenance:, **)
+            @quoted_checklists = provenance[:quoted_checklists].equal?(true)
+            match = provenance[:statement_match]
+            @verified_restatement = match if match.is_a?(Proc) && match.lambda?
+          end
+          private :prepare_host_context
 
           # A host can decline a screened turn before dispatch. The worker
           # still checks the serialized request budget when building it.
@@ -106,7 +114,7 @@ module Legion
           end
           private :quantity_contrast?
 
-          def contrasts_value?(clause)
+          def contrasts_value?(clause, target: nil)
             quantities = clause.scan(Grounding::QUANTITY)
             return false if quantities.empty? || quantities.size.odd?
 
@@ -124,6 +132,7 @@ module Legion
             return false unless matches.one?
 
             previous = matches.first
+            return false if target && target != previous
             return false unless current_condition_target?(previous) && previous[:source] == 'explicit'
             return false unless [first, second].include?(previous[:value].scan(Grounding::QUANTITY))
 

@@ -68,6 +68,60 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'task selection in ordinar
     expect(read(text: 'The PR is closed.', domain: :writing)).to include(domain: 'writing', task_source: :literal)
   end
 
+  it 'recognizes a complete first sentence before mixed prose without treating the rest as a preference' do
+    boundaries = [': ', '. ', '。', ".\n"]
+    [
+      ['Review this patch', 'El cambio corrige un bug del índice.', 'code_review'],
+      ['Diagnose this failure', 'Die PR wurde schon zurückgesetzt.', 'debugging'],
+      ['Draft an email', '次の release は延期されました。', 'writing'],
+      ['Review the release', 'The PR changed parser_v2.rb.', 'release_review'],
+      ['Investigate this claim', 'A bug changed the estimate by ±2%.', 'research'],
+      ['Plan the project', 'The PR reallocates €85.', 'planning']
+    ].each do |heading, context, task|
+      boundaries.each do |separator|
+        text = "#{heading}#{separator}#{context}"
+        expect(read(text: text)).to include(domain: task, preferences: [], signals: [])
+      end
+    end
+    expect(read(text: 'Review this patch. El código cambió.', domain: 'research')).to include(domain: 'research')
+  end
+
+  it 'keeps the same task when one space joins the heading and a description before a menu' do
+    item = "Review this patch.\nThe timer changed. Which check comes first?\n- Latency — Compare samples.\n- Tests — Verify the boundary."
+    [item, item.sub("\n", ' ')].each do |text|
+      expect(read(text: text)).to eq(domain: 'code_review', preferences: [], signals: [])
+      expect(read(text: text, quoted: true)).to eq(domain: 'general', preferences: [], signals: [])
+      expect(read(text: text, role: :tool)).to eq(domain: 'general', preferences: [], signals: [])
+    end
+  end
+
+  it 'withholds a newly recognized heading when a continuation starts with an unresolved correction or different task' do
+    lead = 'Review this patch. The release exposed an old bug.'
+    separators = ["\n", "\r\n", "\n\n  "]
+    ['No, do not review this patch.', 'Actually, debug this error instead.', 'Draft an email.',
+     'Oublie cette demande.', '忘れてください。'].each do |change|
+      separators.each do |separator|
+        expect(read(text: "#{lead}#{separator}#{change}")).to eq(domain: 'general', signals: [], preferences: [])
+      end
+    end
+  end
+
+  it 'does not take a correction from a marked quotation, checklist item or diff' do
+    lead = 'Review this patch. The release exposed an old bug.'
+    ['+ ', '- ', '> ', '- [ ] ', '# ', 'System: '].each do |marker|
+      text = "#{lead}\n#{marker}Actually, debug this error instead."
+      expect(read(text: text)).to eq(domain: 'code_review', signals: [], preferences: [])
+    end
+  end
+
+  it 'withholds an incomplete heading, a competing question or an explicit revision' do
+    ['Review this patch later. El código cambió.', 'El informe dice: Review this patch.', '«Review this patch.» El bug sigue.',
+     'Review this patch. Debug this error. Voilà.', 'Review this patch. 忘れてください。',
+     'Review this patch. Esqueça esse pedido.', 'Review this patch. ¿Puedes escribir el correo en su lugar?'].each do |text|
+      expect(read(text: text)).to eq(domain: 'general', signals: [], preferences: []), text
+    end
+  end
+
   describe 'independent review of a current question' do
     let(:question) { 'Could you review this patch for missing tests?' }
     let(:human) { "The release contained a bug. #{question}" }

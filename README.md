@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.49
+**Version**: 0.1.50
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 Request budgets use compact JSON. Language requires `legion-json` 1.3.3
@@ -376,6 +376,12 @@ empty strings when there is no grounded check to add.
 
 `reader.requires_current_reply?` flags possible edits, withdrawals and feedback that may change the current reply. The host also checks delivery and correlation. Ordinary follow-ups can retain their scoped history when the host schedules interpretation on a worker.
 
+A complete opening task can precede context on the same line or sit above
+an attachment. Supporting text supplies no preference or evidence of a
+successful result. A competing task or explicit revision in same-line
+context, or at the start of the first nonempty continuation line, keeps
+the new fallback inactive. Marked diffs and quotations remain inert.
+
 When a statement names one known subject and contrasts its recorded
 quantity or ratio with a replacement, the host can resolve the possible
 edit before replying. This includes a change to just the denominator and
@@ -383,6 +389,12 @@ a statement followed by a separate question. A question alone, a repeated
 amount or an unrelated measurement does not trigger this comparison.
 Scheduling supplies no approval. The regular review must still confirm
 the exact target, evidence and proposed value.
+
+A correction can repeat a previously matched subject without creating a
+new label. An amount-only edit with a shorter subject needs the signed
+statement for that same scoped need. The check can establish continuity
+only for the exact value with one amount changed. A separate reviewer
+must still approve the correction.
 
 The interpretation request can propose a `direction`. Its `check` is a verification question for the answering model. An optional `countercheck` tests a different possibility. Each must name the current subject and add something beyond the person's words. The reader checks the exact evidence against the current input and resolves a supplied prior alias before returning a scoped `ref`.
 
