@@ -192,10 +192,11 @@ module Legion
             end
             bytes = offer_guidance!(request: arguments, bytes: bytes, limit: limits[:max_request_bytes])
             log.debug do
+              offered = arguments.fetch(:schema).fetch(:properties)
               "action=partner_interpretation status=prepared request_bytes=#{bytes} human_bytes=#{@human.bytesize} " \
                 "prior=#{prior.size} prior_incomplete=#{@incomplete_prior == true} reply_bytes=#{@previous&.bytesize || 0} " \
-                "reply_omitted=#{@reply_omitted == true} project_context=#{@project_context} direction_offered=#{@offered == :direction} " \
-                "work_request_offered=#{@offered == :work_request} clarification=#{@clarification&.fetch(:decision) || :none} " \
+                "reply_omitted=#{@reply_omitted == true} project_context=#{@project_context} direction_offered=#{offered.key?(:direction)} " \
+                "work_request_offered=#{offered.key?(:work_request)} clarification=#{@clarification&.fetch(:decision) || :none} " \
                 "recent_messages=#{arguments.dig(:input, :recent_turns)&.size || 0}"
             end
             arguments
@@ -285,6 +286,7 @@ module Legion
           # A model cannot return a check that was omitted from its schema.
           def offer_guidance!(request:, bytes:, limit:, **)
             @offered = nil
+            @recall_offered = false
             return bytes if @clarification
 
             contract = Legion::Extensions::Agentic::Language::PartnerInsights::Contract
@@ -302,6 +304,25 @@ module Legion
 
             request.replace(proposal)
             @offered = field
+            return offer_objective_recall!(request: request, bytes: total, limit: limit) if field == :direction
+
+            total
+          end
+
+          # Retain the ordinary diagnostic. A second optional interpretation
+          # field can only nominate existing work for the same independent vote.
+          def offer_objective_recall!(request:, bytes:, limit:, **)
+            return bytes unless objective_recall_candidate?
+
+            contract = Legion::Extensions::Agentic::Language::PartnerInsights::Contract
+            schema = request[:schema]
+            expanded = schema.merge(properties: schema[:properties].merge(work_request: contract.work_request))
+            proposal = request.merge(system: request[:system] + contract::WORK_REQUEST, schema: expanded)
+            total = json_dump(proposal).bytesize
+            return bytes if total > limit
+
+            request.replace(proposal)
+            @recall_offered = true
             total
           end
 
@@ -363,12 +384,14 @@ module Legion
             raw = unwrap(result)
             if !@clarification && raw.is_a?(Hash)
               suggestion = field(raw, @offered) if @offered
+              recall = field(raw, :work_request) if @recall_offered
               raw = raw.except(:direction, 'direction', :work_request, 'work_request')
             end
             data = record(raw, fields)
             return unless data && Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS.include?(data[:domain])
 
             data[@offered] = suggestion if suggestion
+            data[:work_request] = recall if recall
             data if bounded_lists?(data)
           end
 

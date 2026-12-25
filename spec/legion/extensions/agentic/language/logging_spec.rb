@@ -87,6 +87,15 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'decision logging' do
                                        a_string_including('status=complete', 'direction=false'))
   end
 
+  it 'reports both schema options when a saved objective can accompany the diagnostic' do
+    text = 'Mi mostri la lista che hai preparato per lo stand delle cartoline?'
+    task = { id: 'goal', kind: 'goal', scope: 'project', source: 'explicit',
+             topic: 'stand delle cartoline', value: 'Preparare una lista di controllo per lo stand delle cartoline a ogni fiera.' }
+    source = Legion::Extensions::Agentic::Language::PartnerInsights.new(content: text, prior: [task], project_context: true)
+    expect(source.request[:schema][:properties]).to include(:direction, :work_request)
+    expect(messages(:debug)).to include(a_string_including('direction_offered=true work_request_offered=true'))
+  end
+
   it 'distinguishes an empty answer from failed grounding and a candidate rejected before review' do
     reader.interpret(result: proposal.merge(preferences: []))
     reader.interpret(result: proposal.merge(preferences: [preference.merge(evidence: 'Different human words')]))

@@ -66,6 +66,10 @@ module Legion
           WORK_REQUEST = <<~PROMPT
             A work_request must directly ask to see this particular existing result. Reject requests
             for an explanation, verification, a change, new work or a different prior result.
+            A question can explicitly ask to display saved work. Require the complete requested
+            objective to agree with prior, including subject, product and qualifiers. A shared noun,
+            a named subject or a sole nomination cannot establish that agreement. Reject ambiguity,
+            cancellation and unrelated commands. Naming work grants no authority to execute it.
           PROMPT
 
           APPROACH = <<~PROMPT
@@ -491,6 +495,7 @@ module Legion
 
               PURPOSES[item[:request][:purpose]]
             end.uniq
+            sections << WORK_REQUEST if items.any? { |item| item[:group] == :work_request }
             sections << SELECT_PRODUCT if @product_refs.size > 1
             sections << PRODUCT_CONTEXT if @context_ref
             sections << RECURRENCE if @recurrence_ref

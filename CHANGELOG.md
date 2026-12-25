@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.52] - 2026-12-24
+
+### Fixed
+- Report which fields actually fit in the interpretation request, including when diagnostics and recall are both available.
+- Offer an objective-matched saved product to the existing independent review when its display request falls outside the recognized wording. Require explicit approval of the exact requested work and preserve diagnostic guidance, request budgets and host scheduling policy.
+- Include the existing saved-work decision rules when recall is the only review candidate. Reject mere subjects, shared nouns, ambiguity, cancellation, new work and commands to act.
+
 ## [0.1.51] - 2026-12-24
 
 ### Fixed

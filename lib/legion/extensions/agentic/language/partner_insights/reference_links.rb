@@ -93,6 +93,15 @@ module Legion
               !@requested_object || @titled_goals&.one? || matching_products.one?
             end
 
+            # Overlap admits only a candidate to the existing semantic review.
+            # It establishes neither an instruction to display nor permission.
+            def objective_recall_candidate?
+              return false if @prepared_request || @incomplete_prior || @clarification
+
+              matches = matching_products
+              matches.one? && matches.first[:source] && matches.first[:scope] == (@project_context ? 'project' : 'standing')
+            end
+
             def prepared_request?
               return false if @incomplete_prior || @clarification || @references.values.none? { |row| row[:kind] == 'goal' }
 
@@ -136,7 +145,9 @@ module Legion
               return unless turn[:relevant_ids].include?(target[:id])
               return unless matching_products == [target]
 
-              { ref: target[:id], kind: 'goal', scope: target[:scope], evidence: item[:evidence] }
+              candidate = { ref: target[:id], kind: 'goal', scope: target[:scope], evidence: item[:evidence] }
+              candidate[:review_only] = true if @recall_offered
+              candidate
             end
 
             def matching_products

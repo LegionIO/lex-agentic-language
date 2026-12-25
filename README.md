@@ -770,7 +770,18 @@ They leave the original reply and the person's words unchanged.
 Two prepared results may both be lists. A request for the list prepared
 for a particular rehearsal can select that result when its full subject
 uniquely matches. A shared product name alone leaves the choice open.
-The check runs locally and needs no additional tool or model call.
+Matching the subject runs locally.
+
+When the wording falls outside the usual display requests, the interpreter
+can still nominate one matching objective alongside the ordinary diagnostic.
+The reviewer must approve the complete request in the same scope. An
+instruction to change the work, a question about its quality, or a request
+to cancel it does not ask to see the saved product. If recall is the only
+candidate, it still needs the review call. When the prompt budget cannot
+fit both fields, the diagnostic keeps its place.
+
+This selection follows the host’s existing wait policy. A queued review
+cannot change a reply that has already gone to the provider.
 
 When a single goal names a specific subject in its objective, a request
 for a different subject cannot select it through a shared product word.
