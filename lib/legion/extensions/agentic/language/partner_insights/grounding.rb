@@ -279,16 +279,17 @@ module Legion
                 status = :review
               end
 
-              other = nil unless distinct_countercheck?(other, check, anchors, limits)
+              other, review = screened_countercheck(other, check, anchors, limits, prior:, tied:, work:)
               { check: check, countercheck: other, ref: prior&.fetch(:id), evidence: witness || quote,
-                review_only: status == :review || tied == true || quantified_prior?(prior, check, other) }
+                review_only: status == :review || tied == true || quantified_prior?(prior, check),
+                review_countercheck: review }
             end
 
             # Shared digits cannot establish the units or direction of a prior limit.
-            def quantified_prior?(prior, check, other)
+            def quantified_prior?(prior, check)
               return false unless prior
 
-              [prior[:topic], prior[:value], check, other].compact.any? { |text| text.match?(/\p{N}/) }
+              [prior[:topic], prior[:value], check].any? { |text| text.match?(/\p{N}/) }
             end
 
             # A short question can point to the product requested earlier
@@ -320,18 +321,12 @@ module Legion
             def diagnostic_checks(item, anchors, limits)
               check, other = item.values_at(:check, :countercheck)
               status = check_support(check, anchors, limits)
-              unless status
-                witness = diagnostic_witness(check, anchors, limits)
-                return [check, '', :review, witness] if witness
-              end
-              unless other == '' || check_form(other, limits)
-                return unless status == :review
-
-                return [check, '', :review]
-              end
               return [check, other, status] if status
 
-              alternate_check(item, anchors, limits)
+              witness = diagnostic_witness(check, anchors, limits)
+              return [check, other, :review, witness] if witness
+
+              alternate_check(item, anchors, limits) if check_form(other, limits)
             end
 
             # The person may state the task separately from the question.
@@ -418,10 +413,30 @@ module Legion
               item.merge(check: "#{words.join.strip}?", countercheck: '')
             end
 
-            def distinct_countercheck?(text, check, anchors, limits)
-              return false if text.empty? || check.bytesize + text.bytesize + 1 > limits[:max_evidence_bytes]
+            # Screen the second diagnostic on its own. A malformed or unrelated
+            # alternative cannot disqualify a separately grounded primary.
+            def screened_countercheck(text, check, anchors, limits, prior:, tied:, work:)
+              return unless check_form(text, limits)
+              return if text.match?(Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::DOCUMENT)
+              return if (reference_terms(text) - reference_terms(check)).empty?
+              return if tied && !tied_subject?({ check: text, evidence: anchors.first }, prior, @references.values, limits)
 
-              (reference_terms(text) - reference_terms(check)).any? && check_support(text, anchors, limits) == :grounded
+              status = check_support(text, anchors, limits)
+              return unless status || shared_subject?(text, check, anchors, limits)
+
+              text = sourced_check(text, anchors.first, work, limits) if work.any?
+              return unless text && check.bytesize + text.bytesize + 1 <= limits[:max_evidence_bytes]
+
+              [text, status != :grounded || quantified_prior?(prior, text)]
+            end
+
+            # A short final question can refer to an earlier statement. Both
+            # diagnostics must independently identify the same single clause.
+            def shared_subject?(text, check, anchors, limits)
+              return false unless anchors.one? && anchors.first.match?(QUESTIONS)
+
+              subject = current_test_subject(text, limits)
+              subject && current_test_subject(check, limits) == subject && check_support(text, [subject], limits)
             end
 
             def diagnostic_text?(text, limits)
@@ -577,13 +592,24 @@ module Legion
               text.match?(COMPACT_SCRIPT) || text.scan(TERMS).size >= limits[:min_evidence_words]
             end
 
-            # A citation can be narrower or wider than the question it supports.
-            def temporary_question?(quote)
+            # A narrow quote must not drop a temporary qualifier from its clause.
+            def temporary_evidence?(quote, preference: false)
               qualifier = Legion::Extensions::Agentic::Language::PartnerSignals::TEMPORARY
               @human.split(CLAUSE_BREAK).any? do |clause|
                 next false unless clause.downcase.squeeze(' ').match?(qualifier)
 
-                clause.include?(quote) || (clause.match?(QUESTIONS) && quote.include?(clause.strip))
+                if preference && !quote.downcase.squeeze(' ').match?(qualifier)
+                  parts = clause.split(/[,،，]/)
+                  cited = parts.select { |part| part.include?(quote) }
+                  if cited.one?
+                    neighboring = parts.reject { |part| part.equal?(cited.first) }.join(' ')
+                    # A qualifier alone still belongs to the cited request.
+                    # Separate wording has its own scope for review.
+                    next false if neighboring.downcase.squeeze(' ').gsub(qualifier, '').match?(/[\p{L}\p{N}]/)
+                  end
+                end
+
+                clause.include?(quote) || ((preference || clause.match?(QUESTIONS)) && quote.include?(clause.strip))
               end
             end
 
@@ -606,13 +632,15 @@ module Legion
             # units, polarity and duration. Source-only amendments retain
             # their existing value and require their own review.
             def screen_quantities!(item, prior)
-              return true unless item[:source] == 'explicit' && item[:scope] != 'turn'
+              return true unless item[:source] == 'explicit'
+              return true if item[:scope] == 'turn' && !current_product?(item)
 
               stated = item[:evidence].scan(QUANTITY)
               proposed = item[:value].scan(QUANTITY)
               return true if proposed.empty? && stated.empty?
               return false if prior && !current_condition_target?(prior)
               return false unless stated == proposed || contrasted_quantities?(item, prior, stated, proposed)
+              return true if item[:scope] == 'turn'
 
               item[:pending_condition] = true unless item.key?(:pending_condition)
               true

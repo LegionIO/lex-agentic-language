@@ -285,6 +285,48 @@ module Legion
               candidates.one? && candidates.first == prior
             end
 
+            # Denying a need can itself affirm that the work has ended.
+            # Only a fully named, explicit prior may reach that review.
+            def mark_discontinued_need!(turn)
+              return unless @single_concept && !@clarification && turn[:concepts].one?
+
+              row = turn[:concepts].first
+              return unless row.values_at(:kind, :action, :source) == %w[need resolved explicit]
+
+              prior = @references.values.find { |entry| entry[:id] == row[:ref] }
+              return unless current_condition_target?(prior) && prior[:source] == 'explicit'
+              return if assistant_echo? || turn.values_at(:preferences, :signals).any?(&:any?)
+
+              grammar = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+              return unless grammar.echo_text(text: @evidence.fetch(row)) == grammar.echo_text(text: @human)
+
+              object = discontinued_subject(@human.unicode_normalize(:nfkc).downcase(:fold).strip)
+              row[:pending_resolution] = true if object && entire_work?(prior, object)
+            end
+
+            # A criterion can contain every word of the topic. The object
+            # itself must be the topic or a continuous part of the work.
+            def entire_work?(prior, object)
+              return false unless named_in?(prior[:topic].downcase(:fold), object, phrase: true)
+
+              words = terms(object)
+              words.any? && (words == terms(prior[:topic]) || terms(prior[:value]).each_cons(words.size).include?(words))
+            end
+
+            def discontinued_subject(text)
+              grammar = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+              signals = Legion::Extensions::Agentic::Language::PartnerSignals
+              return unless text.lines.one? && text.split(grammar::ASSISTANT_BREAK).one?
+              return if text.match?(grammar::QUESTIONS) || text.match?(signals::REVOKE) || text.match?(signals::TEMPORARY)
+
+              denial = text.match(grammar::DENIAL)
+              ending = text.match(WITHDRAWN)
+              return unless denial && ending && denial.end(0) > ending.begin(0) && ending.end(0) > denial.begin(0)
+
+              prefix = text[0...[ending.begin(0), denial.begin(0)].min]
+              denial.post_match.strip if prefix.sub(grammar::FIRST_PERSON, '').empty?
+            end
+
             # A reply can omit the subject already named in one delivered
             # question. Only the prior and the human's new words can support
             # the scoped correction. Independent review still checks meaning.

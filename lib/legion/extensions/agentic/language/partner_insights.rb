@@ -235,6 +235,7 @@ module Legion
             propose_combined_work!(turn, data[:concepts], limits)
             current = take_turn_work!(turn)
             direction = grounded_direction(data[:direction], limits, work: current, concepts: turn[:concepts], nominated: data[:relevant_ids])
+            mark_discontinued_need!(turn)
             reviewer = Legion::Extensions::Agentic::Language::PartnerReview.new(
               human: @human, turn: turn, evidence: @evidence, prior: @references.values, previous_response: @previous,
               project_context: @project_context, clarification: answer, delivered_question: @clarification&.dig(:question),
@@ -247,7 +248,9 @@ module Legion
             @reviewer = reviewer
             # Reserve these proposals for a successful second check. Do
             # not return the underlying work without its required review.
-            turn[:concepts].reject! { |row| row.keys.intersect?(%i[pending_condition review_requirement pending_source_scope deliverable_requirement]) }
+            turn[:concepts].reject! do |row|
+              row.keys.intersect?(%i[pending_resolution pending_condition review_requirement pending_source_scope deliverable_requirement])
+            end
             turn[:concepts].each { |row| row.delete(:approach) }
             log.info { interpretation_summary(data:, turn:, answer:, direction:) }
             turn
@@ -380,8 +383,9 @@ module Legion
               relevant_ids: relevant.map { |row| row[:id] },
               preferences:  consistent(data[:preferences], :domain) { |item| preference(item) },
               signals:      consistent(data[:signals], :kind) { |item| signal(item) },
-              concepts:     consistent(data[:concepts], :topic) { |item| concept(item) }
+              concepts:     proposed_concepts(data[:concepts])
             }
+            preserve_product_scope!(turn)
             preserve_scope!(turn: turn) if @clarification&.key?(:question)
             turn
           end
@@ -593,7 +597,10 @@ module Legion
             return unless values
 
             case item[:operation]
-            when 'set' then return unless values.key?(item[:value])
+            when 'set'
+              return unless values.key?(item[:value])
+
+              item[:scope] = 'turn' if temporary_evidence?(item[:evidence], preference: true)
             when 'revoke'
               return unless item[:value] == ''
 
@@ -622,7 +629,7 @@ module Legion
             end
             return if item[:kind] == 'exclude' && item[:scope] != 'turn'
 
-            item[:temporary] = true if item[:kind] == 'question' && temporary_question?(item[:evidence])
+            item[:temporary] = true if item[:kind] == 'question' && temporary_evidence?(item[:evidence])
             proposal(item)
           end
 

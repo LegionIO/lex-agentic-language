@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.50
+**Version**: 0.1.51
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 Request budgets use compact JSON. Language requires `legion-json` 1.3.3
@@ -335,6 +335,11 @@ Literal and model-reviewed questions use the same one-time qualifier rule.
 For example, “Just this once, could I see the sources you relied on?” keeps
 `temporary: true` after review, even when the evidence quotes only the question.
 
+A separately quoted style preference keeps its own scope when a neighboring
+instruction after a comma is temporary. A qualifier alone before or after
+the comma still limits the request. The independent reviewer checks each
+proposal against the complete human turn.
+
 This conservative English grammar assumes `source_type: :human_direct` and `content_type: :text` by default. Supply actual source metadata. By default, the learner accepts single-line plain text with at most 4,096 bytes and eight clauses of at most 384 bytes each, stopping at unrelated prose. `Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS` lists supported task hints and `Legion::Extensions::Agentic::Language::PartnerSignals::FOCI` maps supported concerns to display labels.
 
 Quoted, forwarded, attachment, tool and replay flags suppress the entire turn. For direct mixed input such as “Review this patch:” followed by a diff, a recognized introductory request or a trusted task hint can still select the current domain. The entire mixed turn supplies zero preferences and zero outcome signals.
@@ -363,9 +368,10 @@ Language builds and validates each request. GAIA owns inference, permissions and
 
 The host supplies `project_context`. In a trusted project, durable claims
 stay in that project. Without it, the interpreter should omit project-only
-claims. Independent recurring needs can be standing. A separate one-time
-question or task applies only to the current turn. A topic or filename
-cannot supply project authorization.
+claims. Independent recurring needs can be standing. A question or one-time
+instruction applies to the current turn. A person can separately request
+that a specific product be kept for later. A topic or filename cannot
+supply project authorization.
 
 ### Checks for the current answer
 
@@ -411,7 +417,10 @@ countercheck leaves a complete, supported primary check intact.
 An ordinary grounded question can stand alone after interpretation.
 A diagnostic statement needs independent review. The reviewer can accept
 the specific test and refuse unrelated work in the same request. A missing
-or negative vote withholds the check. A weak secondary is omitted.
+or negative vote withholds the check. If both checks need review, each
+gets its own vote in the same request. An optional check can only accompany
+an accepted primary. A rejected or oversized alternative leaves a valid
+primary intact. The pair adds no evidence about the person.
 
 If a short follow-up refers to one product requested earlier in the same
 turn, review can use both the immediate question and the verified product
@@ -561,6 +570,58 @@ each verified source, challenge and product quote alongside the claim.
 The reviewer accepts or rejects the whole assignment. No quoted instructions
 are saved with it.
 
+### Keeping a single product for later
+
+“Can you give me a plan here and keep a short note for tomorrow’s call?”
+asks for two things. The plan belongs in the current reply. The note is a
+candidate for separate work. The interpreter quotes each request on its
+own `turn` need. The host supplies the proposed storage scope on the review
+candidate, separate from `proposal.scope`. That scope is `project` in an
+authenticated project and `standing` for the owner's private context.
+
+The existing reviewer must approve the exact product, choose
+`work_intent: requested_work` and quote a unique span from that task in
+`evidence` showing why the result should outlast the reply. The quote
+must come from the proposed product request. One complete, short
+instruction can serve as its own quote within `max_clause_bytes`. In
+scripts without word separators, the reader checks `min_evidence_words`
+against the number of letters in the quote. When multiple
+products qualify for review, the top-level `ref` must identify the single
+product to keep. An empty selection, ambiguous assignment or evidence from
+another task leaves the products out of storage. Separate questions keep
+their own votes.
+
+The writer receives the topic, value and requirements. When a later request
+depends on earlier sentences in the same message, cite the relevant span
+in the concept's evidence. Quote the request itself under the deliverable.
+Keep essential facts, codes and refusals in the bounded value. Cues and
+evidence quotes cannot supply the writer with missing details. Only actual
+instructions about the product belong in its criteria.
+
+The reader checks complete alphanumeric references and looks for a shared
+term from each supporting clause before the request. Repeating only words
+from the request may fail this check. Keep distinctive terms from the
+original facts, since a paraphrase can lose the match. The reviewer must
+still check meaning, negation, completeness and permission to keep this
+particular product. When a single proposal quotes only the later request,
+the same review also checks whether it stands on its own. A missing or
+negative `self_contained` decision withholds the product. This decision
+stays in the review. It cannot add a fact or authorize storage by itself.
+
+Reject a proposal that omits an essential fact. Only a genuinely unclear
+or missing fact calls for clarification.
+
+Independent support for an earlier need has its own decision. A matching
+prior work description still requires a reference even when the proposed
+topic changes. This check applies to the prior records the host supplied.
+
+Only the approved need and its requirements reach the host. A later use
+does not establish a habit, preference, document access or permission to
+act. The host still controls storage, scheduling, verification and delivery.
+A request to display completed work continues to use `work_request`.
+
+### Checking recurring work
+
 An empty product array can be an omission. For one new, explicit durable
 need with no prior records, a named product may still go to review when
 the same supported format appears literally in the task and its topic or
@@ -673,6 +734,13 @@ a request nor its approval grants a tool, identifies an operator or counts
 as a completed review.
 
 ### Feedback on delivered work
+
+An explicit statement that a whole named need has ended can nominate
+`resolved` for that exact active, explicit prior need. For example,
+“I no longer need the studio handover note.” still requires an independent
+vote. A bare mention, change to one criterion, temporary exception or
+instruction to include that sentence in a draft cannot retire the need.
+This decision grants no erasure, execution or credit for completed work.
 
 A repeated assistant sentence alone cannot rate a goal as helpful or
 unhelpful. A separate comment or correction about the same work can

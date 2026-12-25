@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.51] - 2026-12-24
+
+### Fixed
+- Let an explicit statement that a named need has ended reach the existing review. Require an exact active source and a separate vote before retiring that need.
+- Keep independently quoted style preferences separate from a neighboring temporary instruction across a comma. Retain attached temporary qualifiers and independent scope review.
+- Keep a style request with an explicit temporary qualifier on its own turn, even if the interpreter proposes a lasting preference.
+- Review an explicit request to keep one product for later, even when the instruction applies only to this turn. Require independent evidence of later use. Keep any immediate plan separate and preserve the product's criteria, sources and challenge.
+- Check the retention quote against the exact product request. Accept complete short instructions under the configured limits, separate neighboring corroboration and prevent a renamed copy of known work from opening a second draft.
+- Carry the facts needed for a saved product in its reviewed description. Reject changed codes or dropped supporting clauses and withhold work if review finds key details missing.
+- Review an optional diagnostic separately from the main check for the current reply. Keep an independently supported main check when the alternative is invalid, rejected or over budget.
+
 ## [0.1.50] - 2026-12-24
 
 ### Fixed

@@ -99,6 +99,7 @@ module Legion
             def screen_work!(item)
               item[:review_intent] = true if disputed_kind?(item)
               source = item[:evidence_requirement]
+              return false if item[:scope] == 'turn' && !current_request?(item)
               return false unless unpack_product!(item) && qualify_requirements!(item)
 
               review_criterion!(item, source) if @single_concept && !item[:review_intent] && item.dig(:evidence_requirement, :display)
@@ -249,6 +250,107 @@ module Legion
                 proof[:evidence].scan(Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::DOCUMENT) == names
             end
 
+            # A plan for this reply and a second product may share a topic.
+            # Keep both proposals only when each has its own exact evidence.
+            def proposed_concepts(rows)
+              @separate_requests = separate_requests?(rows)
+              return consistent(rows, :topic) { |item| concept(item) } unless @separate_requests
+
+              tasks, support = rows.partition { |row| field(row, :scope) == 'turn' }
+              tasks.filter_map { |item| concept(item) } + consistent(support, :topic) { |item| concept(item) }
+            end
+
+            def separate_requests?(rows)
+              return false unless rows.size > 1 && rows.all?(Hash)
+              return false unless rows.any? { |row| field(row, :deliverable_requirement) in [Hash] }
+
+              quotes = rows.map do |raw|
+                return false unless independent_request?(raw)
+
+                text = field(raw, :evidence)
+                return false unless evidence?(kind: 'question', evidence: text) && @human.scan(text).one?
+
+                start = @human.index(text)
+                start...(start + text.length)
+              end
+              quotes.combination(2).none? { |first, second| first.overlap?(second) }
+            end
+
+            # Fresh support for an existing need needs its own vote. It
+            # cannot supply the proof for retaining a neighboring product.
+            def independent_request?(raw)
+              if field(raw, :action) == 'support'
+                prior = reference(field(raw, :ref))
+                return prior && prior[:scope] == field(raw, :scope) && field(raw, :source) == 'inferred'
+              end
+
+              field(raw, :scope) == 'turn' && field(raw, :kind) == 'need' &&
+                field(raw, :action) == 'assert' && field(raw, :source) == 'explicit' && field(raw, :ref) == ''
+            end
+
+            def preserve_product_scope!(turn)
+              tasks = turn[:concepts].filter_map { |row| @evidence.fetch(row) if current_product?(row) }
+              return if tasks.empty?
+
+              %i[preferences signals].each do |key|
+                turn[key].reject! do |row|
+                  row[:scope] != 'turn' && tasks.any? { |quote| overlapping_task?(quote, @evidence.fetch(row)) }
+                end
+              end
+            end
+
+            # Require the full, current extraction shape. A format alone
+            # cannot authorize storage. Only the second reader can decide.
+            def current_request?(item)
+              products = item[:deliverable_requirement]
+              return true if products.nil? || products == [] || products == EMPTY_PRODUCT
+              return false unless products.is_a?(Array) && products.size == 1
+              return false unless item[:evidence_requirement] && item[:review_requirement]
+              return false unless (@single_concept || @separate_requests) && !@incomplete_prior
+              return false unless item.values_at(:kind, :action, :scope, :source, :ref) == ['need', 'assert', 'turn', 'explicit', '']
+              return false unless [nil, ''].include?(item[:approach])
+
+              !assistant_echo? && !control_turn?
+            end
+
+            def current_product?(item)
+              product = item[:deliverable_requirement]
+              return false unless item[:scope] == 'turn' && product.is_a?(Hash)
+
+              Legion::Extensions::Agentic::Language::PartnerInsights::Contract::APPROACHES.include?(field(product, :format))
+            end
+
+            # The work request and the facts supporting it have separate
+            # quotes. A supporting clause needs a distinct anchor in the
+            # description. Only review can decide whether its meaning survived.
+            def product_context?(item)
+              text = item.fetch(:evidence)
+              value = item.fetch(:value)
+              return false unless product_codes(text) == product_codes(value)
+
+              request = @evidence.fetch(item.fetch(:deliverable_requirement))
+              earlier = text.partition(request).first
+              return true if earlier.empty?
+
+              task = reference_terms(request)
+              retained = reference_terms(value)
+              earlier.split(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::ASSISTANT_BREAK).all? do |clause|
+                details = reference_terms(clause) - task
+                details.empty? || details.intersect?(retained)
+              end
+            end
+
+            # The same digits can belong to different references.
+            def product_codes(text)
+              grammar = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+              words = text.gsub(grammar::COMPACT_SCRIPT, ' ').scan(grammar::SUBJECT_WORD)
+              words.select { |word| word.match?(/\p{L}/) && word.match?(/\p{N}/) }
+            end
+
+            def complete_criteria?(item)
+              current_product?(item) || item.dig(:evidence_requirement, :display) == 'verbatim'
+            end
+
             # A requested product belongs to one durable need. It cannot set
             # a style choice or authorize an action on the person's behalf.
             def qualify_deliverable!(item)
@@ -258,13 +360,13 @@ module Legion
               return omit_unrequested_product(item, proposed) if proposed[:format] == 'none'
 
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
-              return false unless proposed_need?(item) && item[:scope] != 'turn' && explicit_work?(item, limits)
+              return false unless proposed_need?(item) && explicit_work?(item, limits)
 
               @qualified_work = true
               return false unless Contract::APPROACHES.include?(proposed[:format])
               return false unless evidence?(proposed.merge(kind: 'question')) && !denied?(proposed[:evidence])
 
-              criteria = current_criteria(proposed[:criteria], limits, complete: item.dig(:evidence_requirement, :display) == 'verbatim')
+              criteria = current_criteria(proposed[:criteria], limits, complete: complete_criteria?(item))
               return false unless criteria && product_evidence?(item, proposed[:evidence])
               return false if source_revision?(item) && !item[:evidence_requirement] && !item[:review_requirement] && item[:evidence] != proposed[:evidence]
 
@@ -460,17 +562,22 @@ module Legion
               end
 
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
-              return false unless review[:kind] == 'independent_challenge' && item[:scope] != 'turn' && explicit_work?(item, limits)
+              return false unless review[:kind] == 'independent_challenge' && explicit_work?(item, limits)
+              return false if item[:scope] == 'turn' && !current_product?(item)
 
               @qualified_work = true
               return false unless evidence?(review.merge(kind: 'question')) && !denied?(review[:evidence])
-              return false if source_revision?(item) && !item[:evidence_requirement] && item[:evidence] != review[:evidence]
+              return false unless linked_challenge?(item, review)
 
               claim = review[:claim]
               return false unless safe_label?(claim, limits[:max_value_bytes]) && claim == claim.strip
               return false unless named_in?(claim, review[:evidence], phrase: true) && sufficient_words?(review[:evidence].sub(claim, ''))
 
               bind_requirement(item, :review_requirement, review.except(:evidence), review[:evidence])
+            end
+
+            def linked_challenge?(item, review)
+              !source_revision?(item) || item[:evidence_requirement] || item[:evidence] == review[:evidence]
             end
 
             # Older proposals sometimes cite documents as support for a

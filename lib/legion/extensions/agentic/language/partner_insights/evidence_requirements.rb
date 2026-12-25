@@ -101,7 +101,7 @@ module Legion
             def valid_display?(item, requirement)
               return true unless requirement[:display]
               return false unless item[:action] == 'assert' && item[:ref] == ''
-              return false unless item[:scope] == 'standing' || (@project_context && item[:scope] == 'project')
+              return false unless item[:scope] == 'standing' || (@project_context && item[:scope] == 'project') || current_product?(item)
 
               product = item[:deliverable_requirement]
               product.is_a?(Hash) && field(product, :format) == 'checklist'
@@ -320,10 +320,12 @@ module Legion
               requirement.merge!(source: source, evidence: clause)
             end
 
-            # One-off requirements can qualify an independently reviewed
-            # check, but never cross the boundary into partner knowledge.
+            # An immediate check can use a one-off source. A product keeps
+            # its sources together for the independent retention decision.
             def take_turn_work!(turn)
-              work, rest = turn[:concepts].partition { |row| row[:scope] == 'turn' && row[:evidence_requirement] }
+              work, rest = turn[:concepts].partition do |row|
+                row[:scope] == 'turn' && row[:evidence_requirement] && !row[:deliverable_requirement]
+              end
               turn[:concepts] = rest
               work
             end
@@ -392,16 +394,48 @@ module Legion
             end
 
             def claim_evidence?(item)
+              # A request in interrogative form still needs its full human
+              # wording. Do not apply this exception to ordinary assertions.
+              if current_product?(item)
+                return false unless evidence?(item.merge(kind: 'question')) && sufficient_words?(item[:evidence])
+                return false unless @human.scan(item[:evidence]).one?
+                return false unless item[:evidence].include?(@evidence.fetch(item[:deliverable_requirement]))
+
+                names = @human.scan(DOCUMENT).grep(/\.\p{L}[\p{L}\p{M}\p{N}_-]*\z/)
+                return false unless names.empty? || names == item.dig(:evidence_requirement, :references)
+
+                return true
+              end
+
               source_revision?(item) ? evidence?(item.merge(kind: 'question')) : evidence?(item)
             end
 
             def grounded_work?(item, prior)
+              return grounded_fact?(item, prior) && new_work_subject?(item) && product_context?(item) if current_product?(item)
               return grounded_fact?(item, prior) unless source_revision?(item)
               return false unless prior && prior[:source] == 'explicit'
               return false unless prior[:scope] == (@project_context ? 'project' : 'standing')
 
               item.merge!(prior.slice(:topic, :value))
               true
+            end
+
+            # Editing a known task requires its own prior-bound decision.
+            def new_work_subject?(item)
+              subject = reference_terms(item[:topic]).sort
+              return false if subject.empty?
+
+              # Naming the same work differently cannot retire the earlier
+              # source or authorize a second draft of an identical request.
+              description = work_description(item[:value])
+              @references.values.none? do |row|
+                work = row[:kind] == 'goal' || Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks::NEEDS.include?(row[:kind])
+                work && (reference_terms(row[:topic]).sort == subject || work_description(row[:value]) == description)
+              end
+            end
+
+            def work_description(text)
+              text.unicode_normalize(:nfkc).downcase(:fold).gsub(/[[:space:]]+/, ' ').strip
             end
 
             def linked_source_request?(item, prior)

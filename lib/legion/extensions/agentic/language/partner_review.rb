@@ -84,6 +84,13 @@ module Legion
             human turns can identify documents only. Neither a source name nor its mention grants access.
           PROMPT
 
+          DISCONTINUED = <<~PROMPT
+            For resolved, confirm that the person explicitly ends the entire named need.
+            Reject a proposed alternative, a temporary exception, an edit to the requested
+            product, a sentence to include in it, or a denial that the work has ended.
+            This decision grants no access, erasure or credit for successful work.
+          PROMPT
+
           BENEFIT = <<~PROMPT
             Only a human judgment of the specific approach or delivered result can grade its benefit.
             Completion alone cannot.
@@ -131,6 +138,39 @@ module Legion
             Use evidence_by_requirement to check every source and requested assessment against
             this same work. A challenge requires an explicit request to test the exact claim.
             Its truth remains open. Reject missing conditions or changes on another target.
+          PROMPT
+          CURRENT_PRODUCT = <<~PROMPT
+            For a turn-scoped deliverable distinguish the current instruction in proposal.scope
+            from the proposed storage scope on its candidate. Is the person asking now for
+            this exact product? Does the person explicitly want this product kept beyond
+            the current response? One occasion is enough. Choose requested_work only
+            when both are clear, other for a current answer alone, preference for a style
+            choice, unclear for uncertainty. In evidence quote the shortest exact phrase
+            within the deliverable evidence proving retention. A brief instruction can
+            be its own quote. Leave evidence empty without proof. A possible future use,
+            another person's plans, a reusable format, and a discussion of saving do
+            not suffice. Reject requests to show existing results, requests for external
+            actions, retractions and ambiguous targets. Check the exact format, criteria,
+            limits, units, boundaries, sources, citation coverage and requested assessment
+            on the same work. A proposed challenge needs an explicit request to test its exact claim.
+            The writer sees only the topic, value and requirements. Compare these to the
+            whole human turn, including earlier sentences. Vote supported only if they
+            preserve each essential fact, exact reference, uncertainty and refusal for
+            this product. Reject missing inputs, generic placeholders, extra details,
+            invented criteria and recurring obligations. Never supply missing facts.
+            An approval concerns only this private product. It establishes no preference,
+            permission, execution or result. A separate diagnostic needs its own vote.
+          PROMPT
+          PRODUCT_CONTEXT = <<~PROMPT
+            The quoted request omits preceding text. Set self_contained to true only if
+            the product can be written from its proposed description and requirements
+            without any missing details from that text. If it refers back to omitted
+            facts, lacks a subject or is ambiguous, return false. Leave unrelated text out.
+          PROMPT
+          SELECT_PRODUCT = <<~PROMPT
+            Select only the product explicitly requested for later use in the top-level
+            ref. Quote proof from that task alone. Leave ref and evidence empty if
+            none or more than one qualifies. A separate immediate plan stays in this reply.
           PROMPT
           WORK_INTENTS = %w[preference other unclear requested_work].freeze
           CLAIM_LINKS = %w[separate unclear same_task].freeze
@@ -205,7 +245,7 @@ module Legion
           PROMPT
           PURPOSES = { 'corroboration' => CORROBORATION, 'independent_work' => INDEPENDENT_WORK, 'deliverable' => DELIVERABLE, 'joint_work' => JOINT_WORK,
                        'independent_challenge' => INDEPENDENT_CHALLENGE, 'source_scope' => SOURCE_SCOPE, 'work_description' => WORK_DESCRIPTION,
-                       'work_intent' => WORK_INTENT }.freeze
+                       'work_intent' => WORK_INTENT, 'resolved' => DISCONTINUED }.freeze
 
           CLARIFICATION = <<~PROMPT
             The delivered question asks whether to %<use>s.
@@ -238,6 +278,7 @@ module Legion
           def initialize(human:, turn:, evidence:, prior: [], previous_response: nil, project_context: false, clarification: nil, **context)
             @base = neutral
             @candidates = {}
+            @product_refs = []
             @nominations = 0
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
             Legion::Extensions::Agentic::Language.validate_partner!(partner: limits)
@@ -255,6 +296,7 @@ module Legion
             @qualified_work = context[:qualified_work] == true
             @quoted_checklists = context[:quoted_checklists].equal?(true)
             @nonce = SecureRandom.hex(4)
+            @guidance = []
             if clarification
               nominate_answer(clarification: clarification, prior: prior, limits: limits)
               return
@@ -274,6 +316,7 @@ module Legion
             end
             nominate_joint_work(context[:joint_work], prior, previous_response)
             @coverage_ref = proposed_coverage
+            @context_ref = isolated_request
             @criterion_candidate = @candidates.dig(@coverage_ref, :criterion)
             consider_guidance(:direction, context[:direction], prior) if context[:direction]
             consider_guidance(:work_request, context[:work_request], prior) if context[:work_request]
@@ -316,15 +359,19 @@ module Legion
             end
 
             @requested = @candidates
-            if @guidance
-              request, bytes = review_guidance(request: request, bytes: bytes, limits: limits)
-              groups << @guidance[:group] if @requested.size > items.size
+            @guidance.each do |item|
+              request, bytes = review_guidance(request: request, bytes: bytes, limits: limits, item: item)
+              break unless @requested.key?(item[:request][:ref])
+
+              groups << item[:group]
             end
             log.debug do
               "action=partner_review status=selected candidates=#{@requested.size} groups=#{groups.uniq.join(',')} " \
                 "proposed=#{@nominations} retained=#{@requested.size} rejected=#{@nominations - @requested.size} base_concepts=#{@base[:concepts].size} " \
                 "request_bytes=#{bytes} project_context=#{@project_context} recent_messages=#{request.dig(:input, :recent_turns)&.size || 0}"
             end
+            # Bind the local reader to the closed schema it actually offered.
+            @review_keys = request.fetch(:schema).fetch(:properties).keys.to_h { |key| [key.to_s, key] }
             copy(request)
           end
 
@@ -389,6 +436,10 @@ module Legion
                 output[:requested_goal_id] = item[:row][:ref].dup
               when :direction
                 output[:direction] = copy(item[:row])
+              when :countercheck
+                next unless output[:direction]
+
+                output[:direction][:countercheck] = item[:row].fetch(:check).dup
               when :approach
                 next unless apply_approach(output, item[:row])
 
@@ -406,6 +457,8 @@ module Legion
           def approved_claim(ref, item, scope, choices)
             claim = copy(item[:row])
             claim[:kind] = 'need' if ref == @intent_ref
+            # Scope describes the retained product, never a human preference.
+            claim[:scope] = item[:request].fetch(:scope).dup if @product_refs.include?(ref)
             claim[:evidence_requirement][:scope] = scope.dup if ref == @coverage_ref
             if ref == @recurrence_ref && choices[:format_choice] == 'proposed_format'
               claim[:deliverable_requirement] = copy(item[:request].fetch(:format_candidate))
@@ -424,7 +477,7 @@ module Legion
             sections << CHOICES if groups.include?(:preferences) || kinds.include?('preference')
             sections << SIGNALS if groups.include?(:signals)
             sections << QUESTIONS if kinds.include?('question')
-            sections << DIRECTION if groups.include?(:direction)
+            sections << DIRECTION if groups.intersect?(%i[direction countercheck])
             sections << APPROACH if groups.include?(:approach)
             sections << CHANGES if items.any? { |item| item[:group] == :concepts && item[:row][:action] != 'assert' }
             sections << BENEFIT if kinds.include?('goal')
@@ -433,7 +486,13 @@ module Legion
           end
 
           def work_instructions(items)
-            sections = items.filter_map { |item| PURPOSES[item[:request][:purpose]] }.uniq
+            sections = items.filter_map do |item|
+              next CURRENT_PRODUCT if @product_refs.include?(item[:request][:ref])
+
+              PURPOSES[item[:request][:purpose]]
+            end.uniq
+            sections << SELECT_PRODUCT if @product_refs.size > 1
+            sections << PRODUCT_CONTEXT if @context_ref
             sections << RECURRENCE if @recurrence_ref
             sections << COVERAGE if @coverage_ref
             sections << QUOTED_CHECKLISTS if @coverage_ref && @quoted_checklists
@@ -449,18 +508,30 @@ module Legion
           # A grounded check can stand alone. When it needs a semantic
           # decision, it may be the only candidate in the ordinary review.
           def consider_guidance(group, candidate, prior)
-            row = candidate.except(:evidence, :review_only, :subject_evidence)
-            if @candidates.empty? && !candidate[:review_only]
+            row = candidate.except(:evidence, :review_only, :review_countercheck, :subject_evidence)
+            direct = @candidates.empty? && !candidate[:review_only]
+            if row[:countercheck] && (!direct || candidate[:review_countercheck])
+              secondary = { check: row[:countercheck], ref: row[:ref] }
+              row[:countercheck] = nil
+            end
+            if direct
               if group == :work_request
                 @base[:requested_goal_id] = row[:ref].dup
               else
                 @base[:direction] = copy(row)
               end
-              return
+            else
+              nominate_guidance(group, row, candidate, prior)
             end
+            nominate_guidance(:countercheck, secondary, candidate, prior) if secondary
+          end
 
-            ref = "c#{@candidates.size + 1}-#{@nonce}"
-            request = { ref: ref, group: group.to_s, proposal: row.except(:ref).compact, evidence: candidate.fetch(:evidence) }
+          # Reuse the existing diagnostic ballot. Each ref names one test
+          # against the same human statement, never another observation.
+          def nominate_guidance(group, row, candidate, prior)
+            ref = "c#{@candidates.size + @guidance.size + 1}-#{@nonce}"
+            type = group == :countercheck ? 'direction' : group.to_s
+            request = { ref: ref, group: type, proposal: row.except(:ref).compact, evidence: candidate.fetch(:evidence) }
             request[:subject_evidence] = candidate[:subject_evidence] if candidate[:subject_evidence]
             if row[:ref]
               source = prior.find { |item| item[:id] == row[:ref] }
@@ -473,17 +544,18 @@ module Legion
             if @candidates.empty?
               @candidates[ref] = item
             else
-              @guidance = item
+              @guidance << item
             end
           end
 
           # An optional question must never displace the evidence or earlier
           # dialogue on which a human preference or correction depends.
-          def review_guidance(request:, bytes:, limits:)
-            candidate = @guidance.fetch(:request)
-            expanded = @candidates.merge(candidate.fetch(:ref) => @guidance)
+          def review_guidance(request:, bytes:, limits:, item:)
+            candidate = item.fetch(:request)
+            expanded = @requested.merge(candidate.fetch(:ref) => item)
             input = request[:input].merge(candidates: request[:input][:candidates] + [candidate])
-            prompt = @guidance[:group] == :work_request ? WORK_REQUEST : DIRECTION
+            prompt = item[:group] == :work_request ? WORK_REQUEST : DIRECTION
+            prompt = '' if item[:group] == :countercheck
             combined = { system: request[:system] + prompt, input: input, schema: schema(refs: expanded.keys) }
             total = json_dump(combined).bytesize
             return [request, bytes] if total > limits[:max_request_bytes]
@@ -549,6 +621,7 @@ module Legion
           end
 
           def review_purpose(row)
+            return 'resolved' if row[:pending_resolution] && row[:ref] && row.values_at(:kind, :action, :source) == %w[need resolved explicit]
             return 'work_intent' if row[:review_intent]
             return 'work_description' if row[:review_description]
             return 'deliverable' if row[:deliverable_requirement]
@@ -599,7 +672,7 @@ module Legion
             return unless evidence
 
             corroboration = group == :concepts && row[:action] == 'assert' && !purpose
-            return if affirmative?(group, row) && negated?(evidence, corroborating: corroboration)
+            return if purpose != 'resolved' && affirmative?(group, row) && negated?(evidence, corroborating: corroboration)
 
             ref = "c#{@candidates.size + 1}-#{@nonce}"
             request = review_proposal(group, row, ref, evidence)
@@ -622,7 +695,14 @@ module Legion
           def register_candidate(ref, group, row, request)
             condition = row[:pending_condition]
             request[:condition_evidence] = condition if condition.is_a?(Hash)
-            candidate = row.except(:pending_condition, :review_coverage, :review_recurrence, :review_description, :review_intent, :review_criterion)
+            candidate = row.except(:pending_resolution, :pending_condition, :review_coverage, :review_recurrence, :review_description, :review_intent,
+                                   :review_criterion)
+            if request[:purpose] == 'deliverable' && row[:scope] == 'turn'
+              return if row[:ref] || row.values_at(:kind, :action, :source) != %w[need assert explicit]
+
+              request[:scope] = @project_context ? 'project' : 'standing'
+              @product_refs << ref
+            end
             if request[:purpose] == 'work_intent'
               request[:proposal].delete(:kind)
               @intent_task = copy(row.fetch(:review_intent))
@@ -739,11 +819,31 @@ module Legion
             refs.first if refs.one?
           end
 
+          # Only the reviewer sees the full turn. If extraction quoted
+          # only a later request, it must stand on its own. The decision
+          # does not add anything to the proposed description.
+          def isolated_request
+            return unless @product_refs.one?
+
+            ref = @product_refs.first
+            request = @candidates.fetch(ref).fetch(:request)
+            text = request.fetch(:evidence)
+            return unless text == request.dig(:evidence_by_requirement, :deliverable_requirement)
+
+            ref if @human.partition(text).first.match?(/[\p{L}\p{N}]/)
+          end
+
           def schema(refs: @candidates.keys)
             fields = { ref: { type: 'string', enum: refs }, supported: { type: 'boolean' } }
             item = { type: 'object', required: %w[ref supported], properties: fields, additionalProperties: false }
             checks = { type: 'array', minItems: refs.size, maxItems: refs.size, items: item }
             properties = {}
+            if @product_refs.any?
+              properties[:ref] = { type: 'string', enum: @product_refs + [''] } if @product_refs.size > 1
+              properties[:self_contained] = { type: 'boolean' } if @context_ref
+              properties[:work_intent] = { type: 'string', enum: WORK_INTENTS }
+              properties[:evidence] = { type: 'string', maxLength: Legion::Extensions::Agentic::Language.settings[:partner][:max_evidence_bytes] }
+            end
             if @intent_ref
               properties[:work_intent] = { type: 'string', enum: WORK_INTENTS }
               properties[:challenge_link] = { type: 'string', enum: CLAIM_LINKS }
@@ -804,33 +904,25 @@ module Legion
             return unless outer.size == result.size
 
             payload = outer[:success] == true && outer.size == 2 ? outer[:data] : result
-            names = { 'checks' => :checks }
-            if @intent_ref
-              names['work_intent'] = :work_intent
-              names['challenge_link'] = :challenge_link
-            end
-            names['coverage'] = :coverage if @coverage_ref
-            names['criterion_role'] = :criterion_role if @criterion_candidate
-            names['format_choice'] = :format_choice if @description_task
-            if @recurrence_ref
-              names['recurrence'] = :recurrence
-              names['recurrence_evidence'] = :recurrence_evidence
-            end
-            return unless payload.is_a?(Hash) && payload.size == names.size
+            return unless payload.is_a?(Hash) && payload.size == @review_keys.size
 
-            fields = payload.transform_keys(names)
-            fields if fields.size == names.size && (fields.keys - names.values).empty?
+            fields = payload.transform_keys(@review_keys)
+            fields if fields.size == @review_keys.size && (fields.keys - @review_keys.values).empty?
+          end
+
+          def recorded_votes(checks)
+            return unless checks.is_a?(Array) && checks.size == @requested.size
+
+            votes = {}
+            votes if checks.all? { |raw| record_vote(raw, votes) }
           end
 
           def decisions(result)
             fields = review_fields(result)
             return unless fields
 
-            checks = fields[:checks]
-            return unless checks.is_a?(Array) && checks.size == @requested.size
-
-            votes = {}
-            return unless checks.all? { |raw| record_vote(raw, votes) }
+            votes = recorded_votes(fields[:checks])
+            return unless votes
 
             if @recurrence_ref
               return unless REQUEST_TIMINGS.include?(fields[:recurrence])
@@ -843,11 +935,64 @@ module Legion
 
               votes[@coverage_ref] = false if scope == 'none'
             end
+            votes[@context_ref] = false if @context_ref && !fields[:self_contained].equal?(true)
+            return unless apply_product!(votes, fields, scope)
             return unless check_display!(votes, fields)
             return unless apply_intent!(fields, votes)
             return unless apply_format!(fields[:format_choice], scope, votes)
 
             [votes, scope, fields]
+          end
+
+          def apply_product!(votes, fields, scope)
+            return true if @product_refs.empty?
+            return false unless WORK_INTENTS.include?(fields[:work_intent])
+
+            chosen = fields.fetch(:ref, @product_refs.first)
+            return false unless chosen == '' || @product_refs.include?(chosen)
+
+            @product_refs.each do |ref|
+              votes[ref] = false unless ref == chosen && fields[:work_intent] == 'requested_work' && supported_product?(ref, fields[:evidence], scope)
+            end
+            true
+          end
+
+          def supported_product?(ref, proof, scope)
+            request = @requested.fetch(ref).fetch(:request)
+            expected = request.dig(:proposal, :evidence_requirement, :scope)
+            return false unless expected == (scope if ref == @coverage_ref)
+
+            return false unless proof.is_a?(String) && [Encoding::UTF_8, Encoding::US_ASCII].include?(proof.encoding)
+            return false unless cited_text(:concepts, proof) && proof == proof.strip && @human.scan(proof).one?
+            return false if product_detail?(request[:proposal], proof)
+
+            product = request.fetch(:evidence_by_requirement).fetch(:deliverable_requirement)
+            return false unless product.include?(proof)
+
+            product_quote?(product, proof)
+          end
+
+          def product_quote?(product, proof)
+            grammar = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+            limits = Legion::Extensions::Agentic::Language.settings[:partner]
+            if (product == proof) && !(proof.bytesize <= limits[:max_clause_bytes] && proof.lines.one? && proof.split(grammar::ASSISTANT_BREAK).one?)
+              # An exact short instruction can be the smallest useful quote.
+              # A whole paragraph or multiple requests cannot count as one.
+              return false
+            end
+
+            # A phrase in a script without word separators can have
+            # letters from the same sentence on both sides.
+            return proof.scan(/\p{L}/).size >= limits[:min_evidence_words] if proof.match?(grammar::COMPACT_SCRIPT)
+            return proof.scan(grammar::TERMS).size >= limits[:min_evidence_words] if product == proof
+
+            occurrence_quote?(proof, product)
+          end
+
+          def product_detail?(proposal, proof)
+            labels = proposal.fetch(:deliverable_requirement).fetch(:criteria)
+            details = [proposal[:topic], proposal.dig(:evidence_requirement, :source), proposal.dig(:review_requirement, :claim)]
+            (details.compact + labels).any? { |label| label.downcase(:fold).include?(proof.downcase(:fold)) }
           end
 
           def check_display!(votes, fields)

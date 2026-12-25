@@ -30,26 +30,26 @@ module Legion
               for accepted or rejected, a lasting stop for veto.
               Assess each intent independently. Quote recurring work once as an explicit need in concepts.
               When project_context is true, use project for durable claims. Otherwise omit project-only
-              claims and use standing for independent durable claims. Keep a separate question, exception
-              or one-off task scoped to turn. A requested format sets no general preference.
-              Concepts cover work preferences, interests, recurring needs, opportunities and lasting
-              workflow details. For new work use assert and empty ref. Never use assert with a prior ref.
-              Keep topic, value and cues in the person's language. Use a short topic and a noun phrase
-              preserving purpose and conditions. Omit commands, copied sentences and quotations from labels. Use explicit
-              for direct claims, inferred for tentative observations. Cite one recurring burden per
-              inferred need. Include only stated schedules and solutions.
+              claims and use standing for other durable claims. Scope questions, exceptions and one-off tasks to turn.
+              To keep one product for later, use an explicit need with scope turn. Include essential earlier
+              facts in evidence. Put them, exact references, refusals and later use in value.
+              A requested format sets no general preference. Concepts cover work preferences,
+              interests, recurring needs, opportunities and lasting workflow details.
+              New work takes assert and empty ref. Never use assert with a prior ref.
+              Use noun phrases in the person's language preserving purpose and conditions.
+              No commands, copies or quotes. Use explicit for direct claims, inferred for tentative
+              ones. Cite one recurring burden per inferred need. Keep only stated schedules and solutions.
               For required sources preserve that constraint on the same need, even in follow-ups.
               Quote the document request including all names in evidence_requirement.evidence.
               For named files set source_phrase to "" and list each exact filename in references.
               For an unnamed source copy its exact source_phrase. Never infer filenames or access.
               Use whole_work for product citations and each_item only for item-by-item citations. Otherwise use
               {"coverage":"none","source_phrase":"","references":[],"evidence":""}. Keep a claim to test in value.
-              For an explicit independent challenge on lasting work, set review_requirement to kind
-              independent_challenge with the exact claim inside the full request quoted as evidence.
-              Keep the deliverable, sources and claim on one concept. Otherwise use kind none and empty strings.
-              Do not split citations, premises or review into other needs or support.
+              For an explicit separate assessment use review_requirement kind independent_challenge.
+              Quote the full request including the exact claim. Otherwise use kind none and empty strings.
+              Keep product, sources, claim and review on one concept, never separate needs or support.
               Use [] for deliverable_requirement unless the person explicitly requests a product.
-              A test or limit alone requires no product. For one requested format quote its request
+              A test or limit alone requires no product. Quote the request including any later use
               and copy each criterion verbatim. Keep citations separate. Preserve exact limits and units.
               Set approach only for a general preference. Cite the whole contrast. Exclude
               rejected and mentioned forms. Use checklist for steps, draft for prose, comparison for
