@@ -245,6 +245,33 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     expect(client.journal.size).to eq(0)
   end
 
+  it 'keeps a changed measurement after restart while rejecting an ordinary restatement' do
+    previous = 'The offset was -5 ms.'
+    current = 'The offset was +5 ms.'
+    replies.push(current, "THE OFFSET\twas +5 ms!")
+    evidence = { outcomes: [current] }
+    receipt = { outcomes: Digest::SHA256.hexdigest(Legion::JSON.dump([previous])) }
+    expect(dream(evidence: evidence, prior_fingerprints: receipt, prior_narrations: [previous]))
+      .to include(success: true, narrative: current)
+    expect(prompts.first).to include(previous_narrations: [previous], changed_since_last_dream: ['outcomes'])
+    expect(dream(evidence: evidence)).to include(reason: :repeated_dream)
+    expect(client.journal.size).to eq(1)
+  end
+
+  it 'keeps a changed comparison, scale or literal in a prepared public check without another model call' do
+    expect(Legion::LLM).not_to receive(:chat)
+    changes = [
+      ['Check whether the offset is < 5.', 'Check whether the offset is > 5.'],
+      ['Check the limit at 5%.', 'Check the limit at 5.'],
+      ['Check the shelf key `ab7`.', 'Check the shelf key `AB7`.']
+    ]
+    changes.each do |previous, current|
+      inputs = { owner: nil, scope: nil, evidence: { next_checks: [current] }, prior_narrations: [previous] }
+      expect(dream(**inputs, prepared_narrative: current)).to include(success: true, source: :journal, narrative: current)
+    end
+    expect(client.journal.size).to eq(changes.size)
+  end
+
   it 'keeps tentative explanations and verified tool reports distinct from partner observations' do
     replies << 'That check challenges my explanation.'
     observed = 'The person asked for an older reader check.'

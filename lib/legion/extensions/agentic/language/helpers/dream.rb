@@ -333,8 +333,17 @@ module Legion
               end
 
               def repeat?(text:, history:, **)
-                current = words(text: text)
-                history.any? { |last| words(text: last) == current }
+                current = repetition_key(text: text)
+                history.any? { |last| repetition_key(text: last) == current }
+              end
+
+              # Reuse the signs, comparisons and units recognized in a delivered
+              # question. Keep backtick literals verbatim in their original position.
+              def repetition_key(text:, **)
+                terms = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::INQUIRY_TERMS
+                text.split(/(`[^`\r\n]+`)/).each_with_index.flat_map do |part, index|
+                  index.odd? ? part : part.unicode_normalize(:nfkc).downcase(:fold).scan(terms)
+                end
               end
 
               def words(text:, **)

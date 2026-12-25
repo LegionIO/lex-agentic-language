@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.51
+**Version**: 0.1.53
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 Request budgets use compact JSON. Language requires `legion-json` 1.3.3
@@ -92,9 +92,13 @@ Keep thresholds in descending order from the highest band to the lowest.
 Only a completed entry enters the in-memory journal. A model response must
 contain assistant text, no tool calls and a terminal `end_turn` or
 `stop_sequence`. A missing, truncated, filtered or unsafe active reply
-defers the cycle. Repeated answers are compared after
-normalizing Unicode, case and punctuation and return `repeated_dream`.
-None of these cases offers a journal write or acknowledges completion.
+defers the cycle. Repeated answers return `repeated_dream`. Neither case
+offers a journal write or acknowledges completion.
+
+The comparison ignores ordinary changes in case, spacing and punctuation.
+It preserves numeric signs, comparisons, percentages and the exact contents
+of inline code between backticks. A change from `-5 ms` to `+5 ms` counts
+as new information in personal and prepared public dreams.
 
 Pass the same verified `identity:` and `dream_scope:` to `narrate`,
 `recent_entries`, `entries_since`, `mood_history`, `current_narrative` and
@@ -373,6 +377,11 @@ instruction applies to the current turn. A person can separately request
 that a specific product be kept for later. A topic or filename cannot
 supply project authorization.
 
+A single checklist requested for every shipment describes recurring work,
+even alongside a question about today's shipment. Saving a checklist for
+one visit tomorrow starts as a `turn` request and needs separate evidence
+that the person wants it kept. A reusable format alone establishes neither.
+
 ### Checks for the current answer
 
 When the request budget allows a direction, the generated response must
@@ -443,8 +452,10 @@ task creates no standing need or preference.
 
 Every generated concept has an evidence decision. By default, document
 `coverage` can be `whole_work` or `each_item`. Copy exact filenames into `references`
-with the full citation request in `evidence`. Use `source_phrase` for a
-described source when no filename is available. An absent requirement uses
+with the full citation request in `evidence` and an empty `source_phrase`.
+Keep citation filenames such as `README.md` out of the concept's `topic`
+and `value`. Use `source_phrase` for a described source when no filename
+is available. An absent requirement uses
 `coverage: 'none'`, empty `source_phrase` and `evidence` strings and `references: []`.
 The reader removes that empty decision and still accepts older records
 that omit the field. A nonempty requirement needs a separate continuous
@@ -980,7 +991,7 @@ The bounds in [settings.rb](lib/legion/extensions/agentic/language/settings.rb) 
 | `max_items`, `max_cues` | Allow 4 proposals per group and 6 cues per list. Relevant IDs cannot exceed either the cue or prior limit. A format choice needs a separate vote. |
 | `max_topic_bytes`, `max_value_bytes`, `max_cue_bytes`, `max_evidence_bytes` | Each topic, concept value, cue and quotation can use 120, 320, 64 and 768 bytes respectively. Never shorten a claim to fit. |
 | `max_signal_bytes`, `max_clauses`, `max_clause_bytes` | Offline grammar accepts up to 4,096 bytes and 8 clauses of 384 bytes each. A smaller input cap applies here too. |
-| `min_assert_confidence`, `min_action_confidence`, `min_approach_confidence` | Require at least 0.5 for new assertions, 0.8 for prior actions and 0.8 for proposing an approach. |
+| `min_assert_confidence`, `min_action_confidence`, `min_approach_confidence` | Require at least 0.5 for new assertions, 0.8 for prior actions and 0.8 for proposing an approach. A new assertion with required sources, an independent challenge or a product must meet both the assertion and action minimums. |
 | `min_evidence_words`, `min_distinct_ratio`, `min_coverage`, `min_compact_coverage` | Require 2 words in new word-separated evidence, half of claim terms to be distinct, and at least one third of distinct terms to match human input. Compact scripts use character pairs and 0.2 coverage. |
 | `min_match_strength`, `min_restatement_terms`, `max_continuation_references` | Accept ranks 1 through 4 by default. Rank 4 requires a full topic match. Require 3 distinct terms for corroboration and allow up to 2 same-topic records for a continuation. |
 | `copy_word_threshold`, `copy_char_threshold` | Reject copied spans starting at 6 words or embedded quotations starting at 20 characters. Lower either threshold to reject shorter copies. |

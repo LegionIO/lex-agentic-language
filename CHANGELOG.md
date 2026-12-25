@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.53] - 2026-12-24
+
+### Fixed
+- Tell the interpreter which confidence minimum applies to a new request with required sources, an independent challenge or a product. Keep citation filenames in the source requirement and distinguish recurring work from a single product saved for later. Existing checks and review decisions are unchanged.
+- Preserve changes to numeric signs, comparisons, scales and inline code in personal dreams and prepared public dreams. Continue skipping ordinary repetitions.
+
 ## [0.1.52] - 2026-12-24
 
 ### Fixed

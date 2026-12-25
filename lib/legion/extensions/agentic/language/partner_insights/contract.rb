@@ -29,36 +29,37 @@ module Legion
               another. A comparison alone or assistant advice proves no choice. Require judgment
               for accepted or rejected, a lasting stop for veto.
               Assess each intent independently. Quote recurring work once as an explicit need in concepts.
+              One product for repeated events is durable. Reusability alone is insufficient.
               When project_context is true, use project for durable claims. Otherwise omit project-only
-              claims and use standing for other durable claims. Scope questions, exceptions and one-off tasks to turn.
-              To keep one product for later, use an explicit need with scope turn. Include essential earlier
+              claims and use standing for other durable claims. Questions, exceptions and one-offs use turn.
+              To save work for one later occasion, use an explicit need with scope turn. Include essential earlier
               facts in evidence. Put them, exact references, refusals and later use in value.
               A requested format sets no general preference. Concepts cover work preferences,
               interests, recurring needs, opportunities and lasting workflow details.
-              New work takes assert and empty ref. Never use assert with a prior ref.
-              Use noun phrases in the person's language preserving purpose and conditions.
-              No commands, copies or quotes. Use explicit for direct claims, inferred for tentative
-              ones. Cite one recurring burden per inferred need. Keep only stated schedules and solutions.
-              For required sources preserve that constraint on the same need, even in follow-ups.
-              Quote the document request including all names in evidence_requirement.evidence.
-              For named files set source_phrase to "" and list each exact filename in references.
-              For an unnamed source copy its exact source_phrase. Never infer filenames or access.
-              Use whole_work for product citations and each_item only for item-by-item citations. Otherwise use
+              Assert new work with empty ref. Never use assert with a prior ref.
+              Use noun phrases in their language preserving purpose and conditions.
+              No commands, copies or quotes. Direct claims are explicit, tentative ones inferred.
+              Cite one recurring burden per inferred need. Keep only stated schedules and solutions.
+              For required sources preserve that constraint in follow-ups. Quote the full
+              source request in evidence_requirement.evidence. For files set source_phrase to ""
+              and list exact filenames in references. Keep citation filenames out of topic and value.
+              Copy unnamed source_phrase verbatim. Never infer filenames or access.
+              Use whole_work for citations, each_item only for per-item citations, else
               {"coverage":"none","source_phrase":"","references":[],"evidence":""}. Keep a claim to test in value.
-              For an explicit separate assessment use review_requirement kind independent_challenge.
-              Quote the full request including the exact claim. Otherwise use kind none and empty strings.
-              Keep product, sources, claim and review on one concept, never separate needs or support.
-              Use [] for deliverable_requirement unless the person explicitly requests a product.
-              A test or limit alone requires no product. Quote the request including any later use
-              and copy each criterion verbatim. Keep citations separate. Preserve exact limits and units.
-              Set approach only for a general preference. Cite the whole contrast. Exclude
+              For explicit separate review use review_requirement kind independent_challenge.
+              Quote the full request and exact claim. Else use kind none and empty strings.
+              Keep product, sources, claim and review on one need, never as support.
+              Use one deliverable_requirement entry per explicit product even without criteria.
+              Else use []. Tests or limits alone need none. Quote the request and later use.
+              Copy each criterion verbatim including limits and units. Keep citations separate.
+              Set approach only for general preferences. Cite the full contrast. Exclude
               rejected and mentioned forms. Use checklist for steps, draft for prose, comparison for
-              alternatives, diagnostic_questions to narrow causes. Otherwise omit or leave empty.
-              Limit each of preferences, signals and concepts to %<max_items>d. Allow up to %<max_cues>d cues per list
+              alternatives, diagnostic_questions to narrow causes, else omit or leave empty.
+              Limit preferences, signals and concepts to %<max_items>d. At most %<max_cues>d cues per list
               and %<max_relevant_ids>d relevant_ids from prior.ref. UTF-8 byte limits are %<max_topic_bytes>d per topic,
               %<max_value_bytes>d per concept value, %<max_cue_bytes>d per cue and %<max_evidence_bytes>d per evidence span.
-              Score confidence from 0 to 1.
-              Minimums are %<min_assert_confidence>s for assert, %<min_action_confidence>s for any other action and %<min_approach_confidence>s for an approach.
+              Minimum confidence (0 to 1) is %<min_assert_confidence>s for assert, %<min_action_confidence>s for any other action and %<min_approach_confidence>s for an approach.
+              With required sources, a challenge or a product, assert requires %<min_work_confidence>s.
               Never inflate confidence to qualify.
             PROMPT
 
@@ -149,7 +150,8 @@ module Legion
 
             def system(prior: [], clarification: nil, quoted_checklists: false, **)
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
-              instructions = format(SYSTEM_TEMPLATE, limits.merge(max_relevant_ids: list_limits[:relevant_ids]))
+              work_minimum = limits.values_at(:min_assert_confidence, :min_action_confidence).max
+              instructions = format(SYSTEM_TEMPLATE, limits.merge(max_relevant_ids: list_limits[:relevant_ids], min_work_confidence: work_minimum))
               instructions << QUOTED_CHECKLISTS if quoted_checklists.equal?(true)
               instructions << FACT_LINKS if prior.any? { |row| row[:kind] != 'goal' }
               instructions << GOAL_LINKS if prior.any? { |row| row[:kind] == 'goal' }

@@ -33,6 +33,66 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'need-spe
     view.reviewed(result: { checks: rows.map { |row| { ref: row[:ref], supported: approved } } })
   end
 
+  it 'reports the effective work minimum and enforces both configured confidence checks' do
+    [[0.5, 0.8], [0.7, 0.93], [0.96, 0.85]].each do |assertion, action|
+      limits = { min_assert_confidence: assertion, min_action_confidence: action }
+      Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: limits } } }) do
+        minimum = [assertion, action].max
+        entry = claim.merge(deliverable_requirement: [condition], evidence_requirement: documents, review_requirement: review)
+        below = inspect_work(entry.merge(confidence: minimum.prev_float))
+        expect(below.request[:system]).to include("With required sources, a challenge or a product, assert requires #{minimum}", 'Never inflate confidence')
+        expect(below.review_request).to be_nil
+        expect(below.reviewed[:concepts]).to be_empty
+        at_limit = inspect_work(entry.merge(confidence: minimum))
+        expect(at_limit.reviewed[:concepts]).to be_empty
+        expect(decision(at_limit)[:concepts]).to contain_exactly(include(confidence: minimum))
+      end
+    end
+  end
+
+  context 'when one requested checklist needs passages from a named file' do
+    let(:source) { 'Quote an exact passage from README.md beside each check.' }
+    let(:citation) { { source_phrase: '', coverage: 'quoted_each_item', references: ['README.md'], evidence: source } }
+    let(:work) do
+      claim.merge(scope: 'project', evidence_requirement: citation, review_requirement: review,
+                  deliverable_requirement: [{ format: 'checklist', criteria: [], evidence: task }])
+    end
+
+    it 'keeps the filename in the source requirement and reviews repeated use separately from a current question' do
+      message = ['Which shipment is missing a receipt?', task, source, challenge].join(' ')
+      view = inspect_work(work, content: message, project_context: true, quoted_checklists: true)
+      expect(view.request[:system]).to include('One product for repeated events is durable', 'Keep citation filenames out of topic and value',
+                                               'one deliverable_requirement entry')
+      ballot = view.review_request
+      expect(ballot.dig(:schema, :required)).to match_array(%w[checks coverage])
+      expect(ballot.dig(:input, :candidates, 0, :proposal)).to include(scope: 'project', topic: work[:topic], value: work[:value])
+      vote = { checks: [{ ref: ballot.dig(:input, :coverage_ref), supported: true }], coverage: 'quoted_each_item' }
+      expect(view.reviewed(result: vote.merge(coverage: 'each_item'))[:concepts]).to be_empty
+      expect(view.reviewed(result: vote)[:concepts]).to contain_exactly(
+        include(evidence_requirement: { source: 'README.md', scope: 'item', references: ['README.md'], display: 'verbatim' },
+                deliverable_requirement: { format: 'checklist', criteria: [] }, review_requirement: review.except(:evidence))
+      )
+      invalid = work.merge(value: "#{work[:value]} from README.md")
+      expect(inspect_work(invalid, content: message, project_context: true, quoted_checklists: true).review_request).to be_nil
+    end
+
+    it 'requires separate evidence to keep a checklist for one later occasion' do
+      later = 'Save a shipment checklist for the dock visit tomorrow.'
+      entry = work.merge(scope: 'turn', evidence: later, value: 'Shipment checklist for dispatch and receipts at the dock tomorrow',
+                         deliverable_requirement: [work[:deliverable_requirement].first.merge(evidence: later)])
+      view = inspect_work(entry, content: [later, source, challenge].join(' '), project_context: true, quoted_checklists: true)
+      expect(view.request[:system]).to include('one later occasion, use an explicit need with scope turn')
+      ballot = view.review_request
+      expect(ballot.dig(:schema, :required)).to match_array(%w[checks coverage work_intent evidence])
+      expect(ballot.dig(:input, :candidates, 0)).to include(scope: 'project', proposal: include(scope: 'turn'))
+      vote = { checks: [{ ref: ballot.dig(:input, :coverage_ref), supported: true }], coverage: 'quoted_each_item' }
+      expect(view.reviewed(result: vote)[:concepts]).to be_empty
+      allowed = vote.merge(work_intent: 'requested_work', evidence: later)
+      expect(view.reviewed(result: allowed.merge(evidence: source))[:concepts]).to be_empty
+      expect(view.reviewed(result: allowed)[:concepts]).to contain_exactly(include(scope: 'project', value: entry[:value]))
+    end
+  end
+
   it 'omits explicit abstentions and retains older inputs without guessing a work format' do
     ordinary = inspect_work(claim.except(:deliverable_requirement))
     omitted = inspect_work(claim.merge(deliverable_requirement: empty))
