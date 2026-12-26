@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/actors/every'
+require 'legion/extensions/agentic/language/settings'
 
 module Legion
   module Extensions
@@ -8,7 +9,7 @@ module Legion
       module Language
         module InnerSpeech
           module Actor
-            # DecayInnerSpeech runs every 60 seconds and ticks the inner voice stream,
+            # DecayInnerSpeech ticks the inner voice stream on its configured schedule,
             # decaying the salience of all queued utterances.  Without this actor the
             # stream would grow indefinitely and old utterances would remain at full
             # salience, distorting urgency calculations.
@@ -16,7 +17,17 @@ module Legion
             # Delegates to Runners::InnerSpeech#update_inner_speech, which calls
             # InnerVoice#tick → SpeechStream#decay_all.
             class DecayInnerSpeech < Legion::Extensions::Actors::Every
-              time 60
+              def time(**)
+                options = Legion::Extensions::Agentic::Language.settings[:inner_speech]
+                seconds = options[:decay_interval_seconds] if options.is_a?(Hash)
+                unless seconds.is_a?(Numeric) && seconds.real? && seconds.finite? && seconds.positive?
+                  log.warn 'action=schedule reason=invalid_decay_interval'
+                  raise ArgumentError, 'inner_speech.decay_interval_seconds must be a positive finite number'
+                end
+
+                log.debug { "action=schedule runner=#{runner_function} interval_seconds=#{seconds}" }
+                seconds
+              end
 
               def runner_class
                 Legion::Extensions::Agentic::Language::InnerSpeech::Runners::InnerSpeech

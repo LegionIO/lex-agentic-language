@@ -11,10 +11,11 @@ module Legion
         # No journal may retain more than 500 entries across all scopes.
         JOURNAL_SIZE_RANGE = (0..500)
 
-        # Safety bounds do not change across deployments. Budgets may only
-        # shrink and evidence requirements may only become stricter.
+        # Fixed safety bounds. The recent dialogue defaults leave room to
+        # adjust context within the existing per-request byte ceiling.
         PARTNER_MAXIMUMS = {
           max_input_bytes: (1..8192), max_request_bytes: (1..32_768), max_prior: (0..10),
+          max_recent_messages: (0..32), max_recent_bytes: (0..32_768),
           max_previous_response_bytes: (0..2048), max_reply_bytes: (0..320),
           max_items: (1..4), max_cues: (0..6), max_topic_bytes: (1..120), max_value_bytes: (1..320),
           max_cue_bytes: (1..64), max_evidence_bytes: (1..768),
@@ -51,10 +52,11 @@ module Legion
 
         def self.default_settings(**)
           {
-            narrator: {
+            inner_speech: { decay_interval_seconds: 60 },
+            narrator:     {
               max_journal_size: JOURNAL_SIZE_RANGE.end, recent_entries_limit: 10, mood_history_limit: 20,
-              dream_history_limit: 12, dream_item_limit: 16,
-              dream_item_bytes: nil, dream_narrative_bytes: nil, dream_prompt_bytes: nil,
+              dream_history_limit: 12, dream_item_limit: 16, dream_max_output_tokens: 32_768,
+              dream_item_bytes: nil, dream_narrative_bytes: nil, dream_prompt_bytes: nil, dream_inquiry_bytes: 768,
               missing_metrics: {
                 valence: 0.0, arousal: 0.5, curiosity: 0.0, confidence: 0.0, memory_health: 1.0, reflection_health: 1.0
               },
@@ -65,9 +67,10 @@ module Legion
                 health: { excellent: 0.9, good: 0.7, fair: 0.5, poor: 0.3 }
               }
             },
-            partner:  PARTNER_MAXIMUMS.transform_values(&:end).merge(
+            partner:      PARTNER_MAXIMUMS.transform_values(&:end).merge(
               PARTNER_MINIMUMS.transform_values(&:begin),
-              stop_words: REQUIRED_STOP_WORDS.dup, reference_stop_words: REQUIRED_REFERENCE_STOP_WORDS.dup
+              max_recent_messages: 8, max_recent_bytes: 16_384,
+              stop_words: REQUIRED_STOP_WORDS.dup, reference_stop_words: REQUIRED_REFERENCE_STOP_WORDS.dup, clarifications_enabled: true
             )
           }
         end
@@ -81,10 +84,13 @@ module Legion
 
             raise ArgumentError, "#{key} must be an integer in #{JOURNAL_SIZE_RANGE}"
           end
-          %i[dream_item_limit dream_item_bytes dream_narrative_bytes dream_prompt_bytes].each do |key|
+          %i[dream_item_limit dream_item_bytes dream_narrative_bytes dream_prompt_bytes dream_max_output_tokens].each do |key|
             next if key != :dream_item_limit && narrator[key].nil?
 
             raise ArgumentError, "#{key} must be a positive integer" unless narrator[key].is_a?(Integer) && narrator[key].positive?
+          end
+          unless narrator[:dream_inquiry_bytes].is_a?(Integer) && narrator[:dream_inquiry_bytes] >= 0
+            raise ArgumentError, 'dream_inquiry_bytes must be a nonnegative integer'
           end
 
           prose = narrator[:prose_thresholds]
@@ -134,6 +140,8 @@ module Legion
 
             raise ArgumentError, "partner.#{key} must contain at most 512 single words of at most 64 bytes"
           end
+          raise ArgumentError, 'partner.clarifications_enabled must be boolean' unless [true, false].include?(partner[:clarifications_enabled])
+
           true
         end
 

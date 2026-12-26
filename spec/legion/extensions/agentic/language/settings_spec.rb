@@ -13,6 +13,7 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'settings' do
     modules = Legion::Settings.get.merged_modules
     expect(modules[:extensions][:agentic][:language]).to eq(described_class.default_settings)
     expect(described_class.settings[:partner]).to eq(described_class.default_settings[:partner])
+    expect(described_class.settings[:partner]).to include(max_recent_messages: 8, max_recent_bytes: 16_384)
 
     loader = Legion::Settings::Loader.new
     loader.settings[:extensions][:agentic] = { language: { partner: { max_prior: 2 }, narrator: { dream_history_limit: 0 } },
@@ -57,12 +58,13 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'settings' do
   it 'rejects invalid settings, widened budgets, lower evidence requirements and malformed vocabularies' do
     {
       max_input_bytes: [0, 8193, '500', 2.0, false], max_request_bytes: [nil, 32_769], max_items: [0, 5], max_cues: [-1, 7], max_prior: [-1, 11],
+      max_recent_messages: [-1, 33, nil, '8', 1.0, true], max_recent_bytes: [-1, 32_769, false, 1.5, '200'],
       max_previous_response_bytes: [2049], max_reply_bytes: [321], max_topic_bytes: [121], max_value_bytes: [321],
       max_cue_bytes: [65], max_evidence_bytes: [769], max_signal_bytes: [4097], max_clauses: [9], max_clause_bytes: [385],
       min_assert_confidence: [Float::NAN, 0.49], min_action_confidence: [0.79, Float::INFINITY], min_approach_confidence: [0.79, 1.01],
       min_distinct_ratio: [0.4], min_coverage: [0.3], min_compact_coverage: [0.1], min_match_strength: [0, 5],
       min_evidence_words: [1], min_restatement_terms: [2], max_continuation_references: [3], copy_word_threshold: [7], copy_char_threshold: [21],
-      stop_words: [nil, 'a', ['two words'], ['a'] * 513, ["\xFF"]], reference_stop_words: [[1], ['a' * 65]]
+      stop_words: [nil, 'a', ['two words'], ['a'] * 513, ["\xFF"]], reference_stop_words: [[1], ['a' * 65]], clarifications_enabled: [nil, 'true', 1]
     }.each do |key, invalid|
       invalid.each do |value|
         partner = described_class.default_settings[:partner].merge(key => value)

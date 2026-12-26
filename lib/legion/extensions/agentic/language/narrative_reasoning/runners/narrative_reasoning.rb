@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,7 @@ module Legion
         module NarrativeReasoning
           module Runners
             module NarrativeReasoning
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
@@ -18,6 +21,7 @@ module Legion
 
               def add_narrative_event(narrative_id:, content:, event_type:, characters: [], causes: [], **)
                 unless Helpers::NarrativeEngine::EVENT_TYPES.include?(event_type)
+                  log.debug 'action=add_narrative_event status=skipped reason=invalid_event_type'
                   return { success: false, error: :invalid_event_type, valid_types: Helpers::NarrativeEngine::EVENT_TYPES }
                 end
 
@@ -44,6 +48,7 @@ module Legion
                   log.debug "[narrative_reasoning] theme added theme=#{theme} to #{narrative_id[0..7]}"
                   { success: true, narrative_id: narrative_id, theme: theme }
                 else
+                  log.debug 'action=add_narrative_theme status=skipped reason=narrative_not_found'
                   { success: false, error: :narrative_not_found }
                 end
               end
@@ -54,6 +59,7 @@ module Legion
                   log.debug "[narrative_reasoning] arc advanced to #{new_stage} for #{narrative_id[0..7]}"
                   { success: true, narrative_id: narrative_id, arc_stage: new_stage }
                 else
+                  log.debug 'action=advance_narrative_arc status=skipped reason=narrative_not_found'
                   { success: false, error: :narrative_not_found }
                 end
               end
@@ -61,7 +67,10 @@ module Legion
               def trace_narrative_causes(narrative_id:, **)
                 chain = narrative_engine.trace_causal_chain(narrative_id: narrative_id)
                 narrative = narrative_engine.get(narrative_id)
-                return { success: false, error: :narrative_not_found } unless narrative
+                unless narrative
+                  log.debug 'action=trace_narrative_causes status=skipped reason=narrative_not_found'
+                  return { success: false, error: :narrative_not_found }
+                end
 
                 log.debug "[narrative_reasoning] causal chain length=#{chain.size} for #{narrative_id[0..7]}"
                 { success: true, narrative_id: narrative_id, chain: chain, link_count: chain.size }

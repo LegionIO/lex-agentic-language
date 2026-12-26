@@ -24,15 +24,16 @@ Gem::Specification.new do |spec|
   end
   spec.require_paths = ['lib']
 
+  spec.add_dependency 'concurrent-ruby', '>= 1.2'
   spec.add_dependency 'legion-cache', '>= 1.3.11'
   spec.add_dependency 'legion-crypt', '>= 1.4.9'
   spec.add_dependency 'legion-data', '>= 1.4.17'
-  spec.add_dependency 'legion-json', '>= 1.2.1'
+  spec.add_dependency 'legion-json', '>= 1.3.3'
   spec.add_dependency 'legion-llm', '>= 0.16.61'
-  spec.add_dependency 'legion-logging', '>= 1.5.0'
+  spec.add_dependency 'legion-logging', '>= 1.5.6'
   spec.add_dependency 'legion-settings', '>= 1.4.5'
   spec.add_dependency 'legion-transport', '>= 1.3.9'
-  spec.add_dependency 'lex-agentic-defense', '>= 0.1.13'
+  spec.add_dependency 'lex-agentic-defense', '>= 0.1.14'
 
   spec.add_development_dependency 'rspec', '~> 3.13'
   spec.add_development_dependency 'rubocop'

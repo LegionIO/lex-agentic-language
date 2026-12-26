@@ -16,12 +16,18 @@ module Legion
               include Legion::Logging::Helper
               extend self
 
-              def narrate(tick_results: {}, cognitive_state: {}, identity: nil, dream_scope: nil, **, &)
+              def narrate(tick_results: {}, cognitive_state: {}, identity: nil, dream_scope: nil, prior_fingerprints: nil, prior_narrations: nil,
+                          prepared_narrative: Legion::Extensions::Agentic::Language::Helpers::Dream::NOT_PREPARED, **, &)
                 scope = journal_scope(identity: identity, dream_scope: dream_scope)
                 if cognitive_state[:source] == :dream && cognitive_state.key?(:evidence)
                   return Legion::Extensions::Agentic::Language::Helpers::Dream.narrate(
-                    journal: journal, scope: scope, tick_results: tick_results, evidence: cognitive_state[:evidence], &
+                    journal: journal, scope: scope, tick_results: tick_results, evidence: cognitive_state[:evidence],
+                    prior_fingerprints: prior_fingerprints, prior_narrations: prior_narrations, prepared_narrative: prepared_narrative,
+                    inquiry: cognitive_state[:inquiry], &
                   )
+                end
+                unless prepared_narrative.equal?(Legion::Extensions::Agentic::Language::Helpers::Dream::NOT_PREPARED)
+                  return { success: false, status: :skipped, reason: :invalid_journal_context }
                 end
 
                 Legion::Extensions::Agentic::Language.validate_narrator!(narrator: Legion::Extensions::Agentic::Language.settings[:narrator])
@@ -30,8 +36,17 @@ module Legion
                 )
                 sections_data = build_llm_sections_data(tick_results, cognitive_state)
                 if meaningful_hash?(sections_data)
-                  llm_result = Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.narrate(sections_data: sections_data)
-                  entry = entry.merge(narrative: llm_result, source: :llm) if llm_result
+                  if Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.available?
+                    llm_result = Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnhancer.narrate(sections_data: sections_data)
+                    unless llm_result
+                      log.warn 'action=narrate status=deferred reason=unusable_narration'
+                      return { success: false, status: :deferred, reason: :unusable_narration }
+                    end
+
+                    entry = entry.merge(narrative: llm_result, source: :llm)
+                  else
+                    entry[:source] = :mechanical
+                  end
                 end
 
                 journal.append(entry.merge(scope: scope))
@@ -43,6 +58,7 @@ module Legion
                                  limit: Legion::Extensions::Agentic::Language.settings[:narrator][:recent_entries_limit], **)
                 history = journal.entries(scope: journal_scope(identity: identity, dream_scope: dream_scope))
                 entries = history.last(limit)
+                log.debug { "action=recent_entries returned=#{entries.size} total=#{history.size}" }
                 {
                   success: true,
                   entries: entries.map { |e| format_entry(e) },
@@ -54,6 +70,7 @@ module Legion
               def entries_since(since:, identity: nil, dream_scope: nil, **)
                 timestamp = since.is_a?(Time) ? since : Time.parse(since.to_s)
                 entries = journal.entries(since: timestamp, scope: journal_scope(identity: identity, dream_scope: dream_scope))
+                log.debug { "action=entries_since returned=#{entries.size}" }
                 {
                   success: true,
                   entries: entries.map { |e| format_entry(e) },
@@ -66,6 +83,7 @@ module Legion
                                limit: Legion::Extensions::Agentic::Language.settings[:narrator][:mood_history_limit], **)
                 scope = journal_scope(identity: identity, dream_scope: dream_scope)
                 recent = journal.entries(scope: scope, mood: mood&.to_sym).last(limit)
+                log.debug { "action=mood_history filtered=#{!mood.nil?} returned=#{recent.size}" }
                 {
                   success: true,
                   entries: recent.map { |e| { timestamp: e[:timestamp], mood: e[:mood], narrative: e[:narrative] } },
@@ -76,6 +94,7 @@ module Legion
 
               def current_narrative(identity: nil, dream_scope: nil, **)
                 entry = journal.entries(scope: journal_scope(identity: identity, dream_scope: dream_scope)).last
+                log.debug { "action=current_narrative available=#{!entry.nil?}" }
                 return { success: true, narrative: 'No cognitive activity recorded yet.', mood: :dormant } unless entry
 
                 {
@@ -91,6 +110,7 @@ module Legion
                 stats = journal.stats(scope: journal_scope(identity: identity, dream_scope: dream_scope))
                 mood_summary = stats[:moods]
                 dominant_mood = mood_summary.max_by { |_, count| count }&.first
+                log.debug { "action=narrator_stats entries=#{stats[:total]} capacity=#{stats[:capacity]} moods=#{mood_summary.size}" }
 
                 {
                   success:       true,

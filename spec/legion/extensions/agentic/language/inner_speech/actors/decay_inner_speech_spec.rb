@@ -1,30 +1,6 @@
 # frozen_string_literal: true
 
-# Stub the base class before loading the actor so the spec can run in isolation
-# without requiring the full Legion framework.
-#
-# The stub must support the `time` DSL accessor used by Every actors: a class-level
-# setter (time 60) and an instance-level reader that delegates to the class method.
-module Legion
-  module Extensions
-    module Actors
-      class Every
-        def self.time(val = :_unset)
-          if val == :_unset
-            @time || 1
-          else
-            @time = val
-          end
-        end
-
-        def time
-          self.class.time
-        end
-      end
-    end
-  end
-end
-
+# The standalone suite loads the common Every actor double in spec_helper.
 $LOADED_FEATURES << 'legion/extensions/actors/every'
 
 require_relative '../../../../../../../lib/legion/extensions/agentic/language/inner_speech/actors/decay_inner_speech'
@@ -46,6 +22,23 @@ RSpec.describe Legion::Extensions::Agentic::Language::InnerSpeech::Actor::DecayI
 
   describe '#time' do
     it { expect(actor.time).to eq 60 }
+
+    it 'honors the Language interval for fractional and integral schedules' do
+      [0.25, 17].each do |seconds|
+        Legion::Settings.with_overlay(extensions: { agentic: { language: { inner_speech: { decay_interval_seconds: seconds } } } }) do
+          expect(actor.time).to eq(seconds)
+        end
+      end
+      expect(actor.time).to eq(60)
+    end
+
+    it 'rejects invalid schedules before a timer is armed' do
+      [nil, true, '20', 0, -1, Float::NAN, Float::INFINITY, Complex(1, 2)].each do |seconds|
+        Legion::Settings.with_overlay(extensions: { agentic: { language: { inner_speech: { decay_interval_seconds: seconds } } } }) do
+          expect { actor.time }.to raise_error(ArgumentError, /inner_speech.decay_interval_seconds/)
+        end
+      end
+    end
   end
 
   describe '#run_now?' do
