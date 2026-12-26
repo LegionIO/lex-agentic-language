@@ -307,13 +307,18 @@ module Legion
               { check: item[:check], countercheck: nil, ref: nil, evidence: item[:evidence], subject_evidence: proof, review_only: true }
             end
 
+            def document_name?(text)
+              text.scan(Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::DOCUMENT)
+                  .any? { |name| name.match?(/\p{L}/) }
+            end
+
             def diagnostic_proposal(raw, work, limits)
               item = record(raw, %i[check countercheck evidence ref])
               return unless item && evidence?(item.merge(kind: 'question'))
               return if control_turn?
               return embedded_inquiry(item, work.first, limits) if work.one?
               return unless diagnostic_text?(item[:check], limits)
-              return if item[:check].match?(EvidenceRequirements::DOCUMENT)
+              return if document_name?(item[:check])
 
               item
             end
@@ -402,7 +407,7 @@ module Legion
               clause, rest = text.split(/[;；]/, 2)
               return item unless rest && !clause.match?(ACTION_REQUEST)
 
-              labels = clause.scan(EvidenceRequirements::DOCUMENT)
+              labels = clause.scan(Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::DOCUMENT)
               return item unless labels.any?
               return unless (labels - work.dig(:evidence_requirement, :references)).empty?
 
@@ -417,7 +422,7 @@ module Legion
             # alternative cannot disqualify a separately grounded primary.
             def screened_countercheck(text, check, anchors, limits, prior:, tied:, work:)
               return unless check_form(text, limits)
-              return if text.match?(Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::DOCUMENT)
+              return if document_name?(text)
               return if (reference_terms(text) - reference_terms(check)).empty?
               return if tied && !tied_subject?({ check: text, evidence: anchors.first }, prior, @references.values, limits)
 

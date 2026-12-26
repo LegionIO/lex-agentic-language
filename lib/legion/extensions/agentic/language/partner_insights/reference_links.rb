@@ -61,7 +61,7 @@ module Legion
               end
 
               pattern = Regexp.escape(label)
-              phrase = if label.match?(Grounding::COMPACT_SCRIPT)
+              phrase = if label.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMPACT_SCRIPT)
                          %r{(?<![/\\])#{pattern}(?![/\\])}
                        else
                          %r{(?<![\p{L}\p{M}\p{N}_./\\-])#{pattern}(?![\p{L}\p{M}\p{N}_/\\-]|\.\p{L})}
@@ -74,9 +74,10 @@ module Legion
             def self.prepared_request?(text:, title_lookup: true, **)
               return false unless text.is_a?(String) && [Encoding::UTF_8, Encoding::US_ASCII].include?(text.encoding) && text.valid_encoding?
 
-              grammar = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+              quoted = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUOTED
+              clause_break = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::CLAUSE_BREAK
               text = text.unicode_normalize(:nfkc).downcase(:fold)
-              return false if text.match?(grammar::QUOTED) || text.split(grammar::CLAUSE_BREAK).size != 1
+              return false if text.match?(quoted) || text.split(clause_break).size != 1
               if title_lookup && (display = text.match(NAMED_DISPLAY))
                 return !display[:object].match?(CONFLICT)
               end
@@ -216,7 +217,7 @@ module Legion
               # A version, sign or single-letter qualifier must not vanish
               # when converting a name to terms for ordinary ranking.
               text = "#{product} #{context}"
-              return [] if text.scan(Grounding::INQUIRY_TERMS).any? { |token| token.size == 1 }
+              return [] if text.scan(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::INQUIRY_TERMS).any? { |token| token.size == 1 }
 
               terms(text).uniq
             end
@@ -325,17 +326,19 @@ module Legion
             end
 
             def discontinued_subject(text)
-              grammar = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
-              signals = Legion::Extensions::Agentic::Language::PartnerSignals
-              return unless text.lines.one? && text.split(grammar::ASSISTANT_BREAK).one?
-              return if text.match?(grammar::QUESTIONS) || text.match?(signals::REVOKE) || text.match?(signals::TEMPORARY)
+              assistant_break = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::ASSISTANT_BREAK
+              return unless text.lines.one? && text.split(assistant_break).one?
+              return if text.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUESTIONS) ||
+                        text.match?(Legion::Extensions::Agentic::Language::PartnerSignals::REVOKE) ||
+                        text.match?(Legion::Extensions::Agentic::Language::PartnerSignals::TEMPORARY)
 
-              denial = text.match(grammar::DENIAL)
+              denial = text.match(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::DENIAL)
               ending = text.match(WITHDRAWN)
               return unless denial && ending && denial.end(0) > ending.begin(0) && ending.end(0) > denial.begin(0)
 
               prefix = text[0...[ending.begin(0), denial.begin(0)].min]
-              denial.post_match.strip if prefix.sub(grammar::FIRST_PERSON, '').empty?
+              first_person = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::FIRST_PERSON
+              denial.post_match.strip if prefix.sub(first_person, '').empty?
             end
 
             # A reply can omit the subject already named in one delivered

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.54] - 2026-12-26
+
+### Fixed
+- Redact malformed dream inquiry parser messages, declare both runner status forms, qualify partner grammar references, and preserve decimal diagnostics and superseded-task conflicts.
+- Clarify that dream dispatch records `task.completed` before the host sees skipped or cancelled results; hosts needing those terminal statuses must re-persist them directly with subtask checks disabled.
+
 ## [0.1.53] - 2026-12-24
 
 ### Fixed
@@ -194,7 +200,7 @@
 
 ### Added
 - Give the answering model an optional, grounded check for this turn and a distinct countercheck when useful. Require an exact human citation, resolve relevant references inside the scoped reader and allow the existing independent review to veto a suggestion. Checks never start their own inference request or create partner evidence.
-- Expose `PartnerInsights#requires_current_reply?` so hosts can distinguish corrections, withdrawals and linked feedback from ordinary follow-ups with prior context.
+- Expose `Legion::Extensions::Agentic::Language::PartnerInsights#requires_current_reply?` so hosts can distinguish corrections, withdrawals and linked feedback from ordinary follow-ups with prior context.
 
 ## [0.1.24] - 2026-12-23
 
@@ -242,13 +248,13 @@
 - Use scoped recent dialogue to interpret and independently verify a reference in the current human turn. Keep complete exchanges within the existing request limit and require all new evidence to come from the current human.
 - Configure `max_recent_messages` and `max_recent_bytes` under `extensions.agentic.language.partner`. Defaults are 8 messages and 16,384 encoded bytes. Either limit at zero restores the earlier request shape.
 - Emit one native `log.unknown` call marker with input and system byte counts before each narration or dream model request. Skips and offline fallbacks emit none.
-- Let hosts call `PartnerInsights#eligible?` before queuing interpretation. It reuses the screened turn and checks the settings revision without building the request.
+- Let hosts call `Legion::Extensions::Agentic::Language::PartnerInsights#eligible?` before queuing interpretation. It reuses the screened turn and checks the settings revision without building the request.
 - Interpret a direct reply to one delivered question in its original language. Require a matching scoped fact, the complete human reply and an independent review. The optional result carries only the decision.
 - Honor `extensions.agentic.language.partner.clarifications_enabled`, enabled by default. Other partner interpretations keep their existing request shape.
 - Compare current dream categories with the host's scoped fingerprints after restart. Report additions, changes and removals without restoring narration text or disclosing digests to the model.
 - Accept an existing question or next check as a tentative reflection only when its original position survives screening and prompt budgets. Use the same narration call.
 - Register a local dream review operation that accepts an opaque reservation ID and returns only a completion status. Shutdown and rebinding invalidate work from the prior host.
-- Let the host preview the exact screened and budgeted items used for dream fingerprints with `Helpers::Dream.project`. The preview uses no journal or model.
+- Let the host preview the exact screened and budgeted items used for dream fingerprints with `Legion::Extensions::Agentic::Language::Helpers::Dream.project`. The preview uses no journal or model.
 - Log interpretation and review decisions, byte budgets and candidate counts using the configured Legion logger. Report dream model duration and reply validation separately from the queued job's final receipt.
 - Report inner speech activity, capacity refusals, voice changes and decay counts. Add missing runner read and validation events, with native logging available to standalone clients.
 

@@ -28,12 +28,12 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
   describe 'assistant feedback spans' do
     it 'yields the stripped reply first, then complete nonempty clauses in the original spelling and order' do
       reply = "  El calendario me sirvió. ¿Y ayer?\r\n\n  役に立った。次は？  \n  C’était utile —  merci  "
-      spans = described_class::Grounding.each_assistant_span(text: reply, role: :assistant)
+      spans = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding.each_assistant_span(text: reply, role: :assistant)
       expect(spans.to_a).to eq([reply.strip, 'El calendario me sirvió.', '¿Y ayer?', '役に立った。', '次は？', 'C’était utile', 'merci'])
     end
 
     it 'normalizes only presentation changes without modifying either source' do
-      grounding = described_class::Grounding
+      grounding = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
       phrase = 'La lista de cañas del oboe me ayudó mucho.'
       comment = phrase.unicode_normalize(:nfd).chop.gsub(' ', "\u00a0 \t").freeze
       reply = "El informe está listo.\nUna nota. #{phrase}".freeze
@@ -49,7 +49,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
     end
 
     it 'preserves numbers, operators, units, accent differences and alternative readings' do
-      grounding = described_class::Grounding
+      grounding = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
       cases = [
         ['The result was 1.25 seconds.', 'The result was 1'], ['The result was 1.25 seconds.', '25 seconds'],
         ['Upgrade to v1.3.2.', 'Upgrade to v1'], ['Use 3–5 mL.', '5 mL'], ['Use 3 – 5 mL.', 'Use 3'],
@@ -125,7 +125,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
     end
 
     it 'lets the host stop on a complete match without accumulating the rest of the reply' do
-      found = described_class::Grounding.each_assistant_span(text: "One.\nTwo.\nThree.") do |span|
+      found = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding.each_assistant_span(text: "One.\nTwo.\nThree.") do |span|
         break span if span == 'Two.'
       end
       expect(found).to eq('Two.')
@@ -133,7 +133,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
 
     it 'skips empty, malformed and non-text replies' do
       [nil, 123, " \t\n ", "\xFF", 'Text.'.b].each do |reply|
-        expect(described_class::Grounding.each_assistant_span(text: reply).to_a).to be_empty
+        expect(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding.each_assistant_span(text: reply).to_a).to be_empty
       end
     end
   end

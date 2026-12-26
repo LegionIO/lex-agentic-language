@@ -43,7 +43,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'scope of
       target = goal.merge(verified_title: label)
       expect(request(text: text, rows: [need, target]).reviewed).to include(requested_goal_id: target[:id])
     end
-    matcher = described_class::ReferenceLinks
+    matcher = Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks
     expect(matcher.requested_title?(content: 'Mostre o relatório salvo.', title: 'Relatório salvo')).to be(false)
     expect(matcher.requested_title?(content: 'Muéstrame la lista anterior salvo la última página.', title: 'Lista')).to be(false)
   end
@@ -73,7 +73,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'scope of
 
   it 'withholds a malformed display request before comparing its normalized title' do
     [nil, false, 123, question.b, "Mostre o \xff salvo."].each do |text|
-      expect(described_class::ReferenceLinks.prepared_request?(text: text)).to be(false)
+      expect(Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks.prepared_request?(text: text)).to be(false)
     end
   end
 

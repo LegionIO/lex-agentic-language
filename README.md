@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.53
+**Version**: 0.1.54
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 Request budgets use compact JSON. Language requires `legion-json` 1.3.3
@@ -210,7 +210,8 @@ Legion::Extensions::Agentic::Language.unbind_dream_review!(handler: handler)
 ```
 
 Tick submits `Legion::Extensions::Agentic::Language::Runners::Dream.review`
-through local dispatch. The required `operation_id` is a 64-character lowercase
+through `Legion::Ingress.run` with `generate_task: true` and
+`check_subtask: false`. The required `operation_id` is a 64-character lowercase
 hexadecimal handle. Only this handle and the optional framework task ID reach
 the registered handler. After claiming the reservation, the host yields the
 local `narrator:`, `context:`, `selection:` and `commit:` callbacks and inputs.
@@ -224,6 +225,12 @@ When the current LegionIO task matches the runner, function and task ID,
 an obsolete reservation or a repeated journal returns `task.skipped`. An
 inactive host returns `task.cancelled`. These results carry a short `reason`
 and keep `success: false` so neither can start a success relationship.
+The framework records `task.completed` for every non-exception runner result
+before the host sees that returned Hash. A host that needs `task.skipped` or
+`task.cancelled` persisted in the task table must re-persist the returned
+status directly through its database path; both are terminal legion-data
+statuses, while the wire `TaskUpdate` vocabulary does not accept them.
+`check_subtask: false` prevents a completion check publication for this work.
 An elapsed lease, malformed input, a failed write or unusable narration still
 counts as a failure. Provider exceptions propagate to Runner.
 
@@ -757,7 +764,7 @@ A repeated assistant sentence alone cannot rate a goal as helpful or
 unhelpful. A separate comment or correction about the same work can
 still go through the regular review.
 
-For a verified, bounded reply, `PartnerInsights::Grounding.each_assistant_span(text: reply)`
+For a verified, bounded reply, `Legion::Extensions::Agentic::Language::PartnerInsights::Grounding.each_assistant_span(text: reply)`
 yields the entire reply first, then the nonempty clauses on each line.
 It also yields complete statements following a text label and balanced
 quotations on one line. A checklist line starting with `- [ ] ` also
@@ -769,9 +776,9 @@ The host can use these same spans for a scoped delivery receipt without
 reintroducing the earlier answer into the model request. The host verifies
 the source of the reply and controls receipt size and retention.
 
-Use `Grounding.echo_text(text:)` for local comparison. It normalizes
+Use `Legion::Extensions::Agentic::Language::PartnerInsights::Grounding.echo_text(text:)` for local comparison. It normalizes
 canonical Unicode composition, whitespace and a single final full stop.
-`Grounding.echo_match?(text:, comment:)` compares the complete comment
+`Legion::Extensions::Agentic::Language::PartnerInsights::Grounding.echo_match?(text:, comment:)` compares the complete comment
 with the reply and its intact spans. These comparisons preserve case,
 negation, units, signs, decimal marks, ranges and version numbers.
 They leave the original reply and the person's words unchanged.
@@ -809,7 +816,7 @@ original scoped objective with the complete subject. A condition, change
 request, separate instruction or conflicting goal is insufficient.
 
 A person can also name the complete title of a verified result. The host
-can use `PartnerInsights::ReferenceLinks.requested_title?(content:, title:)`
+can use `Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks.requested_title?(content:, title:)`
 to check wording. It must verify ownership, readiness and current source
 access before supplying `verified_title` on an eligible goal. A match alone
 grants no access.
@@ -896,7 +903,7 @@ The current human, prior records, complete candidates, instructions and schema
 take priority. Review may drop additional old exchanges to fit its own budget.
 With no eligible history the request keeps its original shape.
 Language requires `lex-agentic-defense` 0.1.14 or later. Its
-`EpistemicVigilance.conversation_revision` covers the Defense conversation
+`Legion::Extensions::Agentic::Defense::EpistemicVigilance.conversation_revision` covers the Defense conversation
 limits and Privatecore text policy. If that revision or Language partner
 settings change during a turn, the reader declines pending requests and
 discards outstanding results. A fresh reader screens the current human and

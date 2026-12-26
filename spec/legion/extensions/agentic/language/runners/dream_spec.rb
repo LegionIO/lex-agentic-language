@@ -24,7 +24,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::Runners::Dream do
     expect(language.mcp_tools?).to be(false)
     expect(definitions.keys).to eq([:review])
     expect(definitions[:review]).to include(remote_invocable: false, mcp_exposed: false,
-                                            inputs: { operation_id: { type: :string, required: true } })
+                                            inputs: { operation_id: { type: :string, required: true } },
+                                            outputs: { success: { type: :boolean }, status: { type: %i[symbol string] }, reason: { type: :symbol } })
   end
 
   it 'forwards only a validated opaque operation and the optional task ID and returns only completion' do
@@ -118,6 +119,10 @@ RSpec.describe Legion::Extensions::Agentic::Language::Runners::Dream do
       described_class.review(operation_id: id, task_id: 42)
     end
 
+    it 'keeps tracked receipts as canonical strings and standalone receipts as symbols' do
+      expect(tracked(success: false, status: :stale)[:status]).to be_a(String)
+      expect(described_class.review(operation_id: id)[:status]).to be_a(Symbol)
+    end
     it 'skips obsolete work and a repeated journal without claiming success or exposing its contents' do
       expect(tracked(success: false, status: :stale, details: 'body')).to eq(success: false, status: 'task.skipped', reason: :stale)
       expect(tracked(success: false, status: :skipped, reason: :repeated_dream, narrative: 'body'))

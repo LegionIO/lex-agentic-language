@@ -81,7 +81,10 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
        '¿Los registros recibidos menos los aceptados en la importación Kestrel alcanzan el mínimo de ٧ registros rechazados?'],
       ['The Kestrel import records are delayed. Is our latency budget met?',
        'Maximum latency of 7 milliseconds for the Kestrel import',
-       'Does the Kestrel import latency exceed the maximum of 7 seconds?']
+       'Does the Kestrel import latency exceed the maximum of 7 seconds?'],
+      ['The Kestrel import records are delayed. Is our latency budget met?',
+       'Maximum latency of 7.5 milliseconds for the Kestrel import',
+       'Does the Kestrel import latency exceed the maximum of 7.5 seconds?']
     ].each do |question, value, proposed|
       source = prior.merge(topic: 'Kestrel', value: value)
       proposal = draft.merge(evidence: question, check: proposed, ref: 'p1', countercheck: '')
@@ -106,6 +109,14 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
       expect(limited.review_request).to be_nil
       expect(limited.reviewed[:direction]).to include(check: check, countercheck: nil)
     end
+  end
+  it 'keeps a decimal measurement in the retained secondary check' do
+    question = 'How can I verify the OMP deployment with 7.5 reader records before release?'
+    secondary = 'Would the OMP deployment restore all 7.5 reader records after rollback?'
+    proposal = draft.merge(evidence: question, ref: 'p1', countercheck: secondary)
+    reader = interpret(content: question, prior: [prior], direction: proposal)
+    expect(reader.review_request.dig(:input, :candidates)).to contain_exactly(include(group: 'direction', proposal: { check: secondary }))
+    expect(reader.reviewed[:direction]).to eq(check: check, countercheck: nil, ref: prior[:id])
   end
 
   it 'rejects repetition, ungrounded premises, unrelated checks and instructions without losing a valid domain' do

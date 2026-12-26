@@ -38,7 +38,7 @@ module Legion
             end
 
             def requested_format(topic, proof)
-              terms = Contract::APPROACHES.select do |format|
+              terms = Legion::Extensions::Agentic::Language::PartnerInsights::Contract::APPROACHES.select do |format|
                 named_in?(format, topic.downcase(:fold)) && named_in?(format, proof.downcase(:fold))
               end
               terms.first if terms.one?
@@ -178,7 +178,7 @@ module Legion
 
               unless proposed.empty?
                 return false unless proposed.size == 1 && proposed.first.is_a?(Hash)
-                return false unless Contract::APPROACHES.include?(field(proposed.first, :format))
+                return false unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract::APPROACHES.include?(field(proposed.first, :format))
               end
 
               item[:deliverable_requirement] = proposed.first || quoted_product(item) || EMPTY_PRODUCT
@@ -342,8 +342,9 @@ module Legion
 
             # The same digits can belong to different references.
             def product_codes(text)
-              grammar = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
-              words = text.gsub(grammar::COMPACT_SCRIPT, ' ').scan(grammar::SUBJECT_WORD)
+              compact_script = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMPACT_SCRIPT
+              subject_word = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::SUBJECT_WORD
+              words = text.gsub(compact_script, ' ').scan(subject_word)
               words.select { |word| word.match?(/\p{L}/) && word.match?(/\p{N}/) }
             end
 
@@ -363,7 +364,7 @@ module Legion
               return false unless proposed_need?(item) && explicit_work?(item, limits)
 
               @qualified_work = true
-              return false unless Contract::APPROACHES.include?(proposed[:format])
+              return false unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract::APPROACHES.include?(proposed[:format])
               return false unless evidence?(proposed.merge(kind: 'question')) && !denied?(proposed[:evidence])
 
               criteria = current_criteria(proposed[:criteria], limits, complete: complete_criteria?(item))
@@ -413,9 +414,11 @@ module Legion
 
                 remaining = remaining.sub(quote, '')
               end
-              grammar = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
-              remaining.split(grammar::ASSISTANT_BREAK).all? do |clause|
-                !clause.match?(grammar::TERMS) || (challenge && clause.match?(grammar::QUESTIONS))
+              assistant_break = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::ASSISTANT_BREAK
+              terms = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::TERMS
+              questions = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUESTIONS
+              remaining.split(assistant_break).all? do |clause|
+                !clause.match?(terms) || (challenge && clause.match?(questions))
               end
             end
 
@@ -518,7 +521,8 @@ module Legion
               return false unless proof.sub(clause, '').match?(/\p{L}/) && statement.sub(proof, '').match?(/\p{L}/)
               return false unless @human.scan(clause).one? && clause.match?(/\p{L}/) && sufficient_words?(clause)
 
-              clause.scan(Grounding::QUANTITY) == statement.scan(Grounding::QUANTITY)
+              quantity = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUANTITY
+              clause.scan(quantity) == statement.scan(quantity)
             end
 
             def adjacent_request?(prior, citation, proof)
@@ -626,19 +630,20 @@ module Legion
 
               return unless evidence?(item.merge(kind: 'question'))
 
-              item if item[:evidence].match?(EvidenceRequirements::DOCUMENT)
+              item if item[:evidence].match?(Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::DOCUMENT)
             end
 
             def authorized_labels?(item)
               prior = reference(item[:ref])
               return false unless prior && prior[:source] == 'explicit' && prior[:kind] == item[:kind] && prior[:scope] == item[:scope]
 
-              names = item[:evidence].scan(EvidenceRequirements::DOCUMENT)
-              names == item[:cues] && @human.scan(EvidenceRequirements::DOCUMENT) == names
+              document = Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::DOCUMENT
+              names = item[:evidence].scan(document)
+              names == item[:cues] && @human.scan(document) == names
             end
 
             def source_statement(quote)
-              prefix = @human[0...@human.index(quote)].split(Grounding::CLAUSE_BREAK, -1).last
+              prefix = @human[0...@human.index(quote)].split(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::CLAUSE_BREAK, -1).last
               "#{prefix}#{quote}".strip
             end
 

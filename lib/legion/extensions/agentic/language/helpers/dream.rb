@@ -299,7 +299,10 @@ module Legion
 
                 [narrative, proposal.transform_values(&:freeze).freeze]
               rescue Legion::JSON::ParseError => e
-                handle_exception(e, level: :warn, operation: :parse_dream_inquiry)
+                # The parser copies the offending input into its message.
+                # Report the parse failure without retaining model text.
+                safe = StandardError.new("dream inquiry parse failure (#{e.class.name})")
+                handle_exception(safe, level: :warn, operation: :parse_dream_inquiry)
                 [nil, nil]
               end
 

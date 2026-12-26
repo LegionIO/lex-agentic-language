@@ -25,7 +25,7 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'task selection in ordinar
     expect(read(text: 'Can we ship? Actually, review this patch instead.')).to include(domain: 'code_review')
     expect(read(text: 'Review this patch. No, debug this bug instead.')).to include(domain: 'debugging')
     ['Debug this bug. Review this patch.', 'Review this patch and draft an email.',
-     'Review this patch. Actually, hold off.'].each do |text|
+     'Review this patch. Actually, hold off.', 'I prefer short answers. Review this patch. Actually, hold off.'].each do |text|
       expect(read(text: text)).to include(domain: 'general', task_source: :conflict)
     end
     expect(read(text: 'The release contained a bug. Could you look this over?')).to include(domain: 'general', task_source: :ambiguous)

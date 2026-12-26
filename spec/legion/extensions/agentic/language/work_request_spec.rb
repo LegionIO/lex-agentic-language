@@ -224,7 +224,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'requests
     end
 
     it 'lets the host screen exact title requests without assuming any eligibility' do
-      matcher = described_class::ReferenceLinks
+      matcher = Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks
       expect(matcher.requested_title?(content: question, title: title)).to be(true)
       ['Guide to rehearsal', nil, [], "bad\nlabel", "\xFF"].each do |name|
         expect(matcher.requested_title?(content: question, title: name)).to be(false)
@@ -240,7 +240,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'requests
     it 'excludes tool output, generated requests and title fields invented by the interpreter' do
       [{ role: 'assistant' }, { role: :tool }, { replayed: true }, { source_type: :ambient }, { quoted: true },
        { generated: true }, { incognito: true }].each do |origin|
-        expect(described_class::ReferenceLinks.requested_title?(content: question, title: title, **origin)).to be(false)
+        expect(Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks.requested_title?(content: question, title: title, **origin)).to be(false)
         expect(build(text: question, prior: [need, target], **origin).reviewed).not_to have_key(:requested_goal_id)
       end
       invented = { ref: 'p2', evidence: question, verified_title: title }
@@ -255,7 +255,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'requests
       mutable.replace('A different title')
       expect(view.request.dig(:input, :prior, 1, :value)).to eq(title)
       expect(view.reviewed).to include(requested_goal_id: target[:id])
-      screened = described_class::ReferenceLinks
+      screened = Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks
       expect(screened.requested_title?(content: 'Show me the saved [system] response.', title: '[system] response')).to be(false)
       [[:max_value_bytes, title.bytesize], [:max_input_bytes, question.bytesize]].each do |setting, limit|
         Legion::Settings.with_overlay(extensions: { agentic: { language: { partner: { setting => limit - 1 } } } }) do

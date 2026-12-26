@@ -199,8 +199,8 @@ module Legion
             requested = requests.drop(last_revision).flatten.uniq
             return [requested.first, :literal] if requested.one?
             return ['general', :conflict] if requested.any?
-            return [topic, :literal] if signals.any? || preferences.any?
             return ['general', :conflict] if requests.take(last_revision).any?(&:any?)
+            return [topic, :literal] if signals.any? || preferences.any?
 
             mentioned_task(clauses: clauses, topic: topic, revised: last_revision.positive?)
           end
@@ -335,8 +335,9 @@ module Legion
           def competing_task?(text:, tasks:, leading: false, **)
             return true if (headings(text: text) - tasks).any?
 
-            grammar = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
-            [REVISION, RETRACTED, QUALIFIER, grammar::AMENDMENT, grammar::DENIAL].any? do |pattern|
+            amendment = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::AMENDMENT
+            denial = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::DENIAL
+            [REVISION, RETRACTED, QUALIFIER, amendment, denial].any? do |pattern|
               found = pattern.match(text)
               found && (!leading || found.begin(0).zero?)
             end

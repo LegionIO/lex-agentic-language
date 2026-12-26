@@ -187,7 +187,7 @@ module Legion
                 return true if source == '' && source_revision?(item)
 
                 product = item[:deliverable_requirement]
-                return product.is_a?(Hash) && Contract::APPROACHES.include?(field(product, :format))
+                return product.is_a?(Hash) && Legion::Extensions::Agentic::Language::PartnerInsights::Contract::APPROACHES.include?(field(product, :format))
               end
               return false unless source.is_a?(String) && [Encoding::UTF_8, Encoding::US_ASCII].include?(source.encoding)
               return false unless source.bytesize <= limits[:max_topic_bytes] && source.valid_encoding?
@@ -315,7 +315,8 @@ module Legion
               return unless clause.include?(source) && clause.bytesize <= limits[:max_evidence_bytes]
 
               prose = clause.gsub(DOCUMENT, ' ')
-              return unless prose.split(Grounding::CLAUSE_BREAK).one? && !prose.match?(Legion::Extensions::Agentic::Language::PartnerReview::NEGATION)
+              clause_break = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::CLAUSE_BREAK
+              return unless prose.split(clause_break).one? && !prose.match?(Legion::Extensions::Agentic::Language::PartnerReview::NEGATION)
 
               requirement.merge!(source: source, evidence: clause)
             end
@@ -348,10 +349,12 @@ module Legion
               return false unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.safe_label?(text: text, max_bytes: limit)
               return false unless text == text.strip
 
-              lexical = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+              quoted = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUOTED
+              command = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMMAND
+              reported = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::REPORTED
               normalized = text.unicode_normalize(:nfkc)
-              !normalized.match?(%r{[/\\:;?!#]|(?:\A\.|\.\.)}) && !normalized.match?(lexical::QUOTED) &&
-                !normalized.match?(lexical::COMMAND) && !normalized.match?(lexical::REPORTED)
+              !normalized.match?(%r{[/\\:;?!#]|(?:\A\.|\.\.)}) && !normalized.match?(quoted) &&
+                !normalized.match?(command) && !normalized.match?(reported)
             end
 
             def grounded_sources?(requirement, limits)
@@ -502,7 +505,7 @@ module Legion
             # Match both the document set and the work independently before
             # reserving the normal review. This cannot assign either one.
             def documented_amendment?(prior)
-              return false if prior.empty? || @incomplete_prior || @human.match?(Grounding::QUESTIONS)
+              return false if prior.empty? || @incomplete_prior || @human.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUESTIONS)
 
               limits = Legion::Extensions::Agentic::Language.settings[:partner]
               names = @human.scan(DOCUMENT)
@@ -521,7 +524,7 @@ module Legion
             # path for a statement naming both its subject and its product.
             # The reader still needs exact evidence and an independent vote.
             def current_work_statement?(prior)
-              return false if @incomplete_prior || @human.match?(Grounding::QUESTIONS)
+              return false if @incomplete_prior || @human.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUESTIONS)
 
               matches = best_matches(prior, @human)
               return false unless matches.one?

@@ -896,8 +896,9 @@ module Legion
             return false unless [Encoding::UTF_8, Encoding::US_ASCII].include?(text.encoding) && text.valid_encoding? && text == text.strip
 
             minimum = Legion::Extensions::Agentic::Language.settings[:partner][:min_evidence_words]
-            grounding = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
-            return false unless text.match?(grounding::COMPACT_SCRIPT) || text.scan(grounding::TERMS).size >= minimum
+            compact_script = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMPACT_SCRIPT
+            terms = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::TERMS
+            return false unless text.match?(compact_script) || text.scan(terms).size >= minimum
 
             task.match?(/(?<![\p{L}\p{M}\p{N}])#{Regexp.escape(text)}(?![\p{L}\p{M}\p{N}])/)
           end
@@ -978,18 +979,19 @@ module Legion
           end
 
           def product_quote?(product, proof)
-            grammar = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding
+            assistant_break = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::ASSISTANT_BREAK
+            compact_script = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMPACT_SCRIPT
+            terms = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::TERMS
             limits = Legion::Extensions::Agentic::Language.settings[:partner]
-            if (product == proof) && !(proof.bytesize <= limits[:max_clause_bytes] && proof.lines.one? && proof.split(grammar::ASSISTANT_BREAK).one?)
+            if (product == proof) && !(proof.bytesize <= limits[:max_clause_bytes] && proof.lines.one? && proof.split(assistant_break).one?)
               # An exact short instruction can be the smallest useful quote.
               # A whole paragraph or multiple requests cannot count as one.
               return false
             end
 
-            # A phrase in a script without word separators can have
-            # letters from the same sentence on both sides.
-            return proof.scan(/\p{L}/).size >= limits[:min_evidence_words] if proof.match?(grammar::COMPACT_SCRIPT)
-            return proof.scan(grammar::TERMS).size >= limits[:min_evidence_words] if product == proof
+            # A phrase in a script without word separators can have letters from the same sentence on both sides.
+            return proof.scan(/\p{L}/).size >= limits[:min_evidence_words] if proof.match?(compact_script)
+            return proof.scan(terms).size >= limits[:min_evidence_words] if product == proof
 
             occurrence_quote?(proof, product)
           end

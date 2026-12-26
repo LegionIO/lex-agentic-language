@@ -106,16 +106,19 @@ module Legion
           # a statement comparing one exact known quantity with another for
           # the ordinary current-turn check. This cannot authorize an edit.
           def quantity_contrast?
-            return false if @references.empty? || @incomplete_prior || !@human.match?(Grounding::QUANTITY)
+            quantity = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUANTITY
+            return false if @references.empty? || @incomplete_prior || !@human.match?(quantity)
 
+            assistant_break = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::ASSISTANT_BREAK
+            questions = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUESTIONS
             @human.each_line.any? do |line|
-              line.split(Grounding::ASSISTANT_BREAK).any? { |clause| !clause.match?(Grounding::QUESTIONS) && contrasts_value?(clause) }
+              line.split(assistant_break).any? { |clause| !clause.match?(questions) && contrasts_value?(clause) }
             end
           end
           private :quantity_contrast?
 
           def contrasts_value?(clause, target: nil)
-            quantities = clause.scan(Grounding::QUANTITY)
+            quantities = clause.scan(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUANTITY)
             return false if quantities.empty? || quantities.size.odd?
 
             first, second = quantities.each_slice(quantities.size / 2).to_a
@@ -123,7 +126,7 @@ module Legion
 
             # Names outside the comparison establish the subject. A unit
             # repeated between two figures is not a second subject cue.
-            fragments = clause.split(Grounding::QUANTITY, -1)
+            fragments = clause.split(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUANTITY, -1)
             text = [fragments.first, fragments.last].join(' ')
             return false unless text.match?(/\p{L}/)
 
@@ -134,7 +137,7 @@ module Legion
             previous = matches.first
             return false if target && target != previous
             return false unless current_condition_target?(previous) && previous[:source] == 'explicit'
-            return false unless [first, second].include?(previous[:value].scan(Grounding::QUANTITY))
+            return false unless [first, second].include?(previous[:value].scan(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUANTITY))
 
             quantity_subject?(previous, text, fragments.last)
           end
@@ -158,13 +161,26 @@ module Legion
             return true if @clarification || work_requested?
 
             text = @human.unicode_normalize(:nfkc).downcase.tr('’', "'").squeeze(' ').strip
-            signals = Legion::Extensions::Agentic::Language::PartnerSignals
-            return true if text.match?(DENIAL) || text.match?(WITHDRAWN) || text.match?(AMENDMENT)
-            return true if text.match?(signals::RETRACTED)
+            denied = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::DENIAL
+            withdrawn = Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks::WITHDRAWN
+            amendment = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::AMENDMENT
+            retracted = Legion::Extensions::Agentic::Language::PartnerSignals::RETRACTED
+            return true if text.match?(denied) || text.match?(withdrawn) || text.match?(amendment) || text.match?(retracted)
 
-            controls = [signals::REVISION, signals::REVOKE, signals::REJECT, signals::RENEW, signals::RESOLVED]
-            controls.push(signals::CHOICE, signals::DECLINED, signals::HELPFUL, signals::UNHELPFUL) if @previous || @references.any?
-            text.split(CLAUSE_BREAK).any? do |part|
+            controls = [
+              Legion::Extensions::Agentic::Language::PartnerSignals::REVISION,
+              Legion::Extensions::Agentic::Language::PartnerSignals::REVOKE,
+              Legion::Extensions::Agentic::Language::PartnerSignals::REJECT,
+              Legion::Extensions::Agentic::Language::PartnerSignals::RENEW,
+              Legion::Extensions::Agentic::Language::PartnerSignals::RESOLVED
+            ]
+            if @previous || @references.any?
+              controls.push(Legion::Extensions::Agentic::Language::PartnerSignals::CHOICE,
+                            Legion::Extensions::Agentic::Language::PartnerSignals::DECLINED,
+                            Legion::Extensions::Agentic::Language::PartnerSignals::HELPFUL,
+                            Legion::Extensions::Agentic::Language::PartnerSignals::UNHELPFUL)
+            end
+            text.split(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::CLAUSE_BREAK).any? do |part|
               clause = part.strip.sub(/[.!?。！？؟]\z/, '')
               controls.any? { |pattern| clause.match?(pattern) }
             end
@@ -178,11 +194,14 @@ module Legion
             prior = @references.map { |ref, row| row.except(:id).merge(ref: ref) }
             input = { human: @human, domain: @hint || 'general', prior: prior, previous_response: @previous, project_context: @project_context }
             input[:clarification] = @clarification.dup if @clarification
-            options = { clarification: @clarification, quoted_checklists: @quoted_checklists }
             arguments = {
-              system: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.system(prior: prior, **options),
+              system: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.system(
+                prior: prior, clarification: @clarification, quoted_checklists: @quoted_checklists
+              ),
               input:  input,
-              schema: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.schema(**options)
+              schema: Legion::Extensions::Agentic::Language::PartnerInsights::Contract.schema(
+                clarification: @clarification, quoted_checklists: @quoted_checklists
+              )
             }
             bytes = @recent ? @recent.attach!(request: arguments, limits: limits) : json_dump(arguments).bytesize
             @request_fits = bytes <= limits[:max_request_bytes]
@@ -277,8 +296,10 @@ module Legion
             row = turn[:signals].first
             return unless row.values_at(:kind, :scope, :domain) == ['question', 'turn', turn[:domain]]
 
-            spans = @human.each_line.flat_map { |line| line.split(ASSISTANT_BREAK) }
-            questions = spans.map(&:strip).grep(QUESTIONS)
+            assistant_break = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::ASSISTANT_BREAK
+            marks = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUESTIONS
+            spans = @human.each_line.flat_map { |line| line.split(assistant_break) }
+            questions = spans.map(&:strip).grep(marks)
             row if questions == [@evidence.fetch(row)]
           end
 
@@ -290,10 +311,12 @@ module Legion
             return bytes if @clarification
 
             contract = Legion::Extensions::Agentic::Language::PartnerInsights::Contract
+            work_request_prompt = Legion::Extensions::Agentic::Language::PartnerInsights::Contract::WORK_REQUEST
+            direction_prompt = Legion::Extensions::Agentic::Language::PartnerInsights::Contract::DIRECTION
             field, spec, prompt = if work_requested?
-                                    [:work_request, contract.work_request, contract::WORK_REQUEST]
+                                    [:work_request, contract.work_request, work_request_prompt]
                                   else
-                                    [:direction, contract.direction, contract::DIRECTION]
+                                    [:direction, contract.direction, direction_prompt]
                                   end
             schema = request[:schema]
             extended = schema.merge(properties: schema[:properties].merge(field => spec))
@@ -314,10 +337,11 @@ module Legion
           def offer_objective_recall!(request:, bytes:, limit:, **)
             return bytes unless objective_recall_candidate?
 
-            contract = Legion::Extensions::Agentic::Language::PartnerInsights::Contract
             schema = request[:schema]
-            expanded = schema.merge(properties: schema[:properties].merge(work_request: contract.work_request))
-            proposal = request.merge(system: request[:system] + contract::WORK_REQUEST, schema: expanded)
+            work_request_prompt = Legion::Extensions::Agentic::Language::PartnerInsights::Contract::WORK_REQUEST
+            work_request = Legion::Extensions::Agentic::Language::PartnerInsights::Contract.work_request
+            expanded = schema.merge(properties: schema[:properties].merge(work_request: work_request))
+            proposal = request.merge(system: request[:system] + work_request_prompt, schema: expanded)
             total = json_dump(proposal).bytesize
             return bytes if total > limit
 

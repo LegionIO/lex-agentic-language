@@ -10,7 +10,6 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'recent d
   let(:neutral) { { domain: 'release_review', topic: '', cues: [], relevant_ids: [], preferences: [], signals: [], concepts: [] } }
   let(:turns) { pair(question, rollback) }
 
-  def pair(user, reply)
     [{ role: :user, content: user }, { role: :assistant, content: reply }]
   end
 
@@ -18,7 +17,6 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'recent d
     described_class.new(content: content, recent_turns: recent_turns, project_context: true, **)
   end
 
-  def signal(focus:, evidence: human)
     { kind: 'preference', domain: 'release_review', scope: 'project', focus: focus, alternative: '', evidence: evidence }
   end
 

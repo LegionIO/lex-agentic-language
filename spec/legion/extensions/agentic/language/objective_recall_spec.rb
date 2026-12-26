@@ -26,7 +26,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'reviewed
     reader.reviewed(result: { checks: review[:input][:candidates].map { |row| { ref: row[:ref], supported: supported } } })
   end
 
-  it 'offers the exact V57 request without replacing direction and requires independent approval' do
+  it 'offers the Italian saved-work request without replacing direction and requires independent approval' do
     reader = reader_for
     expect(reader.requires_current_reply?).to be(false)
     expect(reader.request[:schema][:properties]).to include(:direction, :work_request)
