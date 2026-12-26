@@ -289,6 +289,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
     end
     let(:signal) { { kind: 'question', domain: 'general', focus: 'verification', alternative: '', scope: 'turn', evidence: ask } }
 
+    private
+
     def inspect_check(test: primary, ref: 'p1', claims: [claim], context: [linked], dialogue: current, observed: statement, signals: [signal])
       proposal = { check: test, countercheck: '', ref: ref, evidence: observed }
       interpret(content: dialogue, direction: proposal, prior: context, proposals: turn.merge(concepts: claims, signals: signals))
@@ -508,6 +510,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
     let(:signal) do
       { kind: 'question', domain: 'general', focus: 'verification', alternative: '', scope: 'turn', evidence: 'Which recovery receipts should I verify?' }
     end
+
+    private
 
     def ballot(check, content: body, evidence: concern, ref: '', prior: [], aliases: [], other: '')
       view = interpret(content: content, prior: prior, direction: { check: check, countercheck: other, evidence: evidence, ref: ref },

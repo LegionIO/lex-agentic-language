@@ -22,6 +22,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'standing
     { id: 'a' * 64, kind: 'preference', topic: 'pack weight', scope: 'standing', source: 'explicit', value: 'Backpacking pack weight maximum 12 kilograms' }
   end
 
+  private
+
   def read(item, content: human, prior: [], **)
     view = described_class.new(content: content, prior: prior, **)
     view.interpret(result: base.merge(concepts: [item]))
@@ -123,6 +125,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'standing
     end
     let(:new_limit) { prior[:value].sub('máximo 7', 'máximo 3') }
     let(:subject_name) { prior[:topic] }
+
+    private
 
     def change(name, history: [prior], **)
       text = "En cada #{name}, necesito que el lector rechace como máximo 3 de cada 1000 tarjetas del lote de entrada."

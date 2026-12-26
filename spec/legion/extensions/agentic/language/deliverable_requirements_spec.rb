@@ -22,6 +22,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'need-spe
   let(:empty) { { format: 'none', criteria: [], evidence: '' } }
   let(:proposal) { { topic: '', domain: 'general', relevant_ids: [], cues: [], signals: [], preferences: [], concepts: [] } }
 
+  private
+
   def inspect_work(entry = claim, content: text, **context)
     reader = described_class.new(content: content, **context)
     reader.interpret(result: proposal.merge(concepts: [entry]))
@@ -155,6 +157,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'need-spe
       let(:marked) { citations.merge(coverage: 'quoted_each_item', evidence: statement) }
       let(:product) { entry.merge(evidence_requirement: marked, deliverable_requirement: [condition]) }
 
+      private
+
       def check_request(proposed = product, **)
         inspect_work(proposed, content: message, quoted_checklists: true, **)
       end
@@ -168,6 +172,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'need-spe
           claim.merge(evidence_requirement: marked.merge(evidence: span), review_requirement: review,
                       deliverable_requirement: [condition.merge(criteria: conditions)])
         end
+
+        private
 
         def ballot(view)
           ref = view.review_request.dig(:input, :coverage_ref)
@@ -651,6 +657,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'need-spe
       correction.merge(ref: 'p1', evidence: review_text,
                        review_requirement: review.merge(claim: 'a restart guarantees exactly one dispatch', evidence: review_text))
     end
+
+    private
 
     def split_work(prior: [shipment, manual], changes: [source_edit, review_edit], human: content)
       view = described_class.new(content: human, prior: prior)

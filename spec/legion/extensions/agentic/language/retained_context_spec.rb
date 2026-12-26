@@ -25,6 +25,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'facts ne
     reader
   end
 
+  private
+
   def decide(reader, supported:)
     review = reader.review_request
     expect(review[:system]).to include('whole human turn', 'generic placeholders')

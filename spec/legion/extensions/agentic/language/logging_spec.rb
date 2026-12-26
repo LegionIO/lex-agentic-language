@@ -19,6 +19,8 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'decision logging' do
     end
   end
 
+  private
+
   def messages(level)
     events.select { |severity, _| severity == level }.map { |_, message| message }
   end

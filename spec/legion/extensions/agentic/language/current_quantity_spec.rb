@@ -15,6 +15,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'timing o
     rule.merge(topic: 'prueba de reversión Kestrel', value: 'El lector anterior rechace como máximo 7 de cada 1000 registros de la cola')
   end
 
+  private
+
   def immediate?(text, prior: [rule], **)
     described_class.new(content: text, prior: prior, **).requires_current_reply?
   end

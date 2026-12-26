@@ -10,18 +10,22 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'recent d
   let(:neutral) { { domain: 'release_review', topic: '', cues: [], relevant_ids: [], preferences: [], signals: [], concepts: [] } }
   let(:turns) { pair(question, rollback) }
 
-    [{ role: :user, content: user }, { role: :assistant, content: reply }]
-  end
-
   def reader(content: human, recent_turns: turns, **)
     described_class.new(content: content, recent_turns: recent_turns, project_context: true, **)
   end
 
-    { kind: 'preference', domain: 'release_review', scope: 'project', focus: focus, alternative: '', evidence: evidence }
-  end
-
   def limits(**values, &)
     Legion::Settings.with_overlay({ extensions: { agentic: { language: { partner: values } } } }, &)
+  end
+
+  private
+
+  def pair(user, reply)
+    [{ role: :user, content: user }, { role: :assistant, content: reply }]
+  end
+
+  def signal(focus:, evidence: human)
+    { kind: 'preference', domain: 'release_review', scope: 'project', focus: focus, alternative: '', evidence: evidence }
   end
 
   def requests(rows, proposal: neutral.merge(signals: [signal(focus: 'upgrade')]), content: human)
@@ -230,6 +234,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'recent d
           'El lector actualizado también distingue los nuevos campos y omite los opcionales.'
       end.join("\n")
     end
+
+    private
 
     def essential_bytes(rows)
       full = reader(recent_turns: rows).request

@@ -169,6 +169,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'evidence
   context 'when the proposed source lists document names but omits their references' do
     let(:labels) { %w[stage-setup.md sécurité.md] }
 
+    private
+
     def requested(sources:, proposed: labels.join(', '), references: [])
       proof = "Document each rehearsal check using #{sources}."
       qualification = { source: proposed, scope: 'work', references: references, evidence: proof }

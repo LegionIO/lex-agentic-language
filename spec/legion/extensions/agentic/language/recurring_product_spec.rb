@@ -30,6 +30,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'reviewin
     reader
   end
 
+  private
+
   def vote(view, timing: 'repeated_events', witness: occasion, coverage: 'each_item', supported: true)
     rows = view.review_request.fetch(:input).fetch(:candidates)
     { checks: rows.map { |row| { ref: row.fetch(:ref), supported: supported } },

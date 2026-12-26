@@ -538,7 +538,9 @@ module Legion
 
               format = item[:approach]
               quote = item[:evidence]
-              return unless Contract::APPROACHES.include?(format) && evidence?(item.merge(kind: 'question'))
+              unless Legion::Extensions::Agentic::Language::PartnerInsights::Contract::APPROACHES.include?(format) && evidence?(item.merge(kind: 'question'))
+                return
+              end
               return unless named_in?(format, quote.downcase(:fold))
 
               item[:deliverable_requirement] = { format: format, criteria: [], evidence: quote }

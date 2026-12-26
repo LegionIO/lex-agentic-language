@@ -25,6 +25,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'a single
     reader
   end
 
+  private
+
   def ballot(reader, evidence: witness, supported: true, **decisions)
     rows = reader.review_request.fetch(:input).fetch(:candidates)
     checks = rows.map { |row| { ref: row.fetch(:ref), supported: row[:group] == 'concepts' ? supported : true } }

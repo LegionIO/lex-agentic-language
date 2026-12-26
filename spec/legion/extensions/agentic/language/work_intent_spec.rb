@@ -31,6 +31,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'a disput
     reader
   end
 
+  private
+
   def vote(reader, approve: true, guide: false, **choices)
     targets = reader.review_request.dig(:input, :candidates)
     checks = targets.map { |row| { ref: row.fetch(:ref), supported: row[:group] == 'concepts' ? approve : guide } }
