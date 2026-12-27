@@ -1022,6 +1022,8 @@ gem 'lex-agentic-language'
 
 ## Development
 
+Pull request tests and dependency audits use the same pinned companion revisions. The Legion LLM 0.16.110 companion uses bounded PDF extraction without the pdf-reader dependency. Published Language runtime requirements remain in the gemspec.
+
 ```bash
 bundle install
 mkdir -p tmp

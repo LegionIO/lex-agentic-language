@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.55] - 2026-12-27
+
+### Changed
+- Test and audit the same Legion LLM 0.16.110 companion, whose bounded PDF extraction no longer depends on pdf-reader. Preserve the Language runtime dependency range and interpretation contracts.
+
 ## [0.1.54] - 2026-12-26
 
 ### Fixed
