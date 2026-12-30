@@ -28,38 +28,16 @@ module Legion
             NOT_PREPARED = Object.new.freeze
 
             class << self
-              def collect(tick_results:, evidence:, **)
-                limits = settings[:narrator]
-                Legion::Extensions::Agentic::Language.validate_narrator!(narrator: limits)
-                return {} unless tick_results.is_a?(Hash) && evidence.is_a?(Hash)
-
-                agenda = completed(result: tick_results[:agenda_formation])
-                conflict = completed(result: tick_results[:contradiction_resolution])
-                questions = Array(agenda[:agenda]).grep(Hash).filter_map { |row| row[:summary] || row[:question] || row[:topic] }
-                conflicts = Array(conflict[:conflicts]).grep(Hash).filter_map { |row| row[:description] }
-                data = { questions: questions, conflicts: conflicts }.merge(evidence)
-                screening = { max_bytes: limits[:dream_item_bytes] }.compact
-                FIELDS.each_with_object({}) do |key, result|
-                  items = Array(data[key]).lazy.filter_map do |text|
-                    next unless text.is_a?(String)
-
-                    if key == :tool_observations
-                      next unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_result?(text: text, **screening)
-                    else
-                      next unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: text, **screening)
-                    end
-
-                    text.strip if text.match?(/\p{L}/)
-                  end.uniq.take(limits[:dream_item_limit]).to_a
-                  result[key] = items unless items.empty?
-                end
+              def collect(tick_results:, evidence:, source_occurrences: nil, **)
+                current, = collect_with_sources(tick_results: tick_results, evidence: evidence, source_occurrences: source_occurrences)
+                current
               end
 
               # Reproduce the exact current fields used for the journal digests
               # without consulting history, generating prose or recording it.
-              def project(tick_results:, evidence:, **)
-                _, data = pack(tick_results: tick_results, evidence: evidence)
-                data.fetch(:current)
+              def project(tick_results:, evidence:, source_occurrences: nil, include_sources: false, **)
+                _, data, sources = pack(tick_results: tick_results, evidence: evidence, source_occurrences: source_occurrences)
+                include_sources ? { current: data.fetch(:current), source_occurrences: sources } : data.fetch(:current)
               end
 
               # The owner rechecks the same live admission rules before showing
@@ -84,12 +62,12 @@ module Legion
                 inquiry.values.map { |text| words(text: text) }.uniq.size == inquiry.size
               end
 
-              def narrate(tick_results:, evidence:, journal:, scope:, prior_fingerprints: nil, prior_narrations: nil,
-                          prepared_narrative: NOT_PREPARED, **context, &)
+              def narrate(tick_results:, evidence:, journal:, scope:, prior_fingerprints: nil, prior_narrations: nil, # rubocop:disable Metrics/ParameterLists
+                          prepared_narrative: NOT_PREPARED, source_occurrences: nil, **context, &)
                 prepared = !prepared_narrative.equal?(NOT_PREPARED)
                 return { success: false, status: :skipped, reason: :invalid_journal_context } if prepared && scope
 
-                current, data = pack(tick_results: tick_results, evidence: evidence)
+                current, data, _sources = pack(tick_results: tick_results, evidence: evidence, source_occurrences: source_occurrences)
                 if data[:current].empty?
                   reason = current.empty? ? :no_dream_content : :dream_budget
                   log.debug { "action=dream_narration status=skipped reason=#{reason} screened_fields=#{current.size}" }
@@ -122,6 +100,64 @@ module Legion
               end
 
               private
+
+              def collect_with_sources(tick_results:, evidence:, source_occurrences: nil, **)
+                limits = settings[:narrator]
+                Legion::Extensions::Agentic::Language.validate_narrator!(narrator: limits)
+                return [{}, {}] unless tick_results.is_a?(Hash) && evidence.is_a?(Hash)
+
+                data = dream_fields(tick_results: tick_results, evidence: evidence)
+                screening = { max_bytes: limits[:dream_item_bytes] }.compact
+                records = source_occurrences.is_a?(Array) ? source_occurrences.grep(Hash) : []
+                sources = {}
+                current = FIELDS.each_with_object({}) do |key, result|
+                  items = Array(data[key]).filter_map do |text|
+                    stripped = screened_item(text: text, field: key, screening: screening)
+                    next unless stripped
+
+                    if evidence.key?(key)
+                      origins = occurrence_origins(records: records, field: key, text: text)
+                      sources[[key, stripped]] = sources.fetch([key, stripped], []) | origins
+                    end
+                    stripped
+                  end.uniq.take(limits[:dream_item_limit])
+                  result[key] = items unless items.empty?
+                end
+                [current, sources]
+              end
+
+              def dream_fields(tick_results:, evidence:, **)
+                agenda = completed(result: tick_results[:agenda_formation])
+                conflict = completed(result: tick_results[:contradiction_resolution])
+                questions = Array(agenda[:agenda]).grep(Hash).filter_map { |row| row[:summary] || row[:question] || row[:topic] }
+                conflicts = Array(conflict[:conflicts]).grep(Hash).filter_map { |row| row[:description] }
+                { questions: questions, conflicts: conflicts }.merge(evidence)
+              end
+
+              def screened_item(text:, field:, screening:, **)
+                return unless text.is_a?(String)
+
+                eligible = if field == :tool_observations
+                             Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_result?(text: text, **screening)
+                           else
+                             Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: text, **screening)
+                           end
+                text.strip if eligible && text.match?(/\p{L}/)
+              end
+
+              def occurrence_origins(records:, field:, text:, **)
+                records.select { |row| row[:field] == field && row[:text] == text && row[:origins].is_a?(Array) }
+                       .flat_map { |row| row[:origins] }.grep(Hash).select { |origin| origin.keys.all?(Symbol) }.uniq
+              end
+
+              def retained_sources(current:, sources:, **)
+                current.flat_map do |field, items|
+                  items.filter_map do |text|
+                    origins = sources[[field, text]]
+                    { field: field, text: text, origins: origins } if origins && !origins.empty?
+                  end
+                end
+              end
 
               # The cue never adds material to the prompt. Both the raw and
               # final projections must designate exactly the same hypothesis.
@@ -221,10 +257,12 @@ module Legion
               # Budget encoded JSON, retaining whole statements in any script.
               # Keep screened fields separate so a budget omission never
               # looks like a category removed from the authorized evidence.
-              def pack(tick_results:, evidence:, **)
-                current = collect(tick_results: tick_results, evidence: evidence)
+              def pack(tick_results:, evidence:, source_occurrences: nil, **)
+                current, sources = collect_with_sources(tick_results: tick_results, evidence: evidence, source_occurrences: source_occurrences)
                 budget = settings[:narrator][:dream_prompt_bytes]
-                return [current, { current: current, previous_narrations: [] }] if current.empty? || budget.nil?
+                if current.empty? || budget.nil?
+                  return [current, { current: current, previous_narrations: [] }, retained_sources(current: current, sources: sources)]
+                end
 
                 data = { current: {}, previous_narrations: [] }
                 current.values.map(&:length).max.times do |index|
@@ -237,7 +275,7 @@ module Legion
                     data[:current].delete(field) if values.empty?
                   end
                 end
-                [current, data]
+                [current, data, retained_sources(current: data[:current], sources: sources)]
               end
 
               def compose(data:, thought:, changes:, history:, budget:, **)

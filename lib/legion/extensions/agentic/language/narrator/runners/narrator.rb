@@ -16,14 +16,15 @@ module Legion
               include Legion::Logging::Helper
               extend self
 
-              def narrate(tick_results: {}, cognitive_state: {}, identity: nil, dream_scope: nil, prior_fingerprints: nil, prior_narrations: nil,
+              def narrate(tick_results: {}, cognitive_state: {}, identity: nil, dream_scope: nil, # rubocop:disable Metrics/ParameterLists
+                          prior_fingerprints: nil, prior_narrations: nil, source_occurrences: nil,
                           prepared_narrative: Legion::Extensions::Agentic::Language::Helpers::Dream::NOT_PREPARED, **, &)
                 scope = journal_scope(identity: identity, dream_scope: dream_scope)
                 if cognitive_state[:source] == :dream && cognitive_state.key?(:evidence)
                   return Legion::Extensions::Agentic::Language::Helpers::Dream.narrate(
                     journal: journal, scope: scope, tick_results: tick_results, evidence: cognitive_state[:evidence],
                     prior_fingerprints: prior_fingerprints, prior_narrations: prior_narrations, prepared_narrative: prepared_narrative,
-                    inquiry: cognitive_state[:inquiry], &
+                    inquiry: cognitive_state[:inquiry], source_occurrences: source_occurrences, &
                   )
                 end
                 unless prepared_narrative.equal?(Legion::Extensions::Agentic::Language::Helpers::Dream::NOT_PREPARED)

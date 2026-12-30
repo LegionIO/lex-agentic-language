@@ -29,6 +29,7 @@ module Legion
           SCHEMA_FIELDS = %i[domain topic cues relevant_ids preferences signals concepts].freeze
           CONCEPT_FIELDS = %i[kind action scope topic value ref cues source confidence evidence].freeze
           PRIOR_FIELDS = %i[id kind scope topic value].freeze
+          HUMAN_QUOTES = { '"' => '"', "'" => "'", '“' => '”', '„' => '“', '«' => '»', '「' => '」', '『' => '』', '‘' => '’', '`' => '`' }.freeze
 
           # Both stages consume text screened under the same conversation limits.
           def self.settings_revision(limits:, question: nil, **)
@@ -52,22 +53,14 @@ module Legion
             # Track changes through review without keeping a second configuration.
             @question_supplied = clarification.is_a?(Hash) && !field(clarification, :question).nil?
             @settings_revision = self.class.settings_revision(limits: limits, question: @question_supplied)
-            unless Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: content, max_bytes: limits[:max_input_bytes])
-              reason = content.bytesize > limits[:max_input_bytes] ? :input_budget : :screened_input
-              log.debug { "action=partner_interpretation status=skipped reason=#{reason} human_bytes=#{content.bytesize}" }
-              return
-            end
-            unless direct_prose?(content)
-              log.debug 'action=partner_interpretation status=skipped reason=indirect_prose'
-              return
-            end
             unless [true, false].include?(project_context)
               log.debug 'action=partner_interpretation status=skipped reason=invalid_project_context'
               return
             end
 
+            return unless prepare_human(content: content, limits: limits)
+
             @project_context = project_context
-            @human = content.dup.freeze
             prepare_host_context(provenance: provenance)
             @reference_cues = {}
             prepare_vocabulary
@@ -78,6 +71,130 @@ module Legion
             match_requested_titles(prior, limits)
             prepare_dialogue(recent_turns, previous_response, limits) unless @clarification
           end
+
+          def prepare_human(content:, limits:, **)
+            unless content.valid_encoding? && content.bytesize <= limits[:max_input_bytes]
+              log.debug { "action=partner_interpretation status=skipped reason=input_budget human_bytes=#{content.bytesize}" }
+              return false
+            end
+            @original_human = content.dup.freeze
+            whole = Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: content, max_bytes: limits[:max_input_bytes]) &&
+                    direct_prose?(content)
+            clauses = if whole
+                        spans = []
+                        each_human_clause(content: @original_human, limit: content.length) { |span, _| spans << span }
+                        spans
+                      else
+                        admitted_clauses(content: @original_human, limits: limits)
+                      end
+            @admitted_clauses = clauses.map(&:freeze).freeze
+            if @admitted_clauses.empty?
+              log.debug 'action=partner_interpretation status=skipped reason=screened_input'
+              return false
+            end
+            @human = whole ? @original_human : @admitted_clauses.map { |clause| clause[:text] }.join(' ').freeze
+            true
+          end
+          private :prepare_human
+
+          # Keep original offsets. A report or rejected command owns the rest
+          # of its paragraph; an open enclosure owns the rest of the turn.
+          def admitted_clauses(content:, limits:, **)
+            admitted = []
+            tainted = false
+            each_human_clause(content: content) do |span, paragraph|
+              tainted = false if paragraph
+              text = span[:text]
+              eligible = Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: text, max_bytes: limits[:max_input_bytes])
+              direct = direct_prose?(text)
+              tainted ||= text.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::SOURCE_REPORT) ||
+                          text.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::REPORTED) ||
+                          (!eligible && text.strip.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMMAND))
+              admitted << span if !tainted && eligible && direct
+            end
+            admitted
+          end
+          private :admitted_clauses
+
+          def each_human_clause(content:, limit: 64, **)
+            index = 0
+            start = 0
+            count = 0
+            closing = nil
+            paragraph = true
+            while index < content.length && count < limit
+              enclosure = human_enclosure(content: content, index: index, closing: closing)
+              if enclosure
+                closing = enclosure[:closing]
+                index += enclosure[:advance]
+                next
+              end
+              if (boundary = human_delimiter(content: content, index: index))
+                span = human_span(content: content, start: start, finish: boundary[:finish])
+                yield(span, paragraph) if span
+                count += 1 if span
+                paragraph = boundary[:paragraph] || (paragraph && span.nil?)
+                index += boundary[:advance]
+                start = index
+                next
+              end
+              index += 1
+            end
+            return if closing || count >= limit
+
+            span = human_span(content: content, start: start, finish: index)
+            yield(span, paragraph) if span
+          end
+          private :each_human_clause
+
+          def human_enclosure(content:, index:, closing:, **)
+            apostrophe = human_apostrophe?(content: content, index: index)
+            if closing
+              return { closing: nil, advance: closing.length } if content[index, closing.length] == closing && !apostrophe
+
+              return { closing: closing, advance: 1 }
+            end
+            token = content[index, 3]
+            return { closing: token, advance: 3 } if ['```', '~~~'].include?(token)
+            return if apostrophe
+
+            char = content[index]
+            return unless HUMAN_QUOTES.key?(char) || HUMAN_QUOTES.value?(char)
+
+            { closing: HUMAN_QUOTES.fetch(char, char), advance: 1 }
+          end
+          private :human_enclosure
+
+          def human_apostrophe?(content:, index:, **)
+            index.positive? && ["'", '’'].include?(content[index]) &&
+              content[index - 1].match?(/[\p{L}\p{M}]/) && content[index + 1]&.match?(/[\p{L}\p{M}]/)
+          end
+          private :human_apostrophe?
+
+          def human_delimiter(content:, index:, **)
+            char = content[index]
+            blank = /\A\r?\n[\t ]*\r?\n/.match(content[index..]) if ["\n", "\r"].include?(char)
+            return { finish: index, advance: blank[0].length, paragraph: true } if blank
+
+            terminal = char.match?(/[!?;。！？؟؛；]/) ||
+                       (char == '.' && (index + 1 == content.length || content[index + 1].match?(/[[:space:]]/)))
+            return { finish: index + 1, advance: 1, paragraph: false } if terminal
+
+            return unless char.match?(/[—–]/) && index.positive? && content[index - 1].match?(/[[:space:]]/)
+            return unless content[(index + 1)..]&.match?(/\A[[:space:]]+\p{L}/)
+
+            { finish: index, advance: 1, paragraph: false }
+          end
+          private :human_delimiter
+
+          def human_span(content:, start:, finish:, **)
+            raw = content[start...finish]
+            text = raw.strip
+            return if text.empty?
+
+            { text: text.freeze, start: start + raw.index(/\S/), length: text.length }
+          end
+          private :human_span
 
           # Only the host can announce this shape and compare an earlier
           # statement. An extracted flag or a constructor block cannot do so.
@@ -160,7 +277,7 @@ module Legion
           def control_turn?
             return true if @clarification || work_requested?
 
-            text = @human.unicode_normalize(:nfkc).downcase.tr('’', "'").squeeze(' ').strip
+            text = @original_human.unicode_normalize(:nfkc).downcase.tr('’', "'").squeeze(' ').strip
             denied = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::DENIAL
             withdrawn = Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks::WITHDRAWN
             amendment = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::AMENDMENT
@@ -186,6 +303,11 @@ module Legion
             end
           end
           private :control_turn?
+
+          def mixed_control_turn?(**)
+            @human != @original_human && control_turn?
+          end
+          private :mixed_control_turn?
 
           def request(**)
             limits = eligible_limits
@@ -706,6 +828,7 @@ module Legion
 
             prior = reference(item[:ref])
             if item[:action] == 'support'
+              return if mixed_control_turn?
               return unless support?(item, prior)
 
               item.merge!(prior.slice(:kind, :scope, :topic, :value))

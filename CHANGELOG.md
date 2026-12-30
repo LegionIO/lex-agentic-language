@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.56] - 2026-12-30
+
+### Added
+- Carry local dream occurrence origins through the existing screened projection, with optional source inspection and unchanged text prompts and fingerprints.
+
+### Fixed
+- Ground mixed direct human input in complete independently eligible clauses, preserving source boundaries, temporary qualifiers and withdrawal checks.
+
 ## [0.1.55] - 2026-12-27
 
 ### Changed

@@ -580,7 +580,7 @@ module Legion
               return false unless [Encoding::US_ASCII, Encoding::UTF_8].include?(quote.encoding) && quote.valid_encoding?
               return false unless quote.match?(/\p{L}/) && @human.include?(quote)
               return false if @human.scan(NICKNAME).any? { |name| name.first.include?(quote) }
-              return true if item[:kind] == 'question'
+              return @human == @original_human || @admitted_clauses.any? { |clause| clause[:text].include?(quote) } if item[:kind] == 'question'
 
               item[:evidence] = supporting_clause(quote)
               return false unless item[:evidence]
@@ -600,7 +600,9 @@ module Legion
             # A narrow quote must not drop a temporary qualifier from its clause.
             def temporary_evidence?(quote, preference: false)
               qualifier = Legion::Extensions::Agentic::Language::PartnerSignals::TEMPORARY
-              @human.split(CLAUSE_BREAK).any? do |clause|
+              @admitted_clauses.any? do |span|
+                clause = @original_human[span[:start], span[:length]]
+                next false unless clause.include?(quote) || quote.include?(clause)
                 next false unless clause.downcase.squeeze(' ').match?(qualifier)
 
                 if preference && !quote.downcase.squeeze(' ').match?(qualifier)
@@ -621,16 +623,17 @@ module Legion
             # "I keep losing the reeds — can you help?" contains a report
             # followed by a question. Only the report can support a new fact.
             def supporting_clause(quote)
-              return quote unless @human.match?(QUESTIONS)
+              return unless @original_human.include?(quote)
 
-              clauses = @human.split(CLAUSE_BREAK, 64)
-              clauses.filter_map do |clause|
-                part = clause.strip
-                next if part.empty? || part.match?(QUESTIONS)
+              candidates = @admitted_clauses.filter_map do |span|
+                part = @original_human[span[:start], span[:length]]
+                next if part.match?(QUESTIONS)
                 next quote if part.include?(quote)
+                next unless @human == @original_human && quote.include?(part)
 
-                part if quote.include?(part)
-              end.max_by(&:length)
+                @human.match?(QUESTIONS) ? part : quote
+              end
+              candidates.max_by(&:length)
             end
 
             # Match quantities literally before asking the reviewer about
@@ -716,9 +719,10 @@ module Legion
             # A model must not turn "I do not need X" into an affirmative
             # claim by quoting only "need X".
             def denied?(quote)
-              start = @human.index(quote)
-              prefix = @human[0...start].split(CLAUSE_BREAK, -1).last
-              "#{prefix}#{quote}".match?(DENIAL)
+              @admitted_clauses.any? do |span|
+                clause = @original_human[span[:start], span[:length]]
+                clause.include?(quote) && clause.match?(DENIAL)
+              end
             end
 
             # The subject may have been established in an earlier sentence of
