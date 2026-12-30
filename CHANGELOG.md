@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.57] - 2026-12-30
+
+### Fixed
+- Preserve ordinary straight and curly possessives during clause admission, while keeping active quote enclosures intact.
+- Apply the existing Unicode normalization to paragraph attribution checks without changing original evidence text or offsets.
+
 ## [0.1.56] - 2026-12-30
 
 ### Added

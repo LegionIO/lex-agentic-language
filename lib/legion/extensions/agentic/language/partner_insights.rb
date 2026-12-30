@@ -107,9 +107,10 @@ module Legion
               text = span[:text]
               eligible = Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: text, max_bytes: limits[:max_input_bytes])
               direct = direct_prose?(text)
-              tainted ||= text.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::SOURCE_REPORT) ||
-                          text.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::REPORTED) ||
-                          (!eligible && text.strip.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMMAND))
+              comparison = text.unicode_normalize(:nfkc)
+              tainted ||= comparison.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::SOURCE_REPORT) ||
+                          comparison.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::REPORTED) ||
+                          (!eligible && comparison.strip.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMMAND))
               admitted << span if !tainted && eligible && direct
             end
             admitted
@@ -148,7 +149,7 @@ module Legion
           private :each_human_clause
 
           def human_enclosure(content:, index:, closing:, **)
-            apostrophe = human_apostrophe?(content: content, index: index)
+            apostrophe = human_apostrophe?(content: content, index: index, closing: closing)
             if closing
               return { closing: nil, advance: closing.length } if content[index, closing.length] == closing && !apostrophe
 
@@ -165,9 +166,9 @@ module Legion
           end
           private :human_enclosure
 
-          def human_apostrophe?(content:, index:, **)
+          def human_apostrophe?(content:, index:, closing:, **)
             index.positive? && ["'", '’'].include?(content[index]) &&
-              content[index - 1].match?(/[\p{L}\p{M}]/) && content[index + 1]&.match?(/[\p{L}\p{M}]/)
+              content[index - 1].match?(/[\p{L}\p{M}]/) && (closing.nil? || content[index + 1]&.match?(/[\p{L}\p{M}]/))
           end
           private :human_apostrophe?
 
