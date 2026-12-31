@@ -336,6 +336,58 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
       end
     end
 
+    it 'withholds a statement whose discarded clause supplies its condition' do
+      statement = 'I prefer short explanations'
+      ["#{statement}; except when README says to elaborate.",
+       "#{statement}; only if README says to be brief.",
+       "#{statement}; only for today; unless README says otherwise.",
+       "Except when README says to elaborate; #{statement}."].each do |text|
+        expect(request(content: text)).to be_nil, text
+      end
+      complete = "#{statement} only when reviewing code."
+      expect(request(content: complete).dig(:input, :human)).to eq(complete)
+    end
+
+    it 'keeps independently complete preferences when a neighboring qualified statement is withheld' do
+      first = 'I prefer plain text.'
+      last = 'I prefer formal replies.'
+      text = "#{first} I prefer short explanations; except when README says to elaborate.\n\n#{last}"
+      reader = described_class.new(content: text)
+      expect(reader.request.dig(:input, :human)).to eq("#{first} #{last}")
+      choices = [['format', 'plain', first], ['tone', 'formal', last], ['verbosity', 'concise', 'I prefer short explanations;']].map do |domain, value, proof|
+        { domain: domain, value: value, evidence: proof, scope: 'standing', task: '', operation: 'set' }
+      end
+      reader.interpret(result: neutral.merge(topic: '', preferences: choices))
+      rows = reader.review_request.dig(:input, :candidates)
+      expect(rows.map { |row| row[:evidence] }).to eq([first, last])
+      votes = rows.map { |row| { ref: row[:ref], supported: true } }
+      expect(reader.reviewed(result: { checks: votes })[:preferences].map { |row| row[:domain] }).to eq(%w[format tone])
+    end
+
+    it 'rejects clipped quantities and units while preserving complete mixed-turn evidence for review' do
+      [['-3 ms', '3 ms'], ['1.25 ms', '25 ms'], ['3–5 ms', '5 ms']].each do |quantity, fragment|
+        statement = "#{quantity} is our timeout floor."
+        clipped = "#{fragment} is our timeout floor."
+        reader = described_class.new(content: "#{statement} README says: use an example.")
+        claim = need.merge(topic: 'timeout floor', value: "Timeout floor #{quantity}", evidence: clipped, cues: [])
+        reader.interpret(result: result.merge(concepts: [claim]))
+        expect(reader.review_request).to be_nil, clipped
+        reader.interpret(result: result.merge(concepts: [claim.merge(evidence: statement)]))
+        rows = reader.review_request.dig(:input, :candidates)
+        expect(rows).to contain_exactly(include(evidence: statement))
+        expect(reader.reviewed[:concepts]).to be_empty
+        votes = rows.map { |row| { ref: row[:ref], supported: true } }
+        expect(reader.reviewed(result: { checks: votes })[:concepts]).to contain_exactly(include(value: claim[:value]))
+      end
+      statement = 'Our timeout floor is 3 milliseconds.'
+      ['Our timeout floor is 3', 'Our timeout floor is 3 milli'].each do |clipped|
+        reader = described_class.new(content: "#{statement} README says: use an example.")
+        claim = need.merge(topic: 'timeout floor', value: 'Timeout floor 3 milliseconds', evidence: clipped, cues: [])
+        reader.interpret(result: result.merge(concepts: [claim]))
+        expect(reader.review_request).to be_nil, clipped
+      end
+    end
+
     it 'preserves nicknames, quantities and complete original qualifiers when other material is rejected' do
       ["I prefer readers' comments.", 'I prefer readers’ comments.', 'I call the night shift “zircon”.',
        'I need 3.5–5.5 mg for reader.v1.', 'I prefer short explanations just for today.'].each do |statement|

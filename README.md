@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.58
+**Version**: 0.1.59
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 Request budgets use compact JSON. Language requires `legion-json` 1.3.3
@@ -1023,6 +1023,8 @@ gem 'lex-agentic-language'
 Dream callers may pass `source_occurrences: [{ field: :questions, text: original_text, origins: [source_reference] }]` to narration or `Legion::Extensions::Agentic::Language::Helpers::Dream.project`. Metadata matches the exact original evidence field and text. Screening, item limits and prompt packing remove origins with their text. Use `Legion::Extensions::Agentic::Language::Helpers::Dream.project(tick_results: results, evidence: evidence, source_occurrences: occurrences, include_sources: true)` to inspect `{ current:, source_occurrences: }` without inference or journal access. Omitting `include_sources` preserves the existing text-only projection. Source references add no prompt fields or durable source store.
 
 Partner interpretation retains independently eligible complete human clauses from mixed input. Reported text and rejected commands cannot supply human evidence; their remaining paragraph stays excluded. A later direct statement in a new paragraph can be admitted, while correction and withdrawal checks retain the original turn.
+
+An excluded exception or condition withholds the statement it qualifies. Evidence quotes must preserve quantity and unit boundaries. Text-only dream collection stops screening once each field reaches its item limit; supplied occurrence metadata can still attach origins from later matching duplicates without admitting additional items.
 
 ## Development
 

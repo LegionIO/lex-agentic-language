@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.59] - 2026-12-31
+
+### Fixed
+- Withhold a mixed-input statement when an excluded clause supplies its condition, while retaining independent human statements.
+- Reject evidence clipped inside a signed quantity, decimal, range or unit without expanding the submitted quote.
+- Bound text-only dream screening by the retained item limit and index occurrence metadata while preserving origins from later duplicates.
+
 ## [0.1.58] - 2026-12-31
 
 ### Fixed

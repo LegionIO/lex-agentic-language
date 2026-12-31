@@ -107,23 +107,33 @@ module Legion
                 return [{}, {}] unless tick_results.is_a?(Hash) && evidence.is_a?(Hash)
 
                 data = dream_fields(tick_results: tick_results, evidence: evidence)
-                screening = { max_bytes: limits[:dream_item_bytes] }.compact
-                records = source_occurrences.is_a?(Array) ? source_occurrences.grep(Hash) : []
+                records = occurrence_index(records: source_occurrences)
                 sources = {}
                 current = FIELDS.each_with_object({}) do |key, result|
-                  items = Array(data[key]).filter_map do |text|
-                    stripped = screened_item(text: text, field: key, screening: screening)
-                    next unless stripped
-
-                    if evidence.key?(key)
-                      origins = occurrence_origins(records: records, field: key, text: text)
-                      sources[[key, stripped]] = sources.fetch([key, stripped], []) | origins
-                    end
-                    stripped
-                  end.uniq.take(limits[:dream_item_limit])
+                  items, retained = collect_field(field: key, values: Array(data[key]), records: evidence.key?(key) ? records : {}, limits: limits)
+                  sources.merge!(retained)
                   result[key] = items unless items.empty?
                 end
                 [current, sources]
+              end
+
+              def collect_field(field:, values:, records:, limits:, **)
+                items = {}
+                sources = {}
+                screening = { max_bytes: limits[:dream_item_bytes] }.compact
+                values.each do |text|
+                  full = items.size >= limits[:dream_item_limit]
+                  break if full && records.empty?
+                  next if full && (!text.is_a?(String) || !text.valid_encoding? || !items.key?(text.strip))
+
+                  stripped = screened_item(text: text, field: field, screening: screening)
+                  next unless stripped
+
+                  items[stripped] = true
+                  origins = records[[field, text]]
+                  sources[[field, stripped]] = sources.fetch([field, stripped], []) | origins if origins && !origins.empty?
+                end
+                [items.keys, sources]
               end
 
               def dream_fields(tick_results:, evidence:, **)
@@ -145,9 +155,18 @@ module Legion
                 text.strip if eligible && text.match?(/\p{L}/)
               end
 
-              def occurrence_origins(records:, field:, text:, **)
-                records.select { |row| row[:field] == field && row[:text] == text && row[:origins].is_a?(Array) }
-                       .flat_map { |row| row[:origins] }.grep(Hash).select { |origin| origin.keys.all?(Symbol) }.uniq
+              def occurrence_index(records:, **)
+                return {} unless records.is_a?(Array)
+
+                records.grep(Hash).each_with_object({}) do |row, index|
+                  next unless FIELDS.include?(row[:field]) && row[:text].is_a?(String) && row[:origins].is_a?(Array)
+
+                  origins = row[:origins].grep(Hash).select { |origin| origin.keys.all?(Symbol) }
+                  next if origins.empty?
+
+                  key = [row[:field], row[:text]]
+                  index[key] = index.fetch(key, []) | origins
+                end
               end
 
               def retained_sources(current:, sources:, **)

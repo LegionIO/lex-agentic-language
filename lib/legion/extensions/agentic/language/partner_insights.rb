@@ -30,6 +30,7 @@ module Legion
           CONCEPT_FIELDS = %i[kind action scope topic value ref cues source confidence evidence].freeze
           PRIOR_FIELDS = %i[id kind scope topic value].freeze
           HUMAN_QUOTES = { '"' => '"', "'" => "'", '“' => '”', '„' => '“', '«' => '»', '「' => '」', '『' => '』', '‘' => '’', '`' => '`' }.freeze
+          HUMAN_CONDITION = /\A\s*(?:except|unless|but(?:\s+only|\s+not)?|only(?:\s+if|\s+when)?|if|when|provided|as\s+long\s+as|so\s+long\s+as)\b/i
 
           # Both stages consume text screened under the same conversation limits.
           def self.settings_revision(limits:, question: nil, **)
@@ -102,16 +103,23 @@ module Legion
           def admitted_clauses(content:, limits:, **)
             admitted = []
             tainted = false
+            related = []
             each_human_clause(content: content) do |span, paragraph|
               tainted = false if paragraph
               text = span[:text]
               eligible = Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: text, max_bytes: limits[:max_input_bytes])
               direct = direct_prose?(text)
               comparison = text.unicode_normalize(:nfkc)
+              dependent = comparison.match?(HUMAN_CONDITION)
+              related = [] unless dependent
+              # A discarded exception cannot leave its preceding statement
+              # stronger than the original. Independent clauses stay admitted.
+              admitted -= related if dependent && (!eligible || !direct)
               tainted ||= comparison.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::SOURCE_REPORT) ||
                           comparison.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::REPORTED) ||
                           (!eligible && comparison.strip.match?(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::COMMAND))
               admitted << span if !tainted && eligible && direct
+              related << span
             end
             admitted
           end

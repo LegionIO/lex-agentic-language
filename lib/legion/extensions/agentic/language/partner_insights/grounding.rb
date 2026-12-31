@@ -628,12 +628,43 @@ module Legion
               candidates = @admitted_clauses.filter_map do |span|
                 part = @original_human[span[:start], span[:length]]
                 next if part.match?(QUESTIONS)
-                next quote if part.include?(quote)
+                next quote if part.include?(quote) && complete_evidence_slice?(clause: part, quote: quote)
                 next unless @human == @original_human && quote.include?(part)
 
                 @human.match?(QUESTIONS) ? part : quote
               end
               candidates.max_by(&:length)
+            end
+
+            # Containment alone can remove a sign, decimal, range or unit.
+            # Keep the submitted quote unchanged, or withhold it entirely.
+            def complete_evidence_slice?(clause:, quote:, **)
+              clause.to_enum(:scan, Regexp.new(Regexp.escape(quote))).all? do
+                match = Regexp.last_match
+                before = clause[...match.begin(0)]
+                after = clause[match.end(0)..]
+                next false unless complete_evidence_word?(quote: quote, before: before, after: after)
+
+                if quote[0].match?(/\p{N}/)
+                  next false if before.match?(/[+−–—-]\p{Zs}*\z/) || before.match?(/\p{N}[.,٫٬]\z/)
+                elsif quote[0].match?(/\p{L}/)
+                  next false if before.match?(/#{QUANTITY}\p{Zs}*\z/o)
+                end
+                next false if quote[-1].match?(/\p{N}/) && after.match?(/\A[.,٫٬]\p{N}|\A\p{Zs}*(?:[\p{L}\p{M}%‰٪°]|[–—-]\p{Zs}*[+−-]?\p{N})/)
+
+                true
+              end
+            end
+
+            def complete_evidence_word?(quote:, before:, after:, **)
+              # Compact-script contrasts legitimately quote an unspaced noun.
+              return true if quote.match?(COMPACT_SCRIPT) && !quote.match?(/\p{N}/)
+
+              word = /[\p{L}\p{M}\p{N}_]/
+              return false if before[-1]&.match?(word) && quote[0].match?(word)
+              return false if after[0]&.match?(word) && quote[-1].match?(word)
+
+              true
             end
 
             # Match quantities literally before asking the reviewer about

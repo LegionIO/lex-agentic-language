@@ -116,6 +116,33 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
         .to eq(current: { questions: [question] }, source_occurrences: [])
     end
 
+    it 'stops text-only screening at the item limit' do
+      boundary = Legion::Extensions::Agentic::Defense::EpistemicVigilance
+      items = Array.new(100) { |index| "Observation #{index}." }
+      with_narrator_settings(dream_item_limit: 2) do
+        expect(boundary).to receive(:eligible_text?).with(text: items[0]).once.and_call_original
+        expect(boundary).to receive(:eligible_text?).with(text: items[1]).once.and_call_original
+        expect(boundary).not_to receive(:eligible_text?).with(text: items[2])
+        expect(projector.collect(tick_results: {}, evidence: { observations: items })).to eq(observations: items.first(2))
+      end
+    end
+
+    it 'unions selected duplicate origins after the item limit without screening omitted unique text' do
+      boundary = Legion::Extensions::Agentic::Defense::EpistemicVigilance
+      items = Array.new(100) { |index| "Observation #{index}." }
+      allow(boundary).to receive(:eligible_text?).and_call_original
+      expect(boundary).not_to receive(:eligible_text?).with(text: items[2])
+      padded = " #{items.first} "
+      origins = [{ field: :observations, text: items.first, origins: [{ id: 'first' }] },
+                 { field: :observations, text: padded, origins: [{ id: 'later' }] }]
+      with_narrator_settings(dream_item_limit: 2) do
+        preview = projector.project(tick_results: {}, evidence: { observations: items + [padded] }, source_occurrences: origins, include_sources: true)
+        expect(preview).to eq(current: { observations: items.first(2) }, source_occurrences: [
+                                { field: :observations, text: items.first, origins: [{ id: 'first' }, { id: 'later' }] }
+                              ])
+      end
+    end
+
     it 'uses completed phases and current item limits without starting inference or touching the journal' do
       results = { agenda_formation: { status: :completed, agenda: [{ question: question }, { summary: 'Another question?' }] } }
       expect(Legion::LLM).not_to receive(:started?)
