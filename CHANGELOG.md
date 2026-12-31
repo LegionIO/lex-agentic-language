@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.60] - 2026-12-31
+
+### Fixed
+- Keep an unmatched quoted or fenced condition from strengthening the preceding human statement. Incomplete text remains excluded, independent statements survive and clause scanning keeps its existing bound.
+
 ## [0.1.59] - 2026-12-31
 
 ### Fixed

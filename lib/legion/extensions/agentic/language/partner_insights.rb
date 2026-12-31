@@ -104,7 +104,7 @@ module Legion
             admitted = []
             tainted = false
             related = []
-            each_human_clause(content: content) do |span, paragraph|
+            incomplete = each_human_clause(content: content) do |span, paragraph|
               tainted = false if paragraph
               text = span[:text]
               eligible = Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_text?(text: text, max_bytes: limits[:max_input_bytes])
@@ -121,6 +121,9 @@ module Legion
               admitted << span if !tainted && eligible && direct
               related << span
             end
+            # An open enclosure supplies no candidate, but its leading
+            # condition can still veto the statement it would qualify.
+            admitted -= related if incomplete.to_s.unicode_normalize(:nfkc).match?(HUMAN_CONDITION)
             admitted
           end
           private :admitted_clauses
@@ -149,10 +152,12 @@ module Legion
               end
               index += 1
             end
-            return if closing || count >= limit
+            return if count >= limit
+            return content[start...index] if closing
 
             span = human_span(content: content, start: start, finish: index)
             yield(span, paragraph) if span
+            nil
           end
           private :each_human_clause
 

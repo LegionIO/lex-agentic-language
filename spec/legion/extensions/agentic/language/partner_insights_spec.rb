@@ -364,6 +364,36 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights do
       expect(reader.reviewed(result: { checks: votes })[:preferences].map { |row| row[:domain] }).to eq(%w[format tone])
     end
 
+    it 'does not admit a stronger statement when its conditional suffix has an unmatched enclosure' do
+      ['"', '“', '`', '```', '~~~'].each do |opening|
+        text = "I prefer short explanations; unless README says #{opening}use detail."
+        reader = described_class.new(content: text)
+        expect(reader.request).to be_nil, opening
+        expect(reader.eligible?).to be(false)
+      end
+    end
+
+    it 'retains independent evidence while unmatched conditional text and its remainder cannot earn a vote' do
+      first = 'I prefer plain text.'
+      last = 'I prefer formal replies.'
+      text = "#{first} I prefer short explanations; unless README says \"use detail.\n\n#{last}"
+      reader = described_class.new(content: text)
+      expect(reader.request.dig(:input, :human)).to eq(first)
+      choices = [['format', 'plain', first], ['verbosity', 'concise', 'I prefer short explanations;'], ['tone', 'formal', last]].map do |domain, value, proof|
+        { domain: domain, value: value, evidence: proof, scope: 'standing', task: '', operation: 'set' }
+      end
+      reader.interpret(result: neutral.merge(topic: '', preferences: choices))
+      rows = reader.review_request.dig(:input, :candidates)
+      expect(rows).to contain_exactly(include(evidence: first))
+      votes = rows.map { |row| { ref: row[:ref], supported: true } }
+      expect(reader.reviewed(result: { checks: votes })[:preferences]).to contain_exactly(include(domain: 'format', value: 'plain'))
+
+      matched = "#{first} I prefer short explanations; unless README says \"use detail\".\n\n#{last}"
+      expect(request(content: matched).dig(:input, :human)).to eq("#{first} #{last}")
+      unrelated = "#{first} README says \"an incomplete report.\n\n#{last}"
+      expect(request(content: unrelated).dig(:input, :human)).to eq(first)
+    end
+
     it 'rejects clipped quantities and units while preserving complete mixed-turn evidence for review' do
       [['-3 ms', '3 ms'], ['1.25 ms', '25 ms'], ['3–5 ms', '5 ms']].each do |quantity, fragment|
         statement = "#{quantity} is our timeout floor."

@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.59
+**Version**: 0.1.60
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 Request budgets use compact JSON. Language requires `legion-json` 1.3.3
@@ -1024,7 +1024,7 @@ Dream callers may pass `source_occurrences: [{ field: :questions, text: original
 
 Partner interpretation retains independently eligible complete human clauses from mixed input. Reported text and rejected commands cannot supply human evidence; their remaining paragraph stays excluded. A later direct statement in a new paragraph can be admitted, while correction and withdrawal checks retain the original turn.
 
-An excluded exception or condition withholds the statement it qualifies. Evidence quotes must preserve quantity and unit boundaries. Text-only dream collection stops screening once each field reaches its item limit; supplied occurrence metadata can still attach origins from later matching duplicates without admitting additional items.
+An excluded exception or condition withholds the statement it qualifies, including when an unmatched quotation or fence prevents that condition from becoming a complete clause. Incomplete text and its remainder supply no evidence; unrelated complete statements remain usable. Evidence quotes must preserve quantity and unit boundaries. Text-only dream collection stops screening once each field reaches its item limit; supplied occurrence metadata can still attach origins from later matching duplicates without admitting additional items.
 
 ## Development
 
