@@ -15,10 +15,10 @@ module Legion
 
               def create_metaphor(source_domain:, target_domain:, metaphor_type:,
                                   mappings:, strength: nil, conventionality: nil, **)
-                unless Helpers::Constants::METAPHOR_TYPES.include?(metaphor_type)
+                unless Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::METAPHOR_TYPES.include?(metaphor_type)
                   log.debug 'action=create_metaphor status=skipped reason=invalid_metaphor_type'
                   return { success: false, error: :invalid_metaphor_type,
-                           valid_types: Helpers::Constants::METAPHOR_TYPES }
+                           valid_types: Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::METAPHOR_TYPES }
                 end
 
                 result = engine.create_metaphor(
@@ -30,7 +30,7 @@ module Legion
                   conventionality: conventionality
                 )
 
-                unless result.is_a?(Helpers::Metaphor)
+                unless result.is_a?(Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Metaphor)
                   log.warn 'action=create_metaphor status=failed reason=engine_rejected'
                   return result
                 end
@@ -103,7 +103,7 @@ module Legion
               private
 
               def engine
-                @engine ||= Helpers::MetaphorEngine.new
+                @engine ||= Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::MetaphorEngine.new
               end
             end
           end

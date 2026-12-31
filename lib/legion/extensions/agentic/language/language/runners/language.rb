@@ -15,7 +15,9 @@ module Legion
 
               def summarize(domain:, depth: :standard, traces: [], **)
                 traces = filter_traces(traces, domain)
-                summary = Helpers::Summarizer.summarize_domain(traces, domain: domain.to_sym, depth: depth.to_sym)
+                summary = Legion::Extensions::Agentic::Language::Language::Helpers::Summarizer.summarize_domain(
+                  traces, domain: domain.to_sym, depth: depth.to_sym
+                )
                 lexicon.store_summary(domain, summary)
 
                 log.debug "[language] summarize domain=#{domain} traces=#{traces.size} " \
@@ -47,7 +49,7 @@ module Legion
                 domain = wonder.is_a?(Hash) ? wonder[:domain] : :general
                 relevant = filter_traces(traces, domain)
 
-                answerable = relevant.size >= Helpers::Constants::RESOLUTION_THRESHOLD
+                answerable = relevant.size >= Legion::Extensions::Agentic::Language::Language::Helpers::Constants::RESOLUTION_THRESHOLD
                 confidence = answerable ? compute_answer_confidence(relevant) : 0.0
                 log.debug { "action=can_answer_wonder answerable=#{answerable} traces=#{relevant.size} confidence=#{confidence.round(3)}" }
 
@@ -56,7 +58,7 @@ module Legion
                   confidence:  confidence.round(3),
                   domain:      domain,
                   trace_count: relevant.size,
-                  threshold:   Helpers::Constants::RESOLUTION_THRESHOLD
+                  threshold:   Legion::Extensions::Agentic::Language::Language::Helpers::Constants::RESOLUTION_THRESHOLD
                 }
               end
 
@@ -81,7 +83,7 @@ module Legion
               private
 
               def lexicon
-                @lexicon ||= Helpers::Lexicon.new
+                @lexicon ||= Legion::Extensions::Agentic::Language::Language::Helpers::Lexicon.new
               end
 
               def filter_traces(traces, domain)
@@ -96,9 +98,9 @@ module Legion
                 end
 
                 matching
-                  .select { |t| (t[:strength] || 0) >= Helpers::Constants::MIN_SUMMARY_STRENGTH }
+                  .select { |t| (t[:strength] || 0) >= Legion::Extensions::Agentic::Language::Language::Helpers::Constants::MIN_SUMMARY_STRENGTH }
                   .sort_by { |t| -(t[:strength] || 0) }
-                  .first(Helpers::Constants::MAX_TRACES_PER_SUMMARY)
+                  .first(Legion::Extensions::Agentic::Language::Language::Helpers::Constants::MAX_TRACES_PER_SUMMARY)
               end
 
               def generate_knowledge_prose(summary)

@@ -20,9 +20,10 @@ module Legion
               end
 
               def add_narrative_event(narrative_id:, content:, event_type:, characters: [], causes: [], **)
-                unless Helpers::NarrativeEngine::EVENT_TYPES.include?(event_type)
+                unless Legion::Extensions::Agentic::Language::NarrativeReasoning::Helpers::NarrativeEngine::EVENT_TYPES.include?(event_type)
                   log.debug 'action=add_narrative_event status=skipped reason=invalid_event_type'
-                  return { success: false, error: :invalid_event_type, valid_types: Helpers::NarrativeEngine::EVENT_TYPES }
+                  return { success: false, error: :invalid_event_type,
+                           valid_types: Legion::Extensions::Agentic::Language::NarrativeReasoning::Helpers::NarrativeEngine::EVENT_TYPES }
                 end
 
                 event = narrative_engine.add_narrative_event(
@@ -120,7 +121,7 @@ module Legion
               private
 
               def narrative_engine
-                @narrative_engine ||= Helpers::NarrativeEngine.new
+                @narrative_engine ||= Legion::Extensions::Agentic::Language::NarrativeReasoning::Helpers::NarrativeEngine.new
               end
             end
           end

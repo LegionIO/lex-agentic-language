@@ -100,7 +100,7 @@ module Legion
               private
 
               def engine
-                @engine ||= Helpers::BlendingEngine.new
+                @engine ||= Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::BlendingEngine.new
               end
             end
           end

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.58] - 2026-12-31
+
+### Fixed
+- Qualify sibling helper constants in the language runners so namespace lookup selects the declared owner consistently.
+- Use native runner helper inclusion for Frame Semantics and the gem-rooted actor require in its standalone spec.
+
 ## [0.1.57] - 2026-12-30
 
 ### Fixed

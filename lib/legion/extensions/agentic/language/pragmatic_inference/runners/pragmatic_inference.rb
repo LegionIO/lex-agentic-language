@@ -15,7 +15,7 @@ module Legion
 
               def analyze_utterance(content:, speaker:, speech_act:, literal_meaning: nil,
                                     domain: nil, maxim_scores: {}, **)
-                unless Helpers::Constants.valid_speech_act?(speech_act)
+                unless Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants.valid_speech_act?(speech_act)
                   log.debug 'action=analyze_utterance status=skipped reason=invalid_speech_act'
                   return { success: false, error: :invalid_speech_act }
                 end
@@ -86,7 +86,7 @@ module Legion
               end
 
               def utterances_by_speech_act(speech_act:, **)
-                unless Helpers::Constants.valid_speech_act?(speech_act)
+                unless Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants.valid_speech_act?(speech_act)
                   log.debug 'action=utterances_by_speech_act status=skipped reason=invalid_speech_act'
                   return { success: false, error: :invalid_speech_act }
                 end
@@ -117,7 +117,7 @@ module Legion
                 log.debug "[pragmatic_inference] most violated maxim=#{maxim.inspect}"
 
                 { success: true, maxim: maxim,
-                  description: maxim ? Helpers::Constants::MAXIM_DESCRIPTIONS[maxim] : nil }
+                  description: maxim ? Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::MAXIM_DESCRIPTIONS[maxim] : nil }
               end
 
               def overall_cooperative_compliance(**)
@@ -134,7 +134,8 @@ module Legion
 
                 log.debug "[pragmatic_inference] decay applied to #{engine.count} utterances"
 
-                { success: true, decayed_count: engine.count, decay_rate: Helpers::Constants::DECAY_RATE }
+                { success: true, decayed_count: engine.count,
+                  decay_rate: Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::DECAY_RATE }
               end
 
               def pragmatic_inference_stats(**)
@@ -149,7 +150,7 @@ module Legion
               private
 
               def engine
-                @engine ||= Helpers::PragmaticEngine.new
+                @engine ||= Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::PragmaticEngine.new
               end
             end
           end

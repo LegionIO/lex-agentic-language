@@ -9,7 +9,7 @@ module Legion
         module InnerSpeech
           module Runners
             module InnerSpeech
-              include Helpers::Constants
+              include Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants
               include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
@@ -118,7 +118,7 @@ module Legion
               private
 
               def voice
-                @voice ||= Helpers::InnerVoice.new
+                @voice ||= Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::InnerVoice.new
               end
             end
           end

@@ -105,7 +105,7 @@ module Legion
               private
 
               def engine
-                @engine ||= Helpers::GrammarEngine.new
+                @engine ||= Legion::Extensions::Agentic::Language::Grammar::Helpers::GrammarEngine.new
               end
             end
           end

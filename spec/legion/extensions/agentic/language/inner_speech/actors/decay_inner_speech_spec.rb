@@ -3,7 +3,7 @@
 # The standalone suite loads the common Every actor double in spec_helper.
 $LOADED_FEATURES << 'legion/extensions/actors/every'
 
-require_relative '../../../../../../../lib/legion/extensions/agentic/language/inner_speech/actors/decay_inner_speech'
+require 'legion/extensions/agentic/language/inner_speech/actors/decay_inner_speech'
 
 RSpec.describe Legion::Extensions::Agentic::Language::InnerSpeech::Actor::DecayInnerSpeech do
   subject(:actor) { described_class.new }

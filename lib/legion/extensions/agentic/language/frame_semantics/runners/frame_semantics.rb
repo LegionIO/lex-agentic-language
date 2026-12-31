@@ -8,8 +8,10 @@ module Legion
       module Language
         module FrameSemantics
           module Runners
-            module FrameSemantics # rubocop:disable Legion/Extension/RunnerIncludeHelpers
+            module FrameSemantics
               include Legion::Logging::Helper
+              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
+                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
               def create_semantic_frame(name:, domain:, **)
                 frame = engine.create_frame(name: name, domain: domain)
@@ -108,7 +110,7 @@ module Legion
               private
 
               def engine
-                @engine ||= Helpers::FrameEngine.new
+                @engine ||= Legion::Extensions::Agentic::Language::FrameSemantics::Helpers::FrameEngine.new
               end
             end
           end
