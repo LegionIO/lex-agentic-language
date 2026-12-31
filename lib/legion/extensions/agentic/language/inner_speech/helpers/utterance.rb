@@ -18,7 +18,7 @@ module Legion
         module InnerSpeech
           module Helpers
             class Utterance
-              include Constants
+              include Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants
 
               attr_reader :id, :content, :mode, :voice, :topic,
                           :urgency, :salience, :source_subsystem, :created_at
@@ -33,7 +33,7 @@ module Legion
 
               def condensed_content
                 words = @content.split
-                keep = [(words.size * CONDENSATION_RATIO).ceil, 1].max
+                keep = [(words.size * Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::CONDENSATION_RATIO).ceil, 1].max
                 words.first(keep).join(' ')
               end
 
@@ -46,7 +46,7 @@ module Legion
               end
 
               def decay_salience!
-                @salience = [@salience - SALIENCE_DECAY, SALIENCE_FLOOR].max
+                @salience = [@salience - Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::SALIENCE_DECAY, Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::SALIENCE_FLOOR].max
               end
 
               def salient?
@@ -54,7 +54,9 @@ module Legion
               end
 
               def urgency_label
-                URGENCY_LABELS.each { |range, lbl| return lbl if range.cover?(@urgency) }
+                Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::URGENCY_LABELS.each do |range, lbl|
+                  return lbl if range.cover?(@urgency)
+                end
                 :background
               end
 
@@ -73,8 +75,6 @@ module Legion
                 }
               end
 
-              private
-
               def apply_opts(opts)
                 @voice            = resolve_voice(opts.fetch(:voice, :rational))
                 @topic            = opts.fetch(:topic, :general)
@@ -84,19 +84,19 @@ module Legion
               end
 
               def resolve_mode(mode)
-                return mode if mode.is_a?(Symbol) && SPEECH_MODES.include?(mode)
+                return mode if mode.is_a?(Symbol) && Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::SPEECH_MODES.include?(mode)
 
                 mode_str = mode.to_s
-                index = SPEECH_MODES.map(&:to_s).index(mode_str)
-                index ? SPEECH_MODES[index] : :narrating
+                index = Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::SPEECH_MODES.map(&:to_s).index(mode_str)
+                index ? Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::SPEECH_MODES[index] : :narrating
               end
 
               def resolve_voice(voice)
-                return voice if voice.is_a?(Symbol) && VOICE_TYPES.include?(voice)
+                return voice if voice.is_a?(Symbol) && Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::VOICE_TYPES.include?(voice)
 
                 voice_str = voice.to_s
-                index = VOICE_TYPES.map(&:to_s).index(voice_str)
-                index ? VOICE_TYPES[index] : :rational
+                index = Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::VOICE_TYPES.map(&:to_s).index(voice_str)
+                index ? Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::VOICE_TYPES[index] : :rational
               end
             end
           end

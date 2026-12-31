@@ -15,6 +15,7 @@ module Legion
 
               def analyze_utterance(content:, speaker:, speech_act:, literal_meaning: nil,
                                     domain: nil, maxim_scores: {}, **)
+                engine = (@engine ||= Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::PragmaticEngine.new)
                 unless Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants.valid_speech_act?(speech_act)
                   log.debug 'action=analyze_utterance status=skipped reason=invalid_speech_act'
                   return { success: false, error: :invalid_speech_act }
@@ -30,7 +31,7 @@ module Legion
                 )
 
                 log.debug "[pragmatic_inference] analyzed utterance id=#{utterance.id[0..7]} " \
-                          "speaker=#{speaker} speech_act=#{speech_act} " \
+                          "speaker_bytes=#{speaker.to_s.bytesize} speech_act=#{speech_act} " \
                           "compliance=#{utterance.overall_compliance.round(2)}"
 
                 { success: true, utterance_id: utterance.id, overall_compliance: utterance.overall_compliance,
@@ -38,6 +39,7 @@ module Legion
               end
 
               def detect_maxim_violations(utterance_id:, **)
+                engine = (@engine ||= Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::PragmaticEngine.new)
                 if utterance_id.to_s.length < 3
                   log.debug 'action=detect_maxim_violations status=skipped reason=invalid_utterance_id'
                   return { success: false, error: :invalid_utterance_id }
@@ -51,6 +53,7 @@ module Legion
               end
 
               def generate_pragmatic_implicature(utterance_id:, inferred_meaning:, **)
+                engine = (@engine ||= Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::PragmaticEngine.new)
                 if utterance_id.to_s.length < 3
                   log.debug 'action=generate_pragmatic_implicature status=skipped reason=invalid_utterance_id'
                   return { success: false, error: :invalid_utterance_id }
@@ -72,6 +75,7 @@ module Legion
               end
 
               def speaker_pragmatic_profile(speaker:, **)
+                engine = (@engine ||= Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::PragmaticEngine.new)
                 if speaker.to_s.length < 3
                   log.debug 'action=speaker_pragmatic_profile status=skipped reason=invalid_speaker'
                   return { success: false, error: :invalid_speaker }
@@ -79,13 +83,14 @@ module Legion
 
                 profile = engine.speaker_profile(speaker: speaker)
 
-                log.debug "[pragmatic_inference] speaker profile speaker=#{speaker} " \
+                log.debug "[pragmatic_inference] speaker profile speaker_bytes=#{speaker.to_s.bytesize} " \
                           "utterances=#{profile[:utterance_count]}"
 
                 { success: true, **profile }
               end
 
               def utterances_by_speech_act(speech_act:, **)
+                engine = (@engine ||= Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::PragmaticEngine.new)
                 unless Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants.valid_speech_act?(speech_act)
                   log.debug 'action=utterances_by_speech_act status=skipped reason=invalid_speech_act'
                   return { success: false, error: :invalid_speech_act }
@@ -99,6 +104,7 @@ module Legion
               end
 
               def utterances_by_speaker(speaker:, **)
+                engine = (@engine ||= Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::PragmaticEngine.new)
                 if speaker.to_s.length < 3
                   log.debug 'action=utterances_by_speaker status=skipped reason=invalid_speaker'
                   return { success: false, error: :invalid_speaker }
@@ -112,6 +118,7 @@ module Legion
               end
 
               def most_violated_maxim(**)
+                engine = (@engine ||= Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::PragmaticEngine.new)
                 maxim = engine.most_violated_maxim
 
                 log.debug "[pragmatic_inference] most violated maxim=#{maxim.inspect}"
@@ -121,6 +128,7 @@ module Legion
               end
 
               def overall_cooperative_compliance(**)
+                engine = (@engine ||= Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::PragmaticEngine.new)
                 cooperation = engine.overall_cooperation
                 total = engine.count
 
@@ -130,6 +138,7 @@ module Legion
               end
 
               def update_pragmatic_inference(**)
+                engine = (@engine ||= Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::PragmaticEngine.new)
                 engine.decay_all
 
                 log.debug "[pragmatic_inference] decay applied to #{engine.count} utterances"
@@ -139,18 +148,13 @@ module Legion
               end
 
               def pragmatic_inference_stats(**)
+                engine = (@engine ||= Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::PragmaticEngine.new)
                 stats = engine.to_h
 
                 log.debug "[pragmatic_inference] stats: utterances=#{stats[:utterance_count]} " \
                           "cooperation=#{stats[:overall_cooperation]}"
 
                 { success: true, **stats }
-              end
-
-              private
-
-              def engine
-                @engine ||= Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::PragmaticEngine.new
               end
             end
           end

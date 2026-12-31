@@ -19,8 +19,6 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'decision logging' do
     end
   end
 
-  private
-
   def messages(level)
     events.select { |severity, _| severity == level }.map { |_, message| message }
   end
@@ -174,7 +172,7 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'decision logging' do
       actions = events.map { |_, message| message[/\Aaction=(\w+)/, 1] }
       expect(actions).to match_array(Legion::Extensions::Agentic::Language::InnerSpeech::Runners::InnerSpeech.public_instance_methods(false).map(&:to_s))
       expect(messages(:info)).to include('action=switch_inner_voice active_voice=curious')
-      expect(messages(:debug)).to include(a_string_including('action=update_inner_speech stream_size=7', 'urgent=1'))
+      expect(messages(:info)).to include(a_string_including('action=update_inner_speech stream_size=7', 'urgent=1'))
       expect(events.inspect).not_to include(text, 'topic-canary', 'redirect-canary')
     end
 

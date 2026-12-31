@@ -11,33 +11,33 @@ module Legion
             class Frame
               attr_reader :id, :name, :domain, :slots, :relations, :activation, :activation_count, :created_at
 
-              def initialize(name:, domain:)
+              def initialize(name:, domain:, **)
                 @id               = SecureRandom.uuid
                 @name             = name
                 @domain           = domain
                 @slots            = {}
                 @relations        = []
-                @activation       = DEFAULT_ACTIVATION
+                @activation       = Legion::Extensions::Agentic::Language::FrameSemantics::Helpers::DEFAULT_ACTIVATION
                 @activation_count = 0
                 @created_at       = Time.now.utc
               end
 
-              def add_slot(name:, slot_type: :core, required: true)
-                return nil unless SLOT_TYPES.include?(slot_type.to_sym)
+              def add_slot(name:, slot_type: :core, required: true, **)
+                return nil unless Legion::Extensions::Agentic::Language::FrameSemantics::Helpers::SLOT_TYPES.include?(slot_type.to_sym)
 
                 @slots[name] = { type: slot_type, filler: nil, required: required }
                 self
               end
 
-              def fill_slot(name:, filler:)
+              def fill_slot(name:, filler:, **)
                 return false unless @slots.key?(name)
 
                 @slots[name][:filler] = filler
-                @activation = [@activation + SLOT_FILL_BOOST, 1.0].min
+                @activation = [@activation + Legion::Extensions::Agentic::Language::FrameSemantics::Helpers::SLOT_FILL_BOOST, 1.0].min
                 true
               end
 
-              def clear_slot(name:)
+              def clear_slot(name:, **)
                 return false unless @slots.key?(name)
 
                 @slots[name][:filler] = nil
@@ -61,28 +61,28 @@ module Legion
               end
 
               def complete?
-                completion_ratio >= COMPLETION_THRESHOLD
+                completion_ratio >= Legion::Extensions::Agentic::Language::FrameSemantics::Helpers::COMPLETION_THRESHOLD
               end
 
               def activate!
-                @activation = [@activation + ACTIVATION_BOOST, 1.0].min
+                @activation = [@activation + Legion::Extensions::Agentic::Language::FrameSemantics::Helpers::ACTIVATION_BOOST, 1.0].min
                 @activation_count += 1
                 self
               end
 
               def decay!
-                @activation = [@activation - ACTIVATION_DECAY, 0.0].max
+                @activation = [@activation - Legion::Extensions::Agentic::Language::FrameSemantics::Helpers::ACTIVATION_DECAY, 0.0].max
                 self
               end
 
               def activation_label
-                ACTIVATION_LABELS.each do |range, label|
+                Legion::Extensions::Agentic::Language::FrameSemantics::Helpers::ACTIVATION_LABELS.each do |range, label|
                   return label if range.cover?(@activation)
                 end
                 :inactive
               end
 
-              def add_relation(relation:, target_frame_id:)
+              def add_relation(relation:, target_frame_id:, **)
                 @relations << { relation: relation, target_frame_id: target_frame_id }
                 self
               end

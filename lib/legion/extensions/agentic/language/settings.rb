@@ -122,7 +122,6 @@ module Legion
 
           raise ArgumentError, "#{name} thresholds must be in descending order"
         end
-        private_class_method :validate_scores!
 
         def self.validate_partner!(partner:, **)
           raise ArgumentError, 'partner must be a hash' unless partner.is_a?(Hash)
@@ -149,8 +148,6 @@ module Legion
           word.is_a?(String) && word.bytesize.between?(1, 64) && [Encoding::UTF_8, Encoding::US_ASCII].include?(word.encoding) &&
             word.valid_encoding? && word.match?(/\A[\p{L}\p{N}\p{M}]+\z/)
         end
-
-        private_class_method :valid_word?
       end
     end
   end

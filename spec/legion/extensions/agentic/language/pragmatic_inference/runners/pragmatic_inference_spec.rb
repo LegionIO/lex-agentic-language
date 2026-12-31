@@ -8,7 +8,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PragmaticInference::Runner
   let(:compliant_scores) { { quality: 0.9, quantity: 0.8, relevance: 0.9, manner: 0.95 } }
   let(:violating_scores) { { quality: 0.05, quantity: 0.9, relevance: 0.9, manner: 0.9 } }
 
-  def analyze(speaker: 'alice', speech_act: :assert, scores: compliant_scores)
+  def analyze(speaker: 'alice', speech_act: :assert, scores: compliant_scores, **)
     client.analyze_utterance(
       content:      'test content',
       speaker:      speaker,

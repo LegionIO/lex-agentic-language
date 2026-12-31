@@ -12,10 +12,10 @@ module Legion
       module Language
         module ConceptualBlending
           class Client
-            include Runners::ConceptualBlending
+            include Legion::Extensions::Agentic::Language::ConceptualBlending::Runners::ConceptualBlending
 
-            def initialize(engine: nil)
-              @engine = engine || Helpers::BlendingEngine.new
+            def initialize(engine: nil, **)
+              @engine = engine || Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::BlendingEngine.new
             end
           end
         end

@@ -50,6 +50,21 @@ RSpec.describe Legion::Extensions::Agentic::Language::Grammar::Helpers::Construa
       expect(c.construction_id).to eq('abc-123')
     end
 
+    it 'preserves the optional construction reference and unrelated context through the real engine' do
+      engine = Legion::Extensions::Agentic::Language::Grammar::Helpers::GrammarEngine.new
+      [{}, { construction_id: nil }, { construction_id: false }, { construction_id: 'linked' }].each do |options|
+        direct = described_class.new(scene: 's', perspective: 'p', figure: 'f', ground: 'g', **options, trace_context: 'extra')
+        built = engine.create_construal(scene: 's', perspective: 'p', figure: 'f', ground: 'g', **options, trace_context: 'extra')
+        [direct, built].each do |item|
+          expect(item.construction_id).to eq(options.fetch(:construction_id, nil))
+          expect(item.dynamicity).to eq(0.5)
+          expect(item.specificity).to eq(:intermediate)
+        end
+      end
+      runner = Legion::Extensions::Agentic::Language::Grammar::Runners::CognitiveGrammar
+      expect(runner.instance_method(:create_grammar_construal).parameters).to include(%i[key construction_id])
+    end
+
     it 'clamps dynamicity to 0..1' do
       c = described_class.new(scene: 's', perspective: 'p', figure: 'f', ground: 'g', dynamicity: 1.5)
       expect(c.dynamicity).to eq(1.0)

@@ -10,8 +10,6 @@ module Legion
           module ReviewRequirements
             EMPTY_PRODUCT = { format: 'none', criteria: [].freeze, evidence: '' }.freeze
 
-            private
-
             # Two proposed edits are not evidence of a shared assignment.
             # Offer a joint vote only for a product named in both the model
             # topic and the person's current task. Never infer a synonym.
@@ -188,7 +186,7 @@ module Legion
             # An empty array sometimes accompanies an explicit request for
             # a named product. Offer only the existing format that appears
             # in both the task and its summary. The reviewer decides it.
-            def quoted_product(item, supplied: nil)
+            def quoted_product(item, supplied: nil, **)
               return unless fresh_documented_work?(item)
               return unless evidence?(item.merge(kind: 'question')) && !denied?(item[:evidence])
 
@@ -455,7 +453,9 @@ module Legion
             # unused format field. An actual product or a named requirement
             # can never be dropped by treating that field as an abstention.
             def omit_unrequested_product(item, proposed)
-              return false unless proposed == EMPTY_PRODUCT || redundant_product?(item, proposed)
+              return false unless proposed == EMPTY_PRODUCT || redundant_product?(
+                item, proposed
+              )
 
               item.delete(:deliverable_requirement)
               true
@@ -546,7 +546,7 @@ module Legion
               item[:deliverable_requirement] = { format: format, criteria: [], evidence: quote }
             end
 
-            def current_criteria(items, limits, complete: false)
+            def current_criteria(items, limits, complete: false, **)
               return unless items.is_a?(Array) && items.size <= limits[:max_items]
               return unless items.all? { |text| safe_label?(text, limits[:max_value_bytes], check: true) && text == text.strip }
               return unless items.uniq { |text| text.unicode_normalize(:nfkc).downcase(:fold).gsub(/[[:space:]]+/, ' ') }.size == items.size

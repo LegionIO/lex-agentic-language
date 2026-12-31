@@ -57,7 +57,8 @@ module Legion
             def attach!(request:, limits:, **)
               return json_dump(request).bytesize if @units.empty?
 
-              expanded = request.merge(system: request[:system] + CONTEXT, input: request[:input].merge(recent_turns: []))
+              expanded = request.merge(system: request[:system] + CONTEXT,
+                                       input:  request[:input].merge(recent_turns: []))
               bytes = json_dump(expanded).bytesize
               # Explicit links already have a full reply at extraction and
               # a narrow reply clause when reviewing a particular prior.
@@ -96,8 +97,6 @@ module Legion
             def assistant_match?(**)
               @units.any? { |unit,| unit.last[:role] == :assistant && yield(unit.last[:content]) }
             end
-
-            private
 
             def newest_unit(pending, remaining)
               latest = snapshot(pending.pop, remaining)

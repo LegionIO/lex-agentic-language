@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.61] - 2026-12-31
+
+### Changed
+- Keep all consolidated language components local by default while preserving the existing scheduled inner-speech actor.
+- Move runner implementation to the existing linguistic and journal owners without exposing helper functions as operations. Preserve constructor-injected state, public positional contracts and narrative text.
+- Accept additional context on existing keyword APIs, qualify inherited sibling constants and remove the broad runner return-cop suppression.
+- Report narration, committed journal entries and background decay at info level. Add explicit success metadata to legacy Grammar, Frame Semantics and Language operation results while preserving their existing fields.
+
 ## [0.1.60] - 2026-12-31
 
 ### Fixed

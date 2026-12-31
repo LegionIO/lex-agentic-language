@@ -26,8 +26,6 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'reviewin
     view
   end
 
-  private
-
   def verdict(view, **choices)
     refs = view.review_request.fetch(:input).fetch(:candidates)
     { recurrence: 'repeated_events', recurrence_evidence: occasion, coverage: 'whole_work',

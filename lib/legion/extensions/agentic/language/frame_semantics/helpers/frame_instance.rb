@@ -11,7 +11,7 @@ module Legion
             class FrameInstance
               attr_reader :id, :frame_id, :frame_name, :slot_fillers, :context, :confidence, :created_at
 
-              def initialize(frame_id:, frame_name:, slot_fillers:, context:, confidence: 0.7)
+              def initialize(frame_id:, frame_name:, slot_fillers:, context:, confidence: 0.7, **)
                 @id           = SecureRandom.uuid
                 @frame_id     = frame_id
                 @frame_name   = frame_name

@@ -11,7 +11,7 @@ module Legion
             class NarrativeEvent
               attr_reader :id, :content, :event_type, :characters, :causes, :timestamp, :domain
 
-              def initialize(content:, event_type:, characters: [], causes: [], domain: nil, id: nil, timestamp: nil)
+              def initialize(content:, event_type:, characters: [], causes: [], domain: nil, id: nil, timestamp: nil, **)
                 @id         = id || SecureRandom.uuid
                 @content    = content
                 @event_type = event_type

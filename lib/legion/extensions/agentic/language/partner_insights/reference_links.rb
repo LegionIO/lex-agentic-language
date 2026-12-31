@@ -85,8 +85,6 @@ module Legion
               text.match?(RETRIEVAL) && text.match?(PREPARED) && !text.match?(CONFLICT)
             end
 
-            private
-
             # Asking about a subject alone never requests earlier work.
             def work_requested?
               return false unless @prepared_request
@@ -115,7 +113,8 @@ module Legion
               @prepared_request = prepared_request?
               return unless @prepared_request
 
-              @requested_object = @human.strip.unicode_normalize(:nfkc).downcase(:fold)[NAMED_DISPLAY, :object]
+              @requested_object = @human.strip.unicode_normalize(:nfkc).downcase(:fold)[NAMED_DISPLAY,
+                                                                                        :object]
               matches = prior.each_with_index.filter_map do |raw, index|
                 ref = "p#{index + 1}"
                 row = @references[ref]
@@ -123,7 +122,7 @@ module Legion
 
                 title = field(raw, :verified_title)
                 next unless safe_label?(title, limits[:max_value_bytes])
-                next unless ReferenceLinks.requested_title?(content: @human, title: title)
+                next unless Legion::Extensions::Agentic::Language::PartnerInsights::ReferenceLinks.requested_title?(content: @human, title: title)
 
                 [ref, title]
               end
@@ -188,7 +187,10 @@ module Legion
             # both the objective and a distinct cue already on that goal.
             def corroborated_objective?(row)
               claims = @references.values.select do |prior|
-                NEEDS.include?(prior[:kind]) && prior.values_at(:scope, :source, :topic) == row.values_at(:scope, :source, :topic)
+                NEEDS.include?(prior[:kind]) && prior.values_at(:scope, :source,
+                                                                :topic) == row.values_at(
+                                                                  :scope, :source, :topic
+                                                                )
               end
               return false unless claims.one? && row[:source]
 
@@ -209,8 +211,11 @@ module Legion
             # Only the display instruction is removable. In Spanish the
             # person may ask for the whole product before the saved marker.
             def requested_description
-              object = @human.strip.unicode_normalize(:nfkc).downcase(:fold).sub(RETRIEVAL, '')
-              object = object.sub(/(?<=\p{L}) +complet[ao]s? +que +(?=#{PREPARED})/o, ' ')
+              object = @human.strip.unicode_normalize(:nfkc).downcase(:fold).sub(
+                RETRIEVAL, ''
+              )
+              object = object.sub(/(?<=\p{L}) +complet[ao]s? +que +(?=#{PREPARED})/o,
+                                  ' ')
               product, _, context = object.partition(PREPARED)
               return [] if terms(product).empty? && terms(context.split.first.to_s).empty?
 
@@ -372,7 +377,7 @@ module Legion
               current.size <= limits[:max_continuation_references] && current.map { |item| item[:topic] }.uniq.one? ? current : []
             end
 
-            def best_matches(rows, text, review: false, allow_cues: false)
+            def best_matches(rows, text, review: false, allow_cues: false, **)
               return [] if rows.empty?
 
               query = reference_terms(text)
@@ -473,7 +478,9 @@ module Legion
             def support?(item, prior)
               return false unless prior && prior[:kind] != 'goal' && item[:scope] == prior[:scope]
               return false unless same_meaning_group?(item, prior)
-              return false if item[:evidence].match?(WITHDRAWN) || denied?(item[:evidence]) || copied?(prior[:value], item[:evidence])
+              return false if item[:evidence].match?(WITHDRAWN) || denied?(item[:evidence]) || copied?(
+                prior[:value], item[:evidence]
+              )
               return false unless grounded_restatement?(item, prior)
 
               proposed = item[:topic] != '' || item[:value] != ''

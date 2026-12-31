@@ -19,20 +19,20 @@ module Legion
                 @event_count = 0
               end
 
-              def create_narrative(title:, domain: nil)
+              def create_narrative(title:, domain: nil, **)
                 evict_oldest_narrative if @narratives.size >= MAX_NARRATIVES
-                narrative = Narrative.new(title: title, domain: domain)
+                narrative = Legion::Extensions::Agentic::Language::NarrativeReasoning::Helpers::Narrative.new(title: title, domain: domain)
                 @narratives[narrative.id] = narrative
                 narrative
               end
 
-              def add_narrative_event(narrative_id:, content:, event_type:, characters: [], causes: [])
+              def add_narrative_event(narrative_id:, content:, event_type:, characters: [], causes: [], **)
                 narrative = @narratives[narrative_id]
                 return nil unless narrative
                 return nil unless EVENT_TYPES.include?(event_type)
 
                 domain = narrative.domain
-                event = NarrativeEvent.new(
+                event = Legion::Extensions::Agentic::Language::NarrativeReasoning::Helpers::NarrativeEvent.new(
                   content:    content,
                   event_type: event_type,
                   characters: characters,
@@ -44,21 +44,21 @@ module Legion
                 narrative.add_event(event)
               end
 
-              def add_narrative_theme(narrative_id:, theme:)
+              def add_narrative_theme(narrative_id:, theme:, **)
                 narrative = @narratives[narrative_id]
                 return nil unless narrative
 
                 narrative.add_theme(theme)
               end
 
-              def advance_narrative(narrative_id:)
+              def advance_narrative(narrative_id:, **)
                 narrative = @narratives[narrative_id]
                 return nil unless narrative
 
                 narrative.advance_arc!
               end
 
-              def trace_causal_chain(narrative_id:)
+              def trace_causal_chain(narrative_id:, **)
                 narrative = @narratives[narrative_id]
                 return [] unless narrative
 
@@ -69,11 +69,11 @@ module Legion
                 @narratives.values.select(&:complete?)
               end
 
-              def by_domain(domain:)
+              def by_domain(domain:, **)
                 @narratives.values.select { |n| n.domain == domain }
               end
 
-              def most_coherent(limit: 5)
+              def most_coherent(limit: 5, **)
                 @narratives.values
                            .sort_by { |n| -n.coherence }
                            .first(limit)
@@ -102,8 +102,6 @@ module Legion
                   total_events: @event_count
                 }
               end
-
-              private
 
               def evict_oldest_narrative
                 oldest = @narratives.values.min_by(&:created_at)

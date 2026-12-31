@@ -11,7 +11,11 @@ module Legion
         module Runners
           module Dream
             include Legion::Logging::Helper
-            extend self
+
+            include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
+                                                        Legion::Extensions::Helpers.const_defined?(:Lex, false)
+            extend Legion::Extensions::Agentic::Language::Runners::Dream
+
             extend Legion::Extensions::Agentic::Language::DreamRoutes
 
             # A standalone host may load the runner before LEX discovery.
@@ -49,7 +53,7 @@ module Legion
                   commit.call(narration: narration)
                 end
               end
-              result = receipt(outcome: outcome, task_id: task)
+              result = Legion::Extensions::Agentic::Language.dream_receipt(outcome: outcome, task_id: task)
               case result[:status]
               when :reviewed then log.info('action=dream_review status=reviewed', task_id: task)
               when :failed then log.warn('action=dream_review status=failed', task_id: task)
@@ -57,38 +61,6 @@ module Legion
               else log.debug("action=dream_review status=#{result[:status]}", task_id: task)
               end
               result
-            end
-
-            private
-
-            # Private review data and exception details never become job results.
-            def receipt(outcome:, task_id:, **)
-              return { success: false, status: :failed } unless outcome.is_a?(Hash) && !outcome[:error]
-              return { success: true, status: :reviewed } if outcome[:success] == true && outcome[:status] == :reviewed
-              return { success: false, status: :failed } unless outcome[:success] == false
-
-              status = outcome[:status]
-              if status == :skipped && outcome[:reason] == :repeated_dream
-                return { success: false, status: 'task.skipped', reason: :repeated_dream } if tracked?(task_id: task_id)
-
-                return { success: false, status: :deferred }
-              end
-              if %i[stale inactive].include?(status) && tracked?(task_id: task_id)
-                return { success: false, status: status == :inactive ? 'task.cancelled' : 'task.skipped', reason: status }
-              end
-
-              status = :failed unless %i[stale deferred expired inactive].include?(status)
-              { success: false, status: status }
-            end
-
-            # The optional LegionIO host owns task status. A caller supplying
-            # an ID outside its exact review keeps the standalone response.
-            def tracked?(task_id:, **)
-              return false unless task_id && Legion.const_defined?(:Context, false)
-
-              task = Legion::Context.current_task_context
-              task && task[:task_id] == task_id && task[:runner_class] == Legion::Extensions::Agentic::Language::Runners::Dream.name &&
-                task[:function].to_s == 'review'
             end
           end
         end

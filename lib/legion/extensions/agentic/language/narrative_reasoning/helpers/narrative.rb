@@ -28,7 +28,7 @@ module Legion
               attr_reader :id, :title, :domain, :events, :characters, :themes,
                           :arc_stage, :coherence, :created_at, :last_updated_at
 
-              def initialize(title:, domain: nil, id: nil)
+              def initialize(title:, domain: nil, id: nil, **)
                 @id             = id || SecureRandom.uuid
                 @title          = title
                 @domain         = domain
@@ -45,7 +45,9 @@ module Legion
                 @events << event
                 event.characters.each { |chr| @characters << chr unless @characters.include?(chr) }
                 auto_advance_arc
-                @coherence = (@coherence + COHERENCE_BOOST).clamp(COHERENCE_FLOOR, COHERENCE_CEILING)
+                @coherence = (@coherence + COHERENCE_BOOST).clamp(
+                  COHERENCE_FLOOR, COHERENCE_CEILING
+                )
                 @last_updated_at = Time.now.utc
                 event
               end
@@ -77,7 +79,9 @@ module Legion
               end
 
               def coherence_label
-                COHERENCE_LABELS.find { |range, _label| range.cover?(@coherence) }&.last || :incoherent
+                COHERENCE_LABELS.find do |range, _label|
+                  range.cover?(@coherence)
+                end&.last || :incoherent
               end
 
               def complete?
@@ -85,7 +89,9 @@ module Legion
               end
 
               def decay_coherence
-                @coherence = (@coherence - DECAY_RATE).clamp(COHERENCE_FLOOR, COHERENCE_CEILING)
+                @coherence = (@coherence - DECAY_RATE).clamp(
+                  COHERENCE_FLOOR, COHERENCE_CEILING
+                )
               end
 
               def to_h
@@ -105,13 +111,12 @@ module Legion
                 }
               end
 
-              private
-
               def auto_advance_arc
                 return if complete?
 
                 events_per_stage = [(@events.size / 5.0).ceil, 1].max
-                stage_idx = [(@events.size / events_per_stage), ARC_STAGES.size - 1].min
+                stage_idx = [(@events.size / events_per_stage),
+                             ARC_STAGES.size - 1].min
                 @arc_stage = ARC_STAGES[stage_idx]
               end
             end

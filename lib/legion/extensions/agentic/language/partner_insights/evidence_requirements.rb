@@ -13,8 +13,6 @@ module Legion
             QUOTED_COVERAGE = COVERAGE.merge('quoted_each_item' => 'item').freeze
             DOCUMENT = /(?<![\p{L}\p{N}_-])[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)+/
 
-            private
-
             # Document coverage and the actual source label are distinct
             # from the concept's retention scope and human provenance.
             # Keep accepting the earlier closed shape on existing readers.
@@ -45,7 +43,7 @@ module Legion
             def document_evidence(item, names)
               return unless names.is_a?(Array) && names.any? && evidence?(item.merge(kind: 'question'))
 
-              document = Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::DOCUMENT
+              document = DOCUMENT
               quote = item[:evidence]
               return quote if quote.scan(document) == names
               return unless item[:coverage] == 'quoted_each_item' && !quote.match?(document) && sufficient_words?(quote)
@@ -60,7 +58,7 @@ module Legion
             def checklist_clause(quote, names)
               return unless @single_concept && !assistant_echo? && !control_turn?
 
-              document = Legion::Extensions::Agentic::Language::PartnerInsights::EvidenceRequirements::DOCUMENT
+              document = DOCUMENT
               return unless @human.scan(document) == names && @human.index(quote) == @human.rindex(quote)
 
               boundary = Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::ASSISTANT_BREAK
@@ -192,7 +190,9 @@ module Legion
               return false unless source.is_a?(String) && [Encoding::UTF_8, Encoding::US_ASCII].include?(source.encoding)
               return false unless source.bytesize <= limits[:max_topic_bytes] && source.valid_encoding?
 
-              source.scan(DOCUMENT) == names && source.gsub(DOCUMENT, '').match?(/\A[[:space:],;،、；]+\z/)
+              source.scan(DOCUMENT) == names && source.gsub(
+                DOCUMENT, ''
+              ).match?(/\A[[:space:],;،、；]+\z/)
             end
 
             def overlapping_task?(task, quote)
@@ -287,7 +287,8 @@ module Legion
             end
 
             def literal_list(source, names, proof, limits)
-              return unless names.size >= 2 && source.gsub(DOCUMENT, '').match?(/\A[[:space:],،、]+\z/)
+              return unless names.size >= 2 && source.gsub(DOCUMENT,
+                                                           '').match?(/\A[[:space:],،、]+\z/)
               return unless proof.scan(DOCUMENT) == names
 
               document_span(names, proof, limits)
@@ -493,7 +494,8 @@ module Legion
               signals = Legion::Extensions::Agentic::Language::PartnerSignals.extract(content: @human)[:signals]
               return true if signals.any? { |row| EVIDENCE_FOCI.include?(row[:focus]) }
 
-              return true if @human.match?(DOCUMENT) && best_matches(prior, @human, review: true).one?
+              return true if @human.match?(DOCUMENT) && best_matches(prior,
+                                                                     @human, review: true).one?
 
               query = reference_terms(@human) - @reference_ignored
               @recent&.human_match? do |text|

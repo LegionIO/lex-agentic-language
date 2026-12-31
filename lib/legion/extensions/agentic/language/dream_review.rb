@@ -9,8 +9,6 @@ module Legion
         @dream_review = Concurrent::AtomicReference.new
 
         class << self
-          private
-
           attr_reader :dream_review
         end
 
@@ -46,6 +44,36 @@ module Legion
           return { success: false, status: :stale } unless active.call
 
           result
+        end
+
+        # Private review data and exception details never become job results.
+        def self.dream_receipt(outcome:, task_id:, **)
+          return { success: false, status: :failed } unless outcome.is_a?(Hash) && !outcome[:error]
+          return { success: true, status: :reviewed } if outcome[:success] == true && outcome[:status] == :reviewed
+          return { success: false, status: :failed } unless outcome[:success] == false
+
+          status = outcome[:status]
+          if status == :skipped && outcome[:reason] == :repeated_dream
+            return { success: false, status: 'task.skipped', reason: :repeated_dream } if tracked_dream_review?(task_id: task_id)
+
+            return { success: false, status: :deferred }
+          end
+          if %i[stale inactive].include?(status) && tracked_dream_review?(task_id: task_id)
+            return { success: false, status: status == :inactive ? 'task.cancelled' : 'task.skipped', reason: status }
+          end
+
+          status = :failed unless %i[stale deferred expired inactive].include?(status)
+          { success: false, status: status }
+        end
+
+        # The optional LegionIO host owns task status. A caller supplying
+        # an ID outside its exact review keeps the standalone response.
+        def self.tracked_dream_review?(task_id:, **)
+          return false unless task_id && Legion.const_defined?(:Context, false)
+
+          task = Legion::Context.current_task_context
+          task && task[:task_id] == task_id && task[:runner_class] == Legion::Extensions::Agentic::Language::Runners::Dream.name &&
+            task[:function].to_s == 'review'
         end
 
         # Inherit this hook. The runner builder lists directly defined

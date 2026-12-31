@@ -7,13 +7,11 @@ module Legion
         module FrameSemantics
           module Helpers
             class Client
-              include Runners::FrameSemantics
+              include Legion::Extensions::Agentic::Language::FrameSemantics::Runners::FrameSemantics
               include Legion::Logging::Helper
 
-              private
-
               def engine
-                @engine ||= FrameEngine.new
+                @engine ||= Legion::Extensions::Agentic::Language::FrameSemantics::Helpers::FrameEngine.new
               end
             end
           end

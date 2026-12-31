@@ -78,7 +78,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
 
   describe 'reflection data for LLM narration' do
     it 'maps reflection unacted_count to pending_adaptations' do
-      data = client.send(:llm_reflection_data, reflection: { health: 0.7, unacted_count: 3 })
+      data = Legion::Extensions::Agentic::Language::Narrator::Helpers::Synthesizer.llm_reflection_data(reflection: { health: 0.7, unacted_count: 3 })
 
       expect(data[:health]).to eq(0.7)
       expect(data[:pending_adaptations]).to eq(3)

@@ -7,18 +7,18 @@ module Legion
         module ConceptualBlending
           module Helpers
             class Blend
-              include Constants
+              include Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants
 
               attr_reader :id, :input_space_ids, :generic_space, :blended_elements,
                           :blend_type, :strength, :use_count, :created_at, :last_used_at
 
-              def initialize(input_space_ids:, generic_space:, blended_elements:, blend_type: :double_scope)
+              def initialize(input_space_ids:, generic_space:, blended_elements:, blend_type: :double_scope, **)
                 @id               = ::SecureRandom.uuid
                 @input_space_ids  = input_space_ids
                 @generic_space    = generic_space
                 @blended_elements = blended_elements
                 @blend_type       = blend_type
-                @strength         = DEFAULT_STRENGTH
+                @strength         = Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::DEFAULT_STRENGTH
                 @use_count        = 0
                 @created_at       = Time.now.utc
                 @last_used_at     = Time.now.utc
@@ -30,16 +30,20 @@ module Legion
                 self
               end
 
-              def elaborate(emergent_property:)
+              def elaborate(emergent_property:, **)
                 @blended_elements[:emergent_properties] ||= []
                 @blended_elements[:emergent_properties] << emergent_property
-                @strength = (@strength + ELABORATION_BOOST).clamp(STRENGTH_FLOOR, STRENGTH_CEILING)
+                @strength = (@strength + Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::ELABORATION_BOOST).clamp(
+                  Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::STRENGTH_FLOOR, Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::STRENGTH_CEILING
+                )
                 self
               end
 
-              def compress(removed_element:)
+              def compress(removed_element:, **)
                 @blended_elements[:merged_elements]&.delete(removed_element)
-                @strength = (@strength - COMPRESSION_PENALTY).clamp(STRENGTH_FLOOR, STRENGTH_CEILING)
+                @strength = (@strength - Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::COMPRESSION_PENALTY).clamp(
+                  Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::STRENGTH_FLOOR, Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::STRENGTH_CEILING
+                )
                 self
               end
 
@@ -51,19 +55,19 @@ module Legion
                 raw = ((element_count / 10.0) * 0.4) +
                       ((emergent_count / 5.0) * 0.4) +
                       (use_factor * 0.2)
-                raw.clamp(STRENGTH_FLOOR, STRENGTH_CEILING)
+                raw.clamp(Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::STRENGTH_FLOOR, Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::STRENGTH_CEILING)
               end
 
               def quality_label
                 score = quality_score
-                QUALITY_LABELS.each do |range, label|
+                Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::QUALITY_LABELS.each do |range, label|
                   return label if range.cover?(score)
                 end
                 :trivial
               end
 
               def stale?
-                (Time.now.utc - @last_used_at).to_i > STALE_THRESHOLD
+                (Time.now.utc - @last_used_at).to_i > Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::STALE_THRESHOLD
               end
 
               def to_h

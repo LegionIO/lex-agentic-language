@@ -99,8 +99,6 @@ module Legion
                 journal_entry(result: result, journal: journal, scope: scope, capacity: capacity, fingerprints: fingerprints, history_start: start, &)
               end
 
-              private
-
               def collect_with_sources(tick_results:, evidence:, source_occurrences: nil, **)
                 limits = settings[:narrator]
                 Legion::Extensions::Agentic::Language.validate_narrator!(narrator: limits)

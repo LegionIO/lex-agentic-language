@@ -414,8 +414,6 @@ module Legion
             output
           end
 
-          private
-
           def review_input(items)
             input = { human: @human, project_context: @project_context, candidates: items.map { |item| item[:request] } }
             input[:intent_ref] = @intent_ref if @intent_ref
@@ -472,7 +470,7 @@ module Legion
           end
 
           # Select instructions from admitted groups, never by matching words in human prose.
-          def instructions(items:, groups:)
+          def instructions(items:, groups:, **)
             return answer_instructions(decision: items.first[:row][:decision]) if items.first[:group] == :clarification
 
             kinds = items.filter_map { |item| item[:row][:kind] unless item[:request][:purpose] == 'work_intent' }
@@ -501,7 +499,7 @@ module Legion
             sections << RECURRENCE if @recurrence_ref
             sections << COVERAGE if @coverage_ref
             sections << QUOTED_CHECKLISTS if @coverage_ref && @quoted_checklists
-            sections << Legion::Extensions::Agentic::Language::PartnerReview::CRITERION_ROLE if @criterion_candidate
+            sections << CRITERION_ROLE if @criterion_candidate
             sections << CONDITION if items.any? { |item| item[:condition] }
             sections
           end
@@ -555,7 +553,7 @@ module Legion
 
           # An optional question must never displace the evidence or earlier
           # dialogue on which a human preference or correction depends.
-          def review_guidance(request:, bytes:, limits:, item:)
+          def review_guidance(request:, bytes:, limits:, item:, **)
             candidate = item.fetch(:request)
             expanded = @requested.merge(candidate.fetch(:ref) => item)
             input = request[:input].merge(candidates: request[:input][:candidates] + [candidate])
@@ -573,7 +571,8 @@ module Legion
             return SYSTEM + OPEN_QUESTION if @question
 
             uses = Legion::Extensions::Agentic::Language::PartnerInsights::Contract::QUESTION_USES
-            SYSTEM + format(CLARIFICATION, use: uses.fetch(decision))
+            SYSTEM + format(CLARIFICATION,
+                            use: uses.fetch(decision))
           end
 
           def nominate_answer(clarification:, prior:, limits:, **)
@@ -671,7 +670,7 @@ module Legion
             end
           end
 
-          def nominate(group, row, evidence, prior, previous, purpose: nil)
+          def nominate(group, row, evidence, prior, previous, purpose: nil, **)
             @nominations += 1
             evidence = cited_text(group, evidence)
             return unless evidence
@@ -791,7 +790,7 @@ module Legion
 
           # Check the lead-in too. A candidate quoting only "respuestas largas"
           # must not reverse the meaning of "No quiero respuestas largas".
-          def negated?(quote, corroborating:)
+          def negated?(quote, corroborating:, **)
             prefix = @human[0...@human.index(quote)].split(CLAUSE, -1).last
             clause = "#{prefix}#{quote}"
             # A repeated obstacle can be phrased negatively ("we did not pack
@@ -838,7 +837,7 @@ module Legion
             ref if @human.partition(text).first.match?(/[\p{L}\p{N}]/)
           end
 
-          def schema(refs: @candidates.keys)
+          def schema(refs: @candidates.keys, **)
             fields = { ref: { type: 'string', enum: refs }, supported: { type: 'boolean' } }
             item = { type: 'object', required: %w[ref supported], properties: fields, additionalProperties: false }
             checks = { type: 'array', minItems: refs.size, maxItems: refs.size, items: item }
@@ -859,9 +858,7 @@ module Legion
             end
             properties[:format_choice] = { type: 'string', enum: FORM_CHOICES } if @description_task
             properties[:coverage] = { type: 'string', enum: coverage_options.keys } if @coverage_ref
-            if @criterion_candidate
-              properties[:criterion_role] = { type: 'string', enum: Legion::Extensions::Agentic::Language::PartnerReview::CRITERION_ROLES }
-            end
+            properties[:criterion_role] = { type: 'string', enum: CRITERION_ROLES } if @criterion_candidate
             properties[:checks] = checks
             { type: 'object', properties: properties, required: properties.keys.map(&:to_s), additionalProperties: false }
           end
@@ -1004,7 +1001,7 @@ module Legion
 
           def check_display!(votes, fields)
             if @criterion_candidate
-              return false unless Legion::Extensions::Agentic::Language::PartnerReview::CRITERION_ROLES.include?(fields[:criterion_role])
+              return false unless CRITERION_ROLES.include?(fields[:criterion_role])
 
               votes[@coverage_ref] = false unless fields[:coverage] == 'quoted_each_item' && fields[:criterion_role] != 'unclear'
             end

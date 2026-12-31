@@ -29,7 +29,8 @@ module Legion
             /x
             # A copied inquiry may lose its question marks, but a different
             # inequality, numeric sign or scale can change the actual question.
-            INQUIRY_TERMS = Regexp.union(TERMS, %r{[\p{Sm}\p{Sc}°%‰٪/]|-(?=\p{Zs}*\p{N})|(?<=\p{N})[.,٫٬](?=\p{N})}).freeze
+            INQUIRY_TERMS = Regexp.union(TERMS,
+                                         %r{[\p{Sm}\p{Sc}°%‰٪/]|-(?=\p{Zs}*\p{N})|(?<=\p{N})[.,٫٬](?=\p{N})}).freeze
             QUANTITY = /[+−-]?\p{N}+(?:[.,٫٬]\p{N}+)*[%‰٪]?/
             QUOTED = /["“”„«»「」『』\x60]|(?<![\p{L}\p{M}])['‘][^'’\n]+['’](?![\p{L}\p{M}])/
             NICKNAME = /(?:["“„«「『‘]|(?<!\p{L})')([\p{L}\p{N}\p{M}_-]{1,32}(?: [\p{L}\p{M}\p{N}_-]{1,32})?)["”»」』’']/
@@ -167,7 +168,6 @@ module Legion
                 yield statement if statement.match?(/\p{L}/)
               end
             end
-            private_class_method :each_assistant_clause
 
             # A prior has already been selected by the scoped reference check.
             # Match its actual spelling without stemming or optional vocabulary.
@@ -204,7 +204,6 @@ module Legion
 
               words
             end
-            private_class_method :cited_words
 
             def self.cited_name?(names:, words:, **)
               grammar = Legion::Extensions::Agentic::Language::REQUIRED_STOP_WORDS
@@ -215,9 +214,6 @@ module Legion
               words.each { |word| index += 1 if anchors[index] == word }
               anchors.any? && index == anchors.size
             end
-            private_class_method :cited_name?
-
-            private
 
             # Extra stop words can remove support, never shorten a proposed
             # claim or a prior topic enough to turn a partial match into a full one.
@@ -245,7 +241,7 @@ module Legion
               !outside.match?(QUOTED) && sufficient_words?(outside)
             end
 
-            def safe_label?(text, limit, check: false)
+            def safe_label?(text, limit, check: false, **)
               text.is_a?(String) && text.bytesize.between?(1, limit) &&
                 Legion::Extensions::Agentic::Defense::EpistemicVigilance.safe_label?(text: text, max_bytes: limit) &&
                 !text.match?(QUOTED) && !text.match?(REPORTED) && !text.match?(check ? SOURCE_REPORT : SOURCE_LABEL) &&
@@ -254,7 +250,7 @@ module Legion
 
             # A one-turn check is an aid to the answering model. It never
             # becomes a partner fact, evidence of success or a tool request.
-            def grounded_direction(raw, limits, work: [], concepts: [], nominated: [])
+            def grounded_direction(raw, limits, work: [], concepts: [], nominated: [], **)
               item = diagnostic_proposal(raw, work, limits)
               return unless item
 
@@ -420,7 +416,7 @@ module Legion
 
             # Screen the second diagnostic on its own. A malformed or unrelated
             # alternative cannot disqualify a separately grounded primary.
-            def screened_countercheck(text, check, anchors, limits, prior:, tied:, work:)
+            def screened_countercheck(text, check, anchors, limits, prior:, tied:, work:, **)
               return unless check_form(text, limits)
               return if document_name?(text)
               return if (reference_terms(text) - reference_terms(check)).empty?
@@ -456,7 +452,7 @@ module Legion
               text.length < ceiling || (text.length == ceiling && text.match?(/\p{Sentence_Terminal}\p{Pe}*\z/))
             end
 
-            def check_form(text, limits, quote: nil)
+            def check_form(text, limits, quote: nil, **)
               return unless diagnostic_text?(text, limits)
 
               question = text.delete_prefix('¿').unicode_normalize(:nfkc)
@@ -569,7 +565,7 @@ module Legion
             # A verbatim assistant sentence cannot independently grade the work.
             # Compare the entire current comment, never a shared topic or phrase.
             def assistant_echo?
-              matches = ->(reply) { Grounding.echo_match?(text: reply, comment: @human) }
+              matches = ->(reply) { Legion::Extensions::Agentic::Language::PartnerInsights::Grounding.echo_match?(text: reply, comment: @human) }
               (@previous && matches.call(@previous)) || @recent&.assistant_match?(&matches)
             end
 
@@ -598,7 +594,7 @@ module Legion
             end
 
             # A narrow quote must not drop a temporary qualifier from its clause.
-            def temporary_evidence?(quote, preference: false)
+            def temporary_evidence?(quote, preference: false, **)
               qualifier = Legion::Extensions::Agentic::Language::PartnerSignals::TEMPORARY
               @admitted_clauses.any? do |span|
                 clause = @original_human[span[:start], span[:length]]
@@ -733,7 +729,7 @@ module Legion
               edit = item.values_at(:kind, :action, :source) == %w[need correct explicit]
               return !copied?(topic, quote) unless edit && prior && prior[:source] == 'explicit' && item[:value].match?(QUANTITY)
               return false unless current_condition_target?(prior)
-              return true if Grounding.condition_subject?(prior:, evidence: quote)
+              return true if Legion::Extensions::Agentic::Language::PartnerInsights::Grounding.condition_subject?(prior:, evidence: quote)
               return true if quote == @human && @verified_restatement&.call(ref: prior[:id], value: item[:value]) == true
 
               return false if quote.scan(QUANTITY) == item[:value].scan(QUANTITY)

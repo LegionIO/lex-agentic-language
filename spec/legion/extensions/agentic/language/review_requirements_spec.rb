@@ -25,9 +25,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'independ
     view
   end
 
-  private
-
-  def vote(view, supported: true)
+  def vote(view, supported: true, **)
     rows = view.review_request.dig(:input, :candidates)
     view.reviewed(result: { checks: rows.map { |row| { ref: row[:ref], supported: supported } } })
   end
@@ -134,9 +132,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'independ
                                              value: 'Verification that a restart after missing shipment receipts produces exactly one dispatch')
     end
 
-    private
-
-    def separated(claims: [support, fresh], source_text: human, prior: [record])
+    def separated(claims: [support, fresh], source_text: human, prior: [record], **)
       view = described_class.new(content: source_text, prior: prior)
       view.interpret(result: { domain: 'general', topic: topic, cues: [], relevant_ids: [], signals: [], preferences: [], concepts: claims })
       view

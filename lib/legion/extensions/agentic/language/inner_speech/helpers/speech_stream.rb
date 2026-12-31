@@ -7,7 +7,7 @@ module Legion
         module InnerSpeech
           module Helpers
             class SpeechStream
-              include Constants
+              include Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants
 
               attr_reader :utterances, :counter
 
@@ -17,10 +17,10 @@ module Legion
               end
 
               def append(content:, mode: :narrating, **)
-                return nil if @utterances.size >= MAX_STREAM_LENGTH
+                return nil if @utterances.size >= Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::MAX_STREAM_LENGTH
 
                 @counter += 1
-                utterance = Utterance.new(
+                utterance = Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Utterance.new(
                   id:      "utt_#{@counter}",
                   content: content,
                   mode:    mode,
@@ -34,19 +34,19 @@ module Legion
                 @utterances.last
               end
 
-              def recent(count: 5)
+              def recent(count: 5, **)
                 @utterances.last(count).map(&:to_h)
               end
 
-              def by_mode(mode:)
+              def by_mode(mode:, **)
                 @utterances.select { |u| u.mode == mode }.map(&:to_h)
               end
 
-              def by_voice(voice:)
+              def by_voice(voice:, **)
                 @utterances.select { |u| u.voice == voice }.map(&:to_h)
               end
 
-              def by_topic(topic:)
+              def by_topic(topic:, **)
                 @utterances.select { |u| u.topic == topic }.map(&:to_h)
               end
 
@@ -59,9 +59,9 @@ module Legion
               end
 
               def ruminating?
-                return false if @utterances.size < RUMINATION_THRESHOLD
+                return false if @utterances.size < Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::RUMINATION_THRESHOLD
 
-                recent_topics = @utterances.last(RUMINATION_THRESHOLD).map(&:topic)
+                recent_topics = @utterances.last(Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::RUMINATION_THRESHOLD).map(&:topic)
                 recent_topics.uniq.size == 1
               end
 
@@ -108,10 +108,8 @@ module Legion
                 }
               end
 
-              private
-
               def prune_stale
-                @utterances.reject! { |u| u.salience <= SALIENCE_FLOOR }
+                @utterances.reject! { |u| u.salience <= Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::SALIENCE_FLOOR }
               end
 
               def mode_distribution

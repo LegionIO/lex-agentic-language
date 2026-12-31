@@ -50,148 +50,142 @@ module Legion
 
               extend Legion::LLM::Helper
 
-              module_function
+              class << self
+                def available?(**) = llm_connected?
 
-              def available?(**) = llm_connected?
+                def narrate(sections_data: {}, dream_prompt: nil, inquiry_bytes: nil, **)
+                  return unless available?
 
-              def narrate(sections_data: {}, dream_prompt: nil, inquiry_bytes: nil, **)
-                return unless available?
-
-                prompt = dream_prompt || build_narrate_prompt(sections_data)
-                input_bytes = prompt.bytesize if prompt.is_a?(String)
-                if dream_prompt
-                  operation = :dream_narration
-                  prompt_bytes = input_bytes
-                  system, options = dream_request(inquiry_bytes: inquiry_bytes)
-                else
-                  operation = :narration
-                  system = SYSTEM_PROMPT
-                  options = {}
-                end
-                client = "lex-agentic-language/#{Legion::Extensions::Agentic::Language::VERSION}"
-                caller = {
-                  extension: 'lex-agentic-language', mode: :narrator, operation: :narrate,
-                  class: name, client: client, user_agent: client,
-                  requested_by: { type: :service, identity: 'gaia:mind', credential: :internal }
-                }
-                log.unknown "action=gaia_llm_call source=lex-agentic-language operation=#{operation} " \
-                            "api=chat input_bytes=#{input_bytes || :unknown} system_bytes=#{system.bytesize}"
-                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC) if prompt_bytes
-                response = llm_chat(
-                  message: prompt, system: system, caller: caller, debate: false,
-                  tools: [], tool_choice: { mode: :none }, **options
-                )
-                duration_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(2) if started
-                text, reason = narration_text(response: response)
-                if prompt_bytes
-                  if reason
-                    log.warn "action=dream_model status=rejected reason=#{reason} prompt_bytes=#{prompt_bytes} duration_ms=#{duration_ms}"
+                  prompt = dream_prompt || build_narrate_prompt(sections_data)
+                  input_bytes = prompt.bytesize if prompt.is_a?(String)
+                  if dream_prompt
+                    operation = :dream_narration
+                    prompt_bytes = input_bytes
+                    system, options = dream_request(inquiry_bytes: inquiry_bytes)
                   else
-                    log.info "action=dream_model status=completed prompt_bytes=#{prompt_bytes} reply_bytes=#{text.bytesize} duration_ms=#{duration_ms}"
+                    operation = :narration
+                    system = SYSTEM_PROMPT
+                    options = {}
+                  end
+                  client = "lex-agentic-language/#{Legion::Extensions::Agentic::Language::VERSION}"
+                  caller = {
+                    extension: 'lex-agentic-language', mode: :narrator, operation: :narrate,
+                    class: name, client: client, user_agent: client,
+                    requested_by: { type: :service, identity: 'gaia:mind', credential: :internal }
+                  }
+                  log.unknown "action=gaia_llm_call source=lex-agentic-language operation=#{operation} " \
+                              "api=chat input_bytes=#{input_bytes || :unknown} system_bytes=#{system.bytesize}"
+                  started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC) if prompt_bytes
+                  response = llm_chat(
+                    message: prompt, system: system, caller: caller, debate: false,
+                    tools: [], tool_choice: { mode: :none }, **options
+                  )
+                  duration_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(2) if started
+                  text, reason = narration_text(response: response)
+                  if prompt_bytes
+                    if reason
+                      log.warn "action=dream_model status=rejected reason=#{reason} prompt_bytes=#{prompt_bytes} duration_ms=#{duration_ms}"
+                    else
+                      log.info "action=dream_model status=completed prompt_bytes=#{prompt_bytes} reply_bytes=#{text.bytesize} duration_ms=#{duration_ms}"
+                    end
+                  end
+                  text
+                ensure
+                  if started && !duration_ms
+                    duration = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(2)
+                    log.warn "action=dream_model status=interrupted prompt_bytes=#{prompt_bytes} duration_ms=#{duration}"
                   end
                 end
-                text
-              ensure
-                if started && !duration_ms
-                  duration = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(2)
-                  log.warn "action=dream_model status=interrupted prompt_bytes=#{prompt_bytes} duration_ms=#{duration}"
+
+                def dream_request(inquiry_bytes:, **)
+                  narrator = Legion::Extensions::Agentic::Language.settings[:narrator]
+                  Legion::Extensions::Agentic::Language.validate_narrator!(narrator: narrator)
+                  options = {}
+                  limit = narrator[:dream_max_output_tokens]
+                  if limit
+                    host_limit = Legion::LLM.settings[:max_output_tokens]
+                    options[:tokens] = { max: [limit, host_limit].compact.min }
+                  end
+                  return [DREAM_PROMPT, options] unless inquiry_bytes
+
+                  properties = { narrative: { type: 'string' } }
+                  %i[objective question countercheck].each do |field|
+                    properties[field] = { type: 'string', maxLength: inquiry_bytes }
+                  end
+                  options[:schema] = { type: 'object', properties: properties, required: properties.keys.map(&:to_s), additionalProperties: false }
+                  [
+                    DREAM_PROMPT + format(
+                      INQUIRY_PROMPT, bytes: inquiry_bytes
+                    ), options
+                  ]
+                end
+
+                def narration_text(response:, **)
+                  return [nil, :invalid_response] unless response.is_a?(Legion::LLM::Inference::Response)
+                  return [nil, :tool_calls] unless response.tools == []
+
+                  stop = response.stop[:reason] if response.stop.is_a?(Hash)
+                  return [nil, stop] if %i[max_tokens content_filter tool_use error].include?(stop)
+                  return [nil, :incomplete_turn] unless %i[end_turn stop_sequence].include?(stop)
+                  return [nil, :not_assistant] unless response.message.is_a?(Hash) && response.message[:role] == :assistant
+
+                  text = response.message[:content]
+                  return [nil, :invalid_text] unless text.is_a?(String) && text.valid_encoding?
+
+                  text = text.strip
+                  text.empty? ? [nil, :empty_text] : [text, nil]
+                end
+
+                def build_narrate_prompt(sections_data)
+                  parts = [
+                    'Generate a first-person internal monologue based on the following cognitive state:',
+                    '',
+                    emotion_section(sections_data[:emotion] || {}),
+                    curiosity_section(sections_data[:curiosity] || {}),
+                    prediction_section(sections_data[:prediction] || {}),
+                    memory_section(sections_data[:memory] || {}),
+                    attention_section(sections_data[:attention] || {}),
+                    reflection_section(sections_data[:reflection] || {}),
+                    '',
+                    "Write a 3-5 sentence first-person narrative. Do not mention numbers directly \u2014 translate them into felt experience."
+                  ]
+                  parts.join("\n")
+                end
+
+                def emotion_section(emo)
+                  missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
+                  "EMOTION:\n- Valence: #{emo[:valence] || missing[:valence]}\n- Arousal: #{emo[:arousal] || missing[:arousal]}\n" \
+                    "- Gut signal: #{emo[:gut] || 'none'}"
+                end
+
+                def curiosity_section(cur)
+                  missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
+                  "CURIOSITY:\n- Intensity: #{cur[:intensity] || missing[:curiosity]}\n" \
+                    "- Active questions: #{cur[:wonder_count] || 0}\n- Top question: #{cur[:top_wonder] || 'none'}"
+                end
+
+                def prediction_section(pred)
+                  missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
+                  "PREDICTION:\n- Confidence: #{pred[:confidence] || missing[:confidence]}\n" \
+                    "- Pending: #{pred[:pending] || 0}\n- Mode: #{pred[:mode] || 'unknown'}"
+                end
+
+                def memory_section(mem)
+                  missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
+                  "MEMORY:\n- Active traces: #{mem[:trace_count] || 0}\n- Health: #{mem[:health] || missing[:memory_health]}"
+                end
+
+                def attention_section(att)
+                  domains = Array(att[:focused_domains]).join(', ')
+                  domains = 'none' if domains.empty?
+                  "ATTENTION:\n- Spotlight: #{att[:spotlight] || 0}\n- Peripheral: #{att[:peripheral] || 0}\n- Focused: #{domains}"
+                end
+
+                def reflection_section(ref)
+                  missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
+                  "REFLECTION:\n- Cognitive health: #{ref[:health] || missing[:reflection_health]}\n- Pending adaptations: #{ref[:pending_adaptations] || 0}"
                 end
               end
-
-              def dream_request(inquiry_bytes:, **)
-                narrator = Legion::Extensions::Agentic::Language.settings[:narrator]
-                Legion::Extensions::Agentic::Language.validate_narrator!(narrator: narrator)
-                options = {}
-                limit = narrator[:dream_max_output_tokens]
-                if limit
-                  host_limit = Legion::LLM.settings[:max_output_tokens]
-                  options[:tokens] = { max: [limit, host_limit].compact.min }
-                end
-                return [DREAM_PROMPT, options] unless inquiry_bytes
-
-                properties = { narrative: { type: 'string' } }
-                %i[objective question countercheck].each do |field|
-                  properties[field] = { type: 'string', maxLength: inquiry_bytes }
-                end
-                options[:schema] = { type: 'object', properties: properties, required: properties.keys.map(&:to_s), additionalProperties: false }
-                [DREAM_PROMPT + format(INQUIRY_PROMPT, bytes: inquiry_bytes), options]
-              end
-              private_class_method :dream_request
-
-              def narration_text(response:, **)
-                return [nil, :invalid_response] unless response.is_a?(Legion::LLM::Inference::Response)
-                return [nil, :tool_calls] unless response.tools == []
-
-                stop = response.stop[:reason] if response.stop.is_a?(Hash)
-                return [nil, stop] if %i[max_tokens content_filter tool_use error].include?(stop)
-                return [nil, :incomplete_turn] unless %i[end_turn stop_sequence].include?(stop)
-                return [nil, :not_assistant] unless response.message.is_a?(Hash) && response.message[:role] == :assistant
-
-                text = response.message[:content]
-                return [nil, :invalid_text] unless text.is_a?(String) && text.valid_encoding?
-
-                text = text.strip
-                text.empty? ? [nil, :empty_text] : [text, nil]
-              end
-              private_class_method :narration_text
-
-              def build_narrate_prompt(sections_data)
-                parts = [
-                  'Generate a first-person internal monologue based on the following cognitive state:',
-                  '',
-                  emotion_section(sections_data[:emotion] || {}),
-                  curiosity_section(sections_data[:curiosity] || {}),
-                  prediction_section(sections_data[:prediction] || {}),
-                  memory_section(sections_data[:memory] || {}),
-                  attention_section(sections_data[:attention] || {}),
-                  reflection_section(sections_data[:reflection] || {}),
-                  '',
-                  "Write a 3-5 sentence first-person narrative. Do not mention numbers directly \u2014 translate them into felt experience."
-                ]
-                parts.join("\n")
-              end
-
-              def emotion_section(emo)
-                missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
-                "EMOTION:\n- Valence: #{emo[:valence] || missing[:valence]}\n- Arousal: #{emo[:arousal] || missing[:arousal]}\n" \
-                  "- Gut signal: #{emo[:gut] || 'none'}"
-              end
-
-              def curiosity_section(cur)
-                missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
-                "CURIOSITY:\n- Intensity: #{cur[:intensity] || missing[:curiosity]}\n" \
-                  "- Active questions: #{cur[:wonder_count] || 0}\n- Top question: #{cur[:top_wonder] || 'none'}"
-              end
-
-              def prediction_section(pred)
-                missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
-                "PREDICTION:\n- Confidence: #{pred[:confidence] || missing[:confidence]}\n" \
-                  "- Pending: #{pred[:pending] || 0}\n- Mode: #{pred[:mode] || 'unknown'}"
-              end
-
-              def memory_section(mem)
-                missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
-                "MEMORY:\n- Active traces: #{mem[:trace_count] || 0}\n- Health: #{mem[:health] || missing[:memory_health]}"
-              end
-
-              def attention_section(att)
-                domains = Array(att[:focused_domains]).join(', ')
-                domains = 'none' if domains.empty?
-                "ATTENTION:\n- Spotlight: #{att[:spotlight] || 0}\n- Peripheral: #{att[:peripheral] || 0}\n- Focused: #{domains}"
-              end
-
-              def reflection_section(ref)
-                missing = Legion::Extensions::Agentic::Language.settings[:narrator][:missing_metrics]
-                "REFLECTION:\n- Cognitive health: #{ref[:health] || missing[:reflection_health]}\n- Pending adaptations: #{ref[:pending_adaptations] || 0}"
-              end
-
-              private_class_method :build_narrate_prompt
-              private_class_method :emotion_section
-              private_class_method :curiosity_section
-              private_class_method :prediction_section
-              private_class_method :memory_section
-              private_class_method :attention_section
-              private_class_method :reflection_section
             end
           end
         end

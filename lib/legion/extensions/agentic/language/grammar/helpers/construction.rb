@@ -9,12 +9,13 @@ module Legion
         module Grammar
           module Helpers
             class Construction
-              include Constants
+              include Legion::Extensions::Agentic::Language::Grammar::Helpers::Constants
 
               attr_reader :id, :form, :meaning, :expression_type, :usage_count, :domain, :created_at
               attr_accessor :activation
 
-              def initialize(form:, meaning:, expression_type:, domain:, activation: DEFAULT_ACTIVATION)
+              def initialize(form:, meaning:, expression_type:, domain:,
+                             activation: Legion::Extensions::Agentic::Language::Grammar::Helpers::Constants::DEFAULT_ACTIVATION, **)
                 @id              = SecureRandom.uuid
                 @form            = form
                 @meaning         = meaning
@@ -27,21 +28,21 @@ module Legion
 
               def use!
                 @usage_count += 1
-                @activation = [@activation + ACTIVATION_BOOST, 1.0].min.round(10)
+                @activation = [@activation + Legion::Extensions::Agentic::Language::Grammar::Helpers::Constants::ACTIVATION_BOOST, 1.0].min.round(10)
                 self
               end
 
               def decay!
-                @activation = [@activation - ACTIVATION_DECAY, 0.0].max
+                @activation = [@activation - Legion::Extensions::Agentic::Language::Grammar::Helpers::Constants::ACTIVATION_DECAY, 0.0].max
                 self
               end
 
               def entrenched?
-                @activation >= ENTRENCHMENT_THRESHOLD
+                @activation >= Legion::Extensions::Agentic::Language::Grammar::Helpers::Constants::ENTRENCHMENT_THRESHOLD
               end
 
               def activation_label
-                match = ACTIVATION_LABELS.find { |range, _| range.cover?(@activation) }
+                match = Legion::Extensions::Agentic::Language::Grammar::Helpers::Constants::ACTIVATION_LABELS.find { |range, _| range.cover?(@activation) }
                 match ? match.last : :ad_hoc
               end
 

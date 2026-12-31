@@ -5,8 +5,7 @@ require File.expand_path('lib/legion/extensions/agentic/language/version', __dir
 Gem::Specification.new do |spec|
   spec.name          = 'lex-agentic-language'
   spec.version       = Legion::Extensions::Agentic::Language::VERSION
-  spec.authors       = ['Esity']
-  spec.email         = ['matthewdiverson@gmail.com']
+  spec.authors       = ['LegionIO contributors']
 
   spec.summary       = 'LEX Agentic Language'
   spec.description   = 'LEX agentic language domain: linguistic processing and communication'

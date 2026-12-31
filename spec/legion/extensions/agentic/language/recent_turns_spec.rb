@@ -18,17 +18,15 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'recent d
     Legion::Settings.with_overlay({ extensions: { agentic: { language: { partner: values } } } }, &)
   end
 
-  private
-
   def pair(user, reply)
     [{ role: :user, content: user }, { role: :assistant, content: reply }]
   end
 
-  def signal(focus:, evidence: human)
+  def signal(focus:, evidence: human, **)
     { kind: 'preference', domain: 'release_review', scope: 'project', focus: focus, alternative: '', evidence: evidence }
   end
 
-  def requests(rows, proposal: neutral.merge(signals: [signal(focus: 'upgrade')]), content: human)
+  def requests(rows, proposal: neutral.merge(signals: [signal(focus: 'upgrade')]), content: human, **)
     target = reader(content: content, recent_turns: rows)
     extraction = target.request
     target.interpret(result: proposal)
@@ -234,8 +232,6 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'recent d
           'El lector actualizado también distingue los nuevos campos y omite los opcionales.'
       end.join("\n")
     end
-
-    private
 
     def essential_bytes(rows)
       full = reader(recent_turns: rows).request

@@ -7,18 +7,19 @@ module Legion
         module Grammar
           module Helpers
             class GrammarEngine
-              include Constants
+              include Legion::Extensions::Agentic::Language::Grammar::Helpers::Constants
 
               def initialize
                 @constructions = {}
                 @construals    = {}
               end
 
-              def create_construction(form:, meaning:, expression_type:, domain:, activation: DEFAULT_ACTIVATION)
-                return nil unless EXPRESSION_TYPES.include?(expression_type.to_sym)
+              def create_construction(form:, meaning:, expression_type:, domain:,
+                                      activation: Legion::Extensions::Agentic::Language::Grammar::Helpers::Constants::DEFAULT_ACTIVATION, **)
+                return nil unless Legion::Extensions::Agentic::Language::Grammar::Helpers::Constants::EXPRESSION_TYPES.include?(expression_type.to_sym)
 
                 prune_constructions_if_needed
-                construction = Construction.new(
+                construction = Legion::Extensions::Agentic::Language::Grammar::Helpers::Construction.new(
                   form:            form,
                   meaning:         meaning,
                   expression_type: expression_type,
@@ -31,12 +32,13 @@ module Legion
 
               def create_construal(scene:, perspective:, figure:, ground:,
                                    specificity: :intermediate, scope: :local,
-                                   dynamicity: 0.5, construction_id: nil)
-                return nil unless SPECIFICITY_LEVELS.include?(specificity.to_sym)
-                return nil unless SCOPE_LEVELS.include?(scope.to_sym)
+                                   dynamicity: 0.5, **opts)
+                construction_id = opts.fetch(:construction_id, nil)
+                return nil unless Legion::Extensions::Agentic::Language::Grammar::Helpers::Constants::SPECIFICITY_LEVELS.include?(specificity.to_sym)
+                return nil unless Legion::Extensions::Agentic::Language::Grammar::Helpers::Constants::SCOPE_LEVELS.include?(scope.to_sym)
 
                 prune_construals_if_needed
-                construal = Construal.new(
+                construal = Legion::Extensions::Agentic::Language::Grammar::Helpers::Construal.new(
                   scene:           scene,
                   perspective:     perspective,
                   figure:          figure,
@@ -50,14 +52,14 @@ module Legion
                 construal
               end
 
-              def use_construction(construction_id:)
+              def use_construction(construction_id:, **)
                 construction = @constructions[construction_id]
                 return nil unless construction
 
                 construction.use!
               end
 
-              def construals_for_scene(scene:)
+              def construals_for_scene(scene:, **)
                 @construals.values.select { |c| c.scene == scene }
               end
 
@@ -65,20 +67,20 @@ module Legion
                 @constructions.values.select(&:entrenched?)
               end
 
-              def constructions_by_domain(domain:)
+              def constructions_by_domain(domain:, **)
                 @constructions.values.select { |c| c.domain == domain }
               end
 
-              def constructions_by_type(expression_type:)
+              def constructions_by_type(expression_type:, **)
                 type = expression_type.to_sym
                 @constructions.values.select { |c| c.expression_type == type }
               end
 
-              def most_used(limit: 5)
+              def most_used(limit: 5, **)
                 @constructions.values.sort_by { |c| -c.usage_count }.first(limit)
               end
 
-              def most_activated(limit: 5)
+              def most_activated(limit: 5, **)
                 @constructions.values.sort_by { |c| -c.activation }.first(limit)
               end
 
@@ -100,17 +102,15 @@ module Legion
                 }
               end
 
-              private
-
               def prune_constructions_if_needed
-                return if @constructions.size < MAX_CONSTRUCTIONS
+                return if @constructions.size < Legion::Extensions::Agentic::Language::Grammar::Helpers::Constants::MAX_CONSTRUCTIONS
 
                 oldest = @constructions.values.min_by(&:activation)
                 @constructions.delete(oldest.id) if oldest
               end
 
               def prune_construals_if_needed
-                return if @construals.size < MAX_CONSTRUALS
+                return if @construals.size < Legion::Extensions::Agentic::Language::Grammar::Helpers::Constants::MAX_CONSTRUALS
 
                 oldest = @construals.values.min_by(&:created_at)
                 @construals.delete(oldest.id) if oldest

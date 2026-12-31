@@ -96,7 +96,6 @@ module Legion
             @human = whole ? @original_human : @admitted_clauses.map { |clause| clause[:text] }.join(' ').freeze
             true
           end
-          private :prepare_human
 
           # Keep original offsets. A report or rejected command owns the rest
           # of its paragraph; an open enclosure owns the rest of the turn.
@@ -126,7 +125,6 @@ module Legion
             admitted -= related if incomplete.to_s.unicode_normalize(:nfkc).match?(HUMAN_CONDITION)
             admitted
           end
-          private :admitted_clauses
 
           def each_human_clause(content:, limit: 64, **)
             index = 0
@@ -159,7 +157,6 @@ module Legion
             yield(span, paragraph) if span
             nil
           end
-          private :each_human_clause
 
           def human_enclosure(content:, index:, closing:, **)
             apostrophe = human_apostrophe?(content: content, index: index, closing: closing)
@@ -177,13 +174,11 @@ module Legion
 
             { closing: HUMAN_QUOTES.fetch(char, char), advance: 1 }
           end
-          private :human_enclosure
 
           def human_apostrophe?(content:, index:, closing:, **)
             index.positive? && ["'", '’'].include?(content[index]) &&
               content[index - 1].match?(/[\p{L}\p{M}]/) && (closing.nil? || content[index + 1]&.match?(/[\p{L}\p{M}]/))
           end
-          private :human_apostrophe?
 
           def human_delimiter(content:, index:, **)
             char = content[index]
@@ -199,7 +194,6 @@ module Legion
 
             { finish: index, advance: 1, paragraph: false }
           end
-          private :human_delimiter
 
           def human_span(content:, start:, finish:, **)
             raw = content[start...finish]
@@ -208,7 +202,6 @@ module Legion
 
             { text: text.freeze, start: start + raw.index(/\S/), length: text.length }
           end
-          private :human_span
 
           # Only the host can announce this shape and compare an earlier
           # statement. An extracted flag or a constructor block cannot do so.
@@ -217,7 +210,6 @@ module Legion
             match = provenance[:statement_match]
             @verified_restatement = match if match.is_a?(Proc) && match.lambda?
           end
-          private :prepare_host_context
 
           # A host can decline a screened turn before dispatch. The worker
           # still checks the serialized request budget when building it.
@@ -246,9 +238,8 @@ module Legion
               line.split(assistant_break).any? { |clause| !clause.match?(questions) && contrasts_value?(clause) }
             end
           end
-          private :quantity_contrast?
 
-          def contrasts_value?(clause, target: nil)
+          def contrasts_value?(clause, target: nil, **)
             quantities = clause.scan(Legion::Extensions::Agentic::Language::PartnerInsights::Grounding::QUANTITY)
             return false if quantities.empty? || quantities.size.odd?
 
@@ -272,7 +263,6 @@ module Legion
 
             quantity_subject?(previous, text, fragments.last)
           end
-          private :contrasts_value?
 
           def quantity_subject?(row, text, tail)
             topic = reference_terms(row[:topic])
@@ -286,7 +276,6 @@ module Legion
 
             (reference_terms(row[:value]) - topic).intersect?(query)
           end
-          private :quantity_subject?
 
           def control_turn?
             return true if @clarification || work_requested?
@@ -316,12 +305,10 @@ module Legion
               controls.any? { |pattern| clause.match?(pattern) }
             end
           end
-          private :control_turn?
 
           def mixed_control_turn?(**)
             @human != @original_human && control_turn?
           end
-          private :mixed_control_turn?
 
           def request(**)
             limits = eligible_limits
@@ -421,8 +408,6 @@ module Legion
             turn[:reviewed_task] = turn[:domain] if include_task_source && @question_task && turn[:signals] == [@question_task]
             turn
           end
-
-          private
 
           # An independent vote on one complete human question can disambiguate
           # its task. A partial quote or a predicted topic alone cannot.

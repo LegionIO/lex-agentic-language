@@ -20,9 +20,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'reviewed
     reader
   end
 
-  private
-
-  def decide(reader, supported:)
+  def decide(reader, supported:, **)
     review = reader.review_request
     expect(review).not_to be_nil
     reader.reviewed(result: { checks: review[:input][:candidates].map { |row| { ref: row[:ref], supported: supported } } })

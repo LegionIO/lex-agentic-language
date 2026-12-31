@@ -146,119 +146,127 @@ module Legion
             APPROACHES = %w[checklist draft comparison diagnostic_questions].freeze
             ANSWERS = %w[confirmed declined dismissed withdrawn].freeze
 
-            module_function
-
-            def system(prior: [], clarification: nil, quoted_checklists: false, **)
-              limits = Legion::Extensions::Agentic::Language.settings[:partner]
-              work_minimum = limits.values_at(:min_assert_confidence, :min_action_confidence).max
-              instructions = format(SYSTEM_TEMPLATE, limits.merge(max_relevant_ids: list_limits[:relevant_ids], min_work_confidence: work_minimum))
-              instructions << QUOTED_CHECKLISTS if quoted_checklists.equal?(true)
-              instructions << FACT_LINKS if prior.any? { |row| row[:kind] != 'goal' }
-              instructions << GOAL_LINKS if prior.any? { |row| row[:kind] == 'goal' }
-              if clarification
-                instructions << (clarification[:question] ? OPEN_QUESTION : format(CLARIFICATION, use: QUESTION_USES.fetch(clarification.fetch(:decision))))
+            class << self
+              def system(prior: [], clarification: nil, quoted_checklists: false, **)
+                limits = Legion::Extensions::Agentic::Language.settings[:partner]
+                work_minimum = limits.values_at(:min_assert_confidence, :min_action_confidence).max
+                instructions = format(SYSTEM_TEMPLATE,
+                                      limits.merge(max_relevant_ids: list_limits[:relevant_ids], min_work_confidence: work_minimum))
+                instructions << QUOTED_CHECKLISTS if quoted_checklists.equal?(true)
+                instructions << FACT_LINKS if prior.any? { |row| row[:kind] != 'goal' }
+                instructions << GOAL_LINKS if prior.any? { |row| row[:kind] == 'goal' }
+                if clarification
+                  instructions << (if clarification[:question]
+                                     OPEN_QUESTION
+                                   else
+                                     format(
+                                       CLARIFICATION, use: QUESTION_USES.fetch(clarification.fetch(:decision))
+                                     )
+                                   end)
+                end
+                instructions
               end
-              instructions
-            end
 
-            def list_limits(**)
-              limits = Legion::Extensions::Agentic::Language.settings[:partner]
-              { cues: limits[:max_cues], relevant_ids: [limits[:max_cues], limits[:max_prior]].min,
-                preferences: limits[:max_items], signals: limits[:max_items], concepts: limits[:max_items] }
-            end
+              def list_limits(**)
+                limits = Legion::Extensions::Agentic::Language.settings[:partner]
+                { cues: limits[:max_cues], relevant_ids: [limits[:max_cues], limits[:max_prior]].min,
+                  preferences: limits[:max_items], signals: limits[:max_items], concepts: limits[:max_items] }
+              end
 
-            def valid_confidence?(item:, **)
-              score = item[:confidence]
-              return false unless (score.is_a?(Float) || score.is_a?(Integer)) && score.finite?
+              def valid_confidence?(item:, **)
+                score = item[:confidence]
+                return false unless (score.is_a?(Float) || score.is_a?(Integer)) && score.finite?
 
-              limits = Legion::Extensions::Agentic::Language.settings[:partner]
-              fresh = item[:action] == 'assert' && [nil, ''].include?(item[:ref])
-              score.between?(fresh ? limits[:min_assert_confidence] : limits[:min_action_confidence], 1.0)
-            end
+                limits = Legion::Extensions::Agentic::Language.settings[:partner]
+                fresh = item[:action] == 'assert' && [nil, ''].include?(item[:ref])
+                score.between?(fresh ? limits[:min_assert_confidence] : limits[:min_action_confidence], 1.0)
+              end
 
-            def approach_candidate?(item:, **)
-              score = item[:confidence]
-              item[:kind] == 'preference' && item[:source] == 'explicit' && %w[assert correct].include?(item[:action]) &&
-                %w[project standing].include?(item[:scope]) && APPROACHES.include?(item[:approach]) &&
-                (score.is_a?(Float) || score.is_a?(Integer)) && score.between?(
-                  Legion::Extensions::Agentic::Language.settings[:partner][:min_approach_confidence], 1.0
+              def approach_candidate?(item:, **)
+                score = item[:confidence]
+                item[:kind] == 'preference' && item[:source] == 'explicit' && %w[assert correct].include?(item[:action]) &&
+                  %w[project
+                     standing].include?(item[:scope]) && APPROACHES.include?(item[:approach]) &&
+                  (score.is_a?(Float) || score.is_a?(Integer)) && score.between?(
+                    Legion::Extensions::Agentic::Language.settings[:partner][:min_approach_confidence], 1.0
+                  )
+              end
+
+              def schema(clarification: nil, quoted_checklists: false, **)
+                counts = list_limits
+                shape = fields(domain: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS), topic: string,
+                               cues: list(items: string, limit: counts[:cues]), relevant_ids: list(items: string, limit: counts[:relevant_ids]),
+                               preferences: list(items: preference, limit: counts[:preferences]), signals: list(items: signal, limit: counts[:signals]),
+                               concepts: list(items: concept(quoted_checklists: quoted_checklists), limit: counts[:concepts]))
+                return shape unless clarification
+
+                shape[:properties][:clarification] = fields(ref: string(values: [clarification[:ref], '']), answer: string(values: ANSWERS + ['']),
+                                                            evidence: string, confidence: { type: 'number' })
+                shape[:required] << 'clarification'
+                shape
+              end
+
+              def direction(**)
+                limits = Legion::Extensions::Agentic::Language.settings[:partner]
+                # JSON Schema counts code points. The reader also enforces the
+                # combined UTF-8 byte ceiling after any source labels are added.
+                check = string.merge(maxLength: limits.values_at(:max_clause_bytes, :max_evidence_bytes).min)
+                fields(check: check, countercheck: check.dup, evidence: string.merge(maxLength: limits[:max_evidence_bytes]), ref: string)
+              end
+
+              def work_request(**)
+                fields(evidence: string, ref: string)
+              end
+
+              def preference(**)
+                fields(domain: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::STYLE.keys),
+                       value: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::STYLE.values.flat_map(&:keys) + ['']),
+                       task: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS + ['']), operation: string(values: %w[set revoke]),
+                       scope: string(values: SCOPES), evidence: string)
+              end
+
+              def signal(**)
+                fields(kind: string(values: SIGNALS), domain: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS),
+                       focus: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::FOCI.keys),
+                       alternative: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::FOCI.keys + ['']),
+                       scope: string(values: SCOPES), evidence: string)
+              end
+
+              def concept(quoted_checklists: false, **)
+                limits = Legion::Extensions::Agentic::Language.settings[:partner]
+                shape = fields(kind: string(values: KINDS), action: string(values: FACT_ACTIONS | GOAL_ACTIONS), scope: string(values: SCOPES),
+                               topic: string, value: string, ref: string, cues: list(items: string, limit: limits[:max_cues]),
+                               source: string(values: %w[explicit inferred]), confidence: { type: 'number' }, evidence: string)
+                # Older observations were collected before a work format could
+                # be proposed. Omission must never turn into a guessed format.
+                shape[:properties][:approach] = string(values: APPROACHES + [''])
+                shape[:required].push('evidence_requirement', 'review_requirement', 'deliverable_requirement')
+                coverage = %w[each_item whole_work none]
+                coverage.insert(1, 'quoted_each_item') if quoted_checklists.equal?(true)
+                shape[:properties][:evidence_requirement] = fields(
+                  source_phrase: string, coverage: string(values: coverage), evidence: string,
+                  references: list(items: string, limit: limits[:max_cues])
                 )
-            end
+                shape[:properties][:review_requirement] = fields(kind:     string(values: %w[none independent_challenge]),
+                                                                 claim:    string.merge(maxLength: limits[:max_value_bytes]),
+                                                                 evidence: string.merge(maxLength: limits[:max_evidence_bytes]))
+                product = fields(format: string(values: APPROACHES), evidence: string,
+                                 criteria: list(items: string.merge(maxLength: limits[:max_value_bytes]), limit: limits[:max_items]))
+                shape[:properties][:deliverable_requirement] = list(items: product, limit: 1)
+                shape
+              end
 
-            def schema(clarification: nil, quoted_checklists: false, **)
-              counts = list_limits
-              shape = fields(domain: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS), topic: string,
-                             cues: list(items: string, limit: counts[:cues]), relevant_ids: list(items: string, limit: counts[:relevant_ids]),
-                             preferences: list(items: preference, limit: counts[:preferences]), signals: list(items: signal, limit: counts[:signals]),
-                             concepts: list(items: concept(quoted_checklists: quoted_checklists), limit: counts[:concepts]))
-              return shape unless clarification
+              def fields(**properties)
+                { type: 'object', properties: properties, additionalProperties: false, required: properties.keys.map(&:to_s) }
+              end
 
-              shape[:properties][:clarification] = fields(ref: string(values: [clarification[:ref], '']), answer: string(values: ANSWERS + ['']),
-                                                          evidence: string, confidence: { type: 'number' })
-              shape[:required] << 'clarification'
-              shape
-            end
+              def string(values: nil, **)
+                values ? { type: 'string', enum: values } : { type: 'string' }
+              end
 
-            def direction(**)
-              limits = Legion::Extensions::Agentic::Language.settings[:partner]
-              # JSON Schema counts code points. The reader also enforces the
-              # combined UTF-8 byte ceiling after any source labels are added.
-              check = string.merge(maxLength: limits.values_at(:max_clause_bytes, :max_evidence_bytes).min)
-              fields(check: check, countercheck: check.dup, evidence: string.merge(maxLength: limits[:max_evidence_bytes]), ref: string)
-            end
-
-            def work_request(**)
-              fields(evidence: string, ref: string)
-            end
-
-            def preference(**)
-              fields(domain: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::STYLE.keys),
-                     value: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::STYLE.values.flat_map(&:keys) + ['']),
-                     task: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS + ['']), operation: string(values: %w[set revoke]),
-                     scope: string(values: SCOPES), evidence: string)
-            end
-
-            def signal(**)
-              fields(kind: string(values: SIGNALS), domain: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::DOMAINS),
-                     focus: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::FOCI.keys),
-                     alternative: string(values: Legion::Extensions::Agentic::Language::PartnerSignals::FOCI.keys + ['']),
-                     scope: string(values: SCOPES), evidence: string)
-            end
-
-            def concept(quoted_checklists: false, **)
-              limits = Legion::Extensions::Agentic::Language.settings[:partner]
-              shape = fields(kind: string(values: KINDS), action: string(values: FACT_ACTIONS | GOAL_ACTIONS), scope: string(values: SCOPES),
-                             topic: string, value: string, ref: string, cues: list(items: string, limit: limits[:max_cues]),
-                             source: string(values: %w[explicit inferred]), confidence: { type: 'number' }, evidence: string)
-              # Older observations were collected before a work format could
-              # be proposed. Omission must never turn into a guessed format.
-              shape[:properties][:approach] = string(values: APPROACHES + [''])
-              shape[:required].push('evidence_requirement', 'review_requirement', 'deliverable_requirement')
-              coverage = %w[each_item whole_work none]
-              coverage.insert(1, 'quoted_each_item') if quoted_checklists.equal?(true)
-              shape[:properties][:evidence_requirement] = fields(
-                source_phrase: string, coverage: string(values: coverage), evidence: string,
-                references: list(items: string, limit: limits[:max_cues])
-              )
-              shape[:properties][:review_requirement] = fields(kind:     string(values: %w[none independent_challenge]),
-                                                               claim:    string.merge(maxLength: limits[:max_value_bytes]),
-                                                               evidence: string.merge(maxLength: limits[:max_evidence_bytes]))
-              product = fields(format: string(values: APPROACHES), evidence: string,
-                               criteria: list(items: string.merge(maxLength: limits[:max_value_bytes]), limit: limits[:max_items]))
-              shape[:properties][:deliverable_requirement] = list(items: product, limit: 1)
-              shape
-            end
-
-            def fields(**properties)
-              { type: 'object', properties: properties, additionalProperties: false, required: properties.keys.map(&:to_s) }
-            end
-
-            def string(values: nil, **)
-              values ? { type: 'string', enum: values } : { type: 'string' }
-            end
-
-            def list(items:, limit:, **)
-              { type: 'array', items: items, maxItems: limit }
+              def list(items:, limit:, **)
+                { type: 'array', items: items, maxItems: limit }
+              end
             end
           end
         end

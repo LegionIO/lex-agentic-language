@@ -6,10 +6,10 @@ module Legion
       module Language
         module InnerSpeech
           class Client
-            include Runners::InnerSpeech
+            include Legion::Extensions::Agentic::Language::InnerSpeech::Runners::InnerSpeech
 
-            def initialize(voice: nil)
-              @voice = voice || Helpers::InnerVoice.new
+            def initialize(voice: nil, **)
+              @voice = voice || Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::InnerVoice.new
             end
           end
         end

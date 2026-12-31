@@ -9,22 +9,26 @@ module Legion
         module ConceptualMetaphor
           module Helpers
             class Metaphor
-              include Constants
+              include Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants
 
               attr_reader :id, :source_domain, :target_domain, :metaphor_type,
                           :mappings, :entailments, :strength, :conventionality,
                           :use_count, :created_at, :last_used_at
 
               def initialize(source_domain:, target_domain:, metaphor_type:,
-                             mappings:, strength: nil, conventionality: nil)
+                             mappings:, strength: nil, conventionality: nil, **)
                 @id              = SecureRandom.uuid
                 @source_domain   = source_domain
                 @target_domain   = target_domain
                 @metaphor_type   = metaphor_type
                 @mappings        = mappings
                 @entailments     = []
-                @strength        = (strength || DEFAULT_STRENGTH).to_f.clamp(STRENGTH_FLOOR, STRENGTH_CEILING)
-                @conventionality = (conventionality || DEFAULT_STRENGTH).to_f.clamp(STRENGTH_FLOOR, STRENGTH_CEILING)
+                @strength        = (strength || Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::DEFAULT_STRENGTH).to_f.clamp(
+                  Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::STRENGTH_FLOOR, Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::STRENGTH_CEILING
+                )
+                @conventionality = (conventionality || Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::DEFAULT_STRENGTH).to_f.clamp(
+                  Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::STRENGTH_FLOOR, Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::STRENGTH_CEILING
+                )
                 @use_count       = 0
                 @created_at      = Time.now.utc
                 @last_used_at    = @created_at
@@ -33,7 +37,9 @@ module Legion
               def use!
                 @use_count   += 1
                 @last_used_at = Time.now.utc
-                @strength     = (@strength + REINFORCEMENT_BOOST).clamp(STRENGTH_FLOOR, STRENGTH_CEILING)
+                @strength     = (@strength + Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::REINFORCEMENT_BOOST).clamp(
+                  Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::STRENGTH_FLOOR, Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::STRENGTH_CEILING
+                )
                 increase_conventionality
               end
 
@@ -52,27 +58,33 @@ module Legion
               end
 
               def conventional?
-                @conventionality >= CONVENTIONALITY_THRESHOLD
+                @conventionality >= Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::CONVENTIONALITY_THRESHOLD
               end
 
               def novel?
-                @conventionality <= NOVELTY_THRESHOLD
+                @conventionality <= Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::NOVELTY_THRESHOLD
               end
 
               def conventionality_label
-                CONVENTIONALITY_LABELS.find { |range, _| range.cover?(@conventionality) }&.last || :unknown
+                Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::CONVENTIONALITY_LABELS.find do |range, _|
+                  range.cover?(@conventionality)
+                end&.last || :unknown
               end
 
               def strength_label
-                STRENGTH_LABELS.find { |range, _| range.cover?(@strength) }&.last || :unknown
+                Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::STRENGTH_LABELS.find do |range, _|
+                  range.cover?(@strength)
+                end&.last || :unknown
               end
 
               def decay!
-                @strength = (@strength - DECAY_RATE).clamp(STRENGTH_FLOOR, STRENGTH_CEILING)
+                @strength = (@strength - Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::DECAY_RATE).clamp(
+                  Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::STRENGTH_FLOOR, Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::STRENGTH_CEILING
+                )
               end
 
               def stale?
-                (Time.now.utc - @last_used_at) > STALE_THRESHOLD
+                (Time.now.utc - @last_used_at) > Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::STALE_THRESHOLD
               end
 
               def to_h
@@ -94,11 +106,11 @@ module Legion
                 }
               end
 
-              private
-
               def increase_conventionality
-                increment = REINFORCEMENT_BOOST * 0.5
-                @conventionality = (@conventionality + increment).clamp(STRENGTH_FLOOR, STRENGTH_CEILING)
+                increment = Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::REINFORCEMENT_BOOST * 0.5
+                @conventionality = (@conventionality + increment).clamp(
+                  Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::STRENGTH_FLOOR, Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::STRENGTH_CEILING
+                )
               end
             end
           end

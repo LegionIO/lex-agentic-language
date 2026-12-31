@@ -9,14 +9,15 @@ module Legion
         module Grammar
           module Helpers
             class Construal
-              include Constants
+              include Legion::Extensions::Agentic::Language::Grammar::Helpers::Constants
 
               attr_reader :id, :scene, :perspective, :figure, :ground, :specificity,
                           :scope, :dynamicity, :construction_id, :created_at
 
               def initialize(scene:, perspective:, figure:, ground:,
                              specificity: :intermediate, scope: :local,
-                             dynamicity: 0.5, construction_id: nil)
+                             dynamicity: 0.5, **opts)
+                construction_id = opts.fetch(:construction_id, nil)
                 @id              = SecureRandom.uuid
                 @scene           = scene
                 @perspective     = perspective

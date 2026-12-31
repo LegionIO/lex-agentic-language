@@ -289,14 +289,12 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
     end
     let(:signal) { { kind: 'question', domain: 'general', focus: 'verification', alternative: '', scope: 'turn', evidence: ask } }
 
-    private
-
-    def inspect_check(test: primary, ref: 'p1', claims: [claim], context: [linked], dialogue: current, observed: statement, signals: [signal])
+    def inspect_check(test: primary, ref: 'p1', claims: [claim], context: [linked], dialogue: current, observed: statement, signals: [signal], **)
       proposal = { check: test, countercheck: '', ref: ref, evidence: observed }
       interpret(content: dialogue, direction: proposal, prior: context, proposals: turn.merge(concepts: claims, signals: signals))
     end
 
-    def verdict(view, accept: true)
+    def verdict(view, accept: true, **)
       rows = Array(view.review_request&.dig(:input, :candidates))
       votes = rows.map { |item| { ref: item[:ref], supported: item[:group] == 'direction' ? accept : true } }
       view.reviewed(result: { checks: votes })
@@ -511,9 +509,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerInsights, 'turn-spe
       { kind: 'question', domain: 'general', focus: 'verification', alternative: '', scope: 'turn', evidence: 'Which recovery receipts should I verify?' }
     end
 
-    private
-
-    def ballot(check, content: body, evidence: concern, ref: '', prior: [], aliases: [], other: '')
+    def ballot(check, content: body, evidence: concern, ref: '', prior: [], aliases: [], other: '', **)
       view = interpret(content: content, prior: prior, direction: { check: check, countercheck: other, evidence: evidence, ref: ref },
                        proposals: turn.merge(signals: [signal], relevant_ids: aliases))
       rows = Array(view.review_request&.dig(:input, :candidates))
