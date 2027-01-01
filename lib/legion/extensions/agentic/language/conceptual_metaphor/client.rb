@@ -6,10 +6,10 @@ module Legion
       module Language
         module ConceptualMetaphor
           class Client
-            include Runners::ConceptualMetaphor
+            include Legion::Extensions::Agentic::Language::ConceptualMetaphor::Runners::ConceptualMetaphor
 
-            def initialize(engine: nil)
-              @engine = engine || Helpers::MetaphorEngine.new
+            def initialize(engine: nil, **)
+              @engine = engine || Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::MetaphorEngine.new
             end
           end
         end

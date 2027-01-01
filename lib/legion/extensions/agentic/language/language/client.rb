@@ -11,12 +11,12 @@ module Legion
       module Language
         module Language
           class Client
-            include Runners::Language
+            include Legion::Extensions::Agentic::Language::Language::Runners::Language
 
             attr_reader :lexicon
 
             def initialize(lexicon: nil, **)
-              @lexicon = lexicon || Helpers::Lexicon.new
+              @lexicon = lexicon || Legion::Extensions::Agentic::Language::Language::Helpers::Lexicon.new
             end
           end
         end

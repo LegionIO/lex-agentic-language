@@ -20,7 +20,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Language::Runners::Languag
     }
   end
 
-  def make_traces(count, domain: :networking)
+  def make_traces(count, domain: :networking, **)
     Array.new(count) do |i|
       base_trace.merge(
         trace_id:    "trace-#{i}",

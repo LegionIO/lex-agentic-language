@@ -7,7 +7,7 @@ module Legion
         module ConceptualMetaphor
           module Helpers
             class MetaphorEngine
-              include Constants
+              include Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants
 
               attr_reader :history
 
@@ -18,12 +18,14 @@ module Legion
               end
 
               def create_metaphor(source_domain:, target_domain:, metaphor_type:,
-                                  mappings:, strength: nil, conventionality: nil)
-                evict_oldest if @metaphors.size >= MAX_METAPHORS
+                                  mappings:, strength: nil, conventionality: nil, **)
+                evict_oldest if @metaphors.size >= Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::MAX_METAPHORS
 
-                return { success: false, reason: :invalid_metaphor_type } unless METAPHOR_TYPES.include?(metaphor_type)
+                unless Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::METAPHOR_TYPES.include?(metaphor_type)
+                  return { success: false, reason: :invalid_metaphor_type }
+                end
 
-                metaphor = Metaphor.new(
+                metaphor = Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Metaphor.new(
                   source_domain:   source_domain,
                   target_domain:   target_domain,
                   metaphor_type:   metaphor_type,
@@ -39,7 +41,7 @@ module Legion
                 metaphor
               end
 
-              def apply_metaphor(metaphor_id:, source_concept:)
+              def apply_metaphor(metaphor_id:, source_concept:, **)
                 metaphor = @metaphors[metaphor_id]
                 return { found: false } unless metaphor
 
@@ -51,7 +53,7 @@ module Legion
                 build_apply_result(metaphor, source_concept, target)
               end
 
-              def add_entailment(metaphor_id:, entailment:)
+              def add_entailment(metaphor_id:, entailment:, **)
                 metaphor = @metaphors[metaphor_id]
                 return { success: false, reason: :not_found } unless metaphor
 
@@ -60,15 +62,15 @@ module Legion
                 { success: true, metaphor_id: metaphor_id, entailment_count: metaphor.entailments.size }
               end
 
-              def find_by_target(target_domain:)
+              def find_by_target(target_domain:, **)
                 @metaphors.values.select { |m| m.target_domain == target_domain }
               end
 
-              def find_by_source(source_domain:)
+              def find_by_source(source_domain:, **)
                 @metaphors.values.select { |m| m.source_domain == source_domain }
               end
 
-              def find_by_domain(domain:)
+              def find_by_domain(domain:, **)
                 @metaphors.values.select do |m|
                   m.source_domain == domain || m.target_domain == domain
                 end
@@ -82,11 +84,11 @@ module Legion
                 @metaphors.values.select(&:novel?)
               end
 
-              def strongest(limit: 5)
+              def strongest(limit: 5, **)
                 @metaphors.values.sort_by { |m| -m.strength }.first(limit)
               end
 
-              def by_type(metaphor_type:)
+              def by_type(metaphor_type:, **)
                 @metaphors.values.select { |m| m.metaphor_type == metaphor_type }
               end
 
@@ -112,8 +114,6 @@ module Legion
                 }
               end
 
-              private
-
               def build_apply_result(metaphor, source_concept, target)
                 {
                   found:          true,
@@ -127,7 +127,7 @@ module Legion
 
               def register_domain(domain)
                 @domains.add(domain)
-                @domains.delete(@domains.first) if @domains.size > MAX_DOMAINS
+                @domains.delete(@domains.first) if @domains.size > Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::MAX_DOMAINS
               end
 
               def evict_oldest
@@ -137,7 +137,7 @@ module Legion
 
               def record_history(event, metaphor_id)
                 @history << { event: event, metaphor_id: metaphor_id, at: Time.now.utc }
-                @history.shift while @history.size > MAX_HISTORY
+                @history.shift while @history.size > Legion::Extensions::Agentic::Language::ConceptualMetaphor::Helpers::Constants::MAX_HISTORY
               end
 
               def type_counts

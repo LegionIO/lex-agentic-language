@@ -30,6 +30,34 @@ RSpec.describe Legion::Extensions::Agentic::Language::ConceptualBlending::Runner
     end
   end
 
+  describe 'handled failures' do
+    {
+      create_mental_space: { name: 'new', domain: 'misc' },
+      add_space_element:   { space_id: 'missing', name: 'element' },
+      add_space_relation:  { space_id: 'missing', from: 'one', to: 'two', type: :next },
+      create_blend:        { space_a_id: 'missing', space_b_id: 'other' },
+      elaborate_blend:     { blend_id: 'missing', emergent_property: :new },
+      compress_blend:      { blend_id: 'missing', removed_element: 'old' },
+      blend_quality:       { blend_id: 'missing' }
+    }.each do |operation, args|
+      it "reports the original argument error for #{operation} and keeps its response" do
+        if operation == :create_mental_space
+          limit = Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::MAX_SPACES
+          (limit - 2).times { |index| client.create_mental_space(name: "entry-#{index}", domain: 'test') }
+        end
+        captured = nil
+        allow(client).to receive(:handle_exception).and_wrap_original do |handler, error, **metadata|
+          captured = error
+          expect(metadata).to include(level: :warn, operation: operation)
+          handler.call(error, **metadata)
+        end
+        result = client.public_send(operation, **args)
+        expect(captured).to be_an(ArgumentError)
+        expect(result).to eq(success: false, error: captured.message)
+      end
+    end
+  end
+
   describe '#add_space_element' do
     it 'returns success with space_id and element name' do
       result = client.add_space_element(space_id: space_a_id, name: 'new_elem', properties: {})

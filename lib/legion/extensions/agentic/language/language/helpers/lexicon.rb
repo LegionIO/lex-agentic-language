@@ -36,7 +36,7 @@ module Legion
                 end
               end
 
-              def stale?(domain, max_age: 300)
+              def stale?(domain, max_age: 300, **)
                 summary = get_summary(domain)
                 return true unless summary
 

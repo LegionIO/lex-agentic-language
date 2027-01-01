@@ -30,18 +30,18 @@ module Legion
                 manner:    'be clear, brief, orderly, unambiguous'
               }.freeze
 
-              module_function
+              class << self
+                def valid_maxim?(maxim)
+                  MAXIMS.include?(maxim)
+                end
 
-              def valid_maxim?(maxim)
-                MAXIMS.include?(maxim)
-              end
+                def valid_violation_type?(type)
+                  VIOLATION_TYPES.include?(type)
+                end
 
-              def valid_violation_type?(type)
-                VIOLATION_TYPES.include?(type)
-              end
-
-              def valid_speech_act?(act)
-                SPEECH_ACTS.include?(act)
+                def valid_speech_act?(act)
+                  SPEECH_ACTS.include?(act)
+                end
               end
             end
           end

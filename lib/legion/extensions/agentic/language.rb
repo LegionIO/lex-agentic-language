@@ -2,6 +2,7 @@
 
 require 'legion/logging/helper'
 require 'legion/extensions/agentic/language/version'
+require 'legion/extensions/agentic/language/dream_review'
 require 'legion/extensions/agentic/language/grammar'
 require 'legion/extensions/agentic/language/conceptual_blending'
 require 'legion/extensions/agentic/language/conceptual_metaphor'
@@ -22,8 +23,6 @@ module Legion
 
         def self.transport_required?(**) = false
         def self.skills_required?(**) = false
-        def self.remote_invocable?(**) = false
-        def self.mcp_tools?(**) = false
         def self.mcp_tools_deferred?(**) = false
         def self.sticky_tools?(**) = false
       end

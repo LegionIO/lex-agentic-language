@@ -7,35 +7,41 @@ module Legion
         module ConceptualBlending
           module Helpers
             class BlendingEngine
-              include Constants
+              include Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants
 
               def initialize
                 @spaces  = {}
                 @blends  = {}
               end
 
-              def create_space(name:, domain:)
-                raise ArgumentError, "Max spaces (#{MAX_SPACES}) reached" if @spaces.size >= MAX_SPACES
+              def create_space(name:, domain:, **)
+                if @spaces.size >= Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::MAX_SPACES
+                  raise ArgumentError,
+                        "Max spaces (#{Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::MAX_SPACES}) reached"
+                end
 
-                space = MentalSpace.new(name: name, domain: domain)
+                space = Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::MentalSpace.new(name: name, domain: domain)
                 @spaces[space.id] = space
                 space
               end
 
-              def add_element_to_space(space_id:, name:, properties: {})
+              def add_element_to_space(space_id:, name:, properties: {}, **)
                 space = @spaces.fetch(space_id) { raise ArgumentError, "Space #{space_id} not found" }
                 space.add_element(name: name, properties: properties)
               end
 
-              def add_relation_to_space(space_id:, from:, to:, type:)
+              def add_relation_to_space(space_id:, from:, to:, type:, **)
                 space = @spaces.fetch(space_id) { raise ArgumentError, "Space #{space_id} not found" }
                 space.add_relation(from: from, to: to, type: type)
               end
 
-              def blend(space_a_id:, space_b_id:, blend_type: :double_scope)
-                return nil unless BLEND_TYPES.include?(blend_type.to_sym)
+              def blend(space_a_id:, space_b_id:, blend_type: :double_scope, **)
+                return nil unless Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::BLEND_TYPES.include?(blend_type.to_sym)
 
-                raise ArgumentError, "Max blends (#{MAX_BLENDS}) reached" if @blends.size >= MAX_BLENDS
+                if @blends.size >= Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::MAX_BLENDS
+                  raise ArgumentError,
+                        "Max blends (#{Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::MAX_BLENDS}) reached"
+                end
 
                 space_a = @spaces.fetch(space_a_id) { raise ArgumentError, "Space #{space_a_id} not found" }
                 space_b = @spaces.fetch(space_b_id) { raise ArgumentError, "Space #{space_b_id} not found" }
@@ -49,7 +55,7 @@ module Legion
                   emergent_properties: emergent
                 }
 
-                b = Blend.new(
+                b = Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Blend.new(
                   input_space_ids:  [space_a_id, space_b_id],
                   generic_space:    generic_space,
                   blended_elements: blended_elements,
@@ -59,17 +65,17 @@ module Legion
                 b
               end
 
-              def elaborate_blend(blend_id:, emergent_property:)
+              def elaborate_blend(blend_id:, emergent_property:, **)
                 blend = @blends.fetch(blend_id) { raise ArgumentError, "Blend #{blend_id} not found" }
                 blend.elaborate(emergent_property: emergent_property)
               end
 
-              def compress_blend(blend_id:, removed_element:)
+              def compress_blend(blend_id:, removed_element:, **)
                 blend = @blends.fetch(blend_id) { raise ArgumentError, "Blend #{blend_id} not found" }
                 blend.compress(removed_element: removed_element)
               end
 
-              def find_blends(domain:)
+              def find_blends(domain:, **)
                 @blends.values.select do |b|
                   b.input_space_ids.any? do |sid|
                     @spaces[sid]&.domain == domain
@@ -77,11 +83,11 @@ module Legion
                 end
               end
 
-              def best_blends(limit: 5)
+              def best_blends(limit: 5, **)
                 @blends.values.sort_by { |b| -b.quality_score }.first(limit)
               end
 
-              def blend_quality(blend_id:)
+              def blend_quality(blend_id:, **)
                 blend = @blends.fetch(blend_id) { raise ArgumentError, "Blend #{blend_id} not found" }
                 {
                   blend_id:      blend_id,
@@ -98,7 +104,9 @@ module Legion
                 @blends.each_value do |b|
                   next unless b.stale?
 
-                  new_strength = (b.strength - DECAY_RATE).clamp(STRENGTH_FLOOR, STRENGTH_CEILING)
+                  new_strength = (b.strength - Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::DECAY_RATE).clamp(
+                    Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::STRENGTH_FLOOR, Legion::Extensions::Agentic::Language::ConceptualBlending::Helpers::Constants::STRENGTH_CEILING
+                  )
                   b.instance_variable_set(:@strength, new_strength)
                   count += 1
                 end
@@ -118,8 +126,6 @@ module Legion
                   best_quality: @blends.values.map(&:quality_score).max || 0.0
                 }
               end
-
-              private
 
               def extract_generic_space(space_a, space_b)
                 types_a = space_a.relations.to_set { |r| r[:type] }

@@ -9,7 +9,7 @@ module Legion
             class MentalSpace
               attr_reader :id, :name, :domain, :elements, :relations, :created_at
 
-              def initialize(name:, domain:)
+              def initialize(name:, domain:, **)
                 @id         = ::SecureRandom.uuid
                 @name       = name
                 @domain     = domain
@@ -18,12 +18,12 @@ module Legion
                 @created_at = Time.now.utc
               end
 
-              def add_element(name:, properties: {})
+              def add_element(name:, properties: {}, **)
                 @elements[name] = properties
                 self
               end
 
-              def add_relation(from:, to:, type:)
+              def add_relation(from:, to:, type:, **)
                 @relations << { from: from, to: to, type: type }
                 self
               end

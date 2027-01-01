@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/agentic/language/settings'
+require 'legion/logging/helper'
 
 module Legion
   module Extensions
@@ -9,6 +10,8 @@ module Legion
         module Narrator
           module Helpers
             class Journal
+              include Legion::Logging::Helper
+
               def initialize(**)
                 @entries = []
                 @mutex = Mutex.new
@@ -18,13 +21,17 @@ module Legion
                 narrator = Legion::Extensions::Agentic::Language.settings[:narrator]
                 Legion::Extensions::Agentic::Language.validate_narrator!(narrator: narrator)
                 capacity = narrator[:max_journal_size]
-                return entry if capacity.zero?
+                return if capacity.zero?
+                # Host persistence runs before this entry becomes visible.
+                # Never acquire a host lock while holding the journal mutex.
+                return if block_given? && !yield(entry).equal?(true)
 
                 @mutex.synchronize do
                   @entries << entry
                   trim_to_capacity(scope: entry[:scope], capacity: capacity) if @entries.size > capacity
                   @entries.shift if @entries.size > Legion::Extensions::Agentic::Language::JOURNAL_SIZE_RANGE.end
                 end
+                log.info { "action=journal_append status=committed scoped=#{!entry[:scope].nil?} size=#{size}" }
                 entry
               end
 
@@ -44,7 +51,11 @@ module Legion
               end
 
               def recent_dreams(scope:, limit:, **)
-                entries(scope: scope).select { |entry| entry.key?(:fingerprints) }.last(limit)
+                recent = entries(scope: scope).select { |entry| entry.key?(:fingerprints) }.last(limit)
+                # An authoritative empty or replaced history starts a new
+                # sequence even if older local entries share this journal.
+                boundary = recent.rindex { |entry| entry[:history_start] }
+                boundary ? recent.drop(boundary) : recent
               end
 
               def since(timestamp)
@@ -74,8 +85,6 @@ module Legion
                 }
               end
 
-              private
-
               # A project-specific retention limit cannot evict other people's
               # entries. The global safety ceiling remains independent.
               def trim_to_capacity(scope:, capacity:, **)
@@ -88,6 +97,21 @@ module Legion
                   excess -= 1
                   true
                 end
+              end
+
+              def self.scope(identity:, dream_scope:, **)
+                return if identity.nil? && dream_scope.nil?
+
+                [identity.dup.freeze, dream_scope.dup.freeze].freeze
+              end
+
+              def self.format_entry(entry)
+                {
+                  timestamp: entry[:timestamp],
+                  narrative: entry[:narrative],
+                  mood:      entry[:mood],
+                  sections:  entry[:sections]
+                }
               end
             end
           end

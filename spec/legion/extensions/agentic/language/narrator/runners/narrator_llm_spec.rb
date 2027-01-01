@@ -4,7 +4,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
   let(:client) { Legion::Extensions::Agentic::Language::Narrator::Client.new }
 
   def completed_response(content:, **)
-    Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dialogue', message: { role: :assistant, content: content })
+    Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dialogue', message: { role: :assistant, content: content },
+                                           stop: { reason: :end_turn })
   end
 
   it 'reads a completed inference response and makes one service call' do
@@ -12,8 +13,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     completed = completed_response(content: 'I see a pattern.')
     expect(Legion::LLM).to receive(:chat).once.with(hash_including(
                                                       message: a_string_including('Valence'), system: a_string_including('narrator'),
-                                                      caller: hash_including(requested_by: hash_including(type: :service)), debate: false,
-                                                      tools: [], tool_choice: { mode: :none }
+                                                      caller: hash_including(requested_by: hash_including(type: :service)), debate: false
                                                     )).and_return(completed)
     result = client.narrate(tick_results: { emotional_evaluation: { valence: 0.6 } }, cognitive_state: {})
     expect(result).to include(narrative: 'I see a pattern.', source: :llm)
@@ -108,10 +108,10 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
       allow(Legion::LLM).to receive(:chat).and_return(nil)
     end
 
-    it 'falls back to mechanical pipeline' do
+    it 'defers an unusable active reply without writing a mechanical entry' do
       result = client.narrate(tick_results: { emotional_evaluation: { valence: 0.6 } }, cognitive_state: {})
-      expect(result).not_to have_key(:source)
-      expect(result[:narrative]).to be_a(String)
+      expect(result).to eq(success: false, status: :deferred, reason: :unusable_narration)
+      expect(client.journal.size).to eq(0)
     end
   end
 
@@ -121,7 +121,12 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
       expect(Legion::LLM).not_to receive(:chat)
     end
 
-    it 'uses mechanical pipeline without source key' do
+    it 'labels an observed offline narration as mechanical' do
+      result = client.narrate(tick_results: { emotional_evaluation: { valence: 0.6 } })
+      expect(result).to include(success: true, source: :mechanical)
+    end
+
+    it 'keeps the empty idle summary without a source key' do
       result = client.narrate(tick_results: {}, cognitive_state: {})
       expect(result).not_to have_key(:source)
       expect(result[:narrative]).to be_a(String)

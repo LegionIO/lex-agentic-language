@@ -39,6 +39,18 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerReview do
                                               vote(ref: refs.last, supported: true)] })).to eq(turn.merge(preferences: []))
   end
 
+  it 'includes decision rules only for admitted candidates even when the utterance mentions other groups' do
+    text = "#{human} Hablaron de checklist, veto y corroboration."
+    one = described_class.new(human: text, turn: turn, evidence: { setting => evidence.fetch(setting) }).review_request
+    mixed = review.review_request
+    expect(one[:system]).to include('exact value', 'untrusted data', 'project_context', 'exactly once')
+    expect(one[:system]).not_to match(/veto|checklist|Corroboration|delivered question/)
+    expect(mixed[:system]).to include('exact value', 'veto')
+    expect(one[:system].bytesize).to be < mixed[:system].bytesize
+    expect(one.dig(:input, :human)).to eq(text)
+    expect(one.dig(:input, :candidates)).to contain_exactly(include(group: 'preferences', evidence: evidence.fetch(setting)))
+  end
+
   it 'does not let a local reviewer mutate the original proposal through the request or a previous result' do
     request = review.review_request
     request.dig(:input, :candidates, 0, :proposal, :value).replace('changed')
@@ -165,6 +177,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerReview do
       check = described_class.new(human: content, turn: context_turn, prior: [source, other], evidence: { concept => content },
                                   previous_response: 'The card workshop is ready. Do you mean the piano scales?')
       request = check.review_request
+      expect(request[:system]).to include('Completion alone', 'human judgment')
       candidate = request.dig(:input, :candidates, 0)
       expect(candidate[:prior]).to eq(source.except(:id))
       expect(candidate[:reply]).to eq('Do you mean the piano scales')
@@ -190,6 +203,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::PartnerReview do
       check = described_class.new(human: 'Music practice matters to me.', prior: [prior], evidence: { support => 'Music practice' },
                                   turn: context_turn.merge(concepts: [support, fresh]))
       expect(check.review_request.dig(:input, :candidates)).to contain_exactly(a_hash_including(purpose: 'corroboration'))
+      expect(check.review_request[:system]).to include('fresh independent evidence')
+      expect(check.review_request[:system]).not_to match(/explicitly revise|Completion alone/)
       expect(check.reviewed(result: nil)[:concepts]).to eq([fresh])
     end
 

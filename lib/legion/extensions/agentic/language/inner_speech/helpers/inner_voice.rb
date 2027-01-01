@@ -7,16 +7,16 @@ module Legion
         module InnerSpeech
           module Helpers
             class InnerVoice
-              include Constants
+              include Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants
 
               attr_reader :stream, :voices, :active_voice, :history
 
               def initialize
-                @stream       = SpeechStream.new
-                @voices       = VOICE_TYPES.dup
+                @stream       = Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::SpeechStream.new
+                @voices       = Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::VOICE_TYPES.dup
                 @active_voice = :rational
                 @history      = []
-                @speed        = CONTROLLED_SPEED
+                @speed        = Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::CONTROLLED_SPEED
               end
 
               def speak(content:, mode: :narrating, topic: :general, **)
@@ -31,7 +31,7 @@ module Legion
                 utterance
               end
 
-              def switch_voice(voice:)
+              def switch_voice(voice:, **)
                 sym = resolve_voice(voice)
                 return nil unless sym
 
@@ -78,27 +78,27 @@ module Legion
               end
 
               SPEED_MAP = {
-                automatic:  AUTOMATIC_SPEED,
-                controlled: CONTROLLED_SPEED,
-                egocentric: EGOCENTRIC_SPEED
+                automatic:  Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::AUTOMATIC_SPEED,
+                controlled: Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::CONTROLLED_SPEED,
+                egocentric: Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::EGOCENTRIC_SPEED
               }.freeze
 
-              def set_speed(mode:)
-                @speed = SPEED_MAP.fetch(mode, CONTROLLED_SPEED)
+              def set_speed(mode:, **)
+                @speed = SPEED_MAP.fetch(mode, Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::CONTROLLED_SPEED)
               end
 
               def ruminating?
                 @stream.ruminating?
               end
 
-              def break_rumination(redirect_topic:)
+              def break_rumination(redirect_topic:, **)
                 return false unless ruminating?
 
                 speak(content: 'Let me think about something else.', mode: :narrating, topic: redirect_topic)
                 true
               end
 
-              def recent_speech(count: 5)
+              def recent_speech(count: 5, **)
                 @stream.recent(count: count)
               end
 
@@ -126,19 +126,17 @@ module Legion
                 }
               end
 
-              private
-
               def resolve_voice(voice)
-                return voice if voice.is_a?(Symbol) && VOICE_TYPES.include?(voice)
+                return voice if voice.is_a?(Symbol) && Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::VOICE_TYPES.include?(voice)
 
                 voice_str = voice.to_s
-                index = VOICE_TYPES.map(&:to_s).index(voice_str)
-                index ? VOICE_TYPES[index] : nil
+                index = Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::VOICE_TYPES.map(&:to_s).index(voice_str)
+                index ? Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::VOICE_TYPES[index] : nil
               end
 
               def record_event(type, **details)
                 @history << { type: type, at: Time.now.utc }.merge(details)
-                @history.shift while @history.size > MAX_HISTORY
+                @history.shift while @history.size > Legion::Extensions::Agentic::Language::InnerSpeech::Helpers::Constants::MAX_HISTORY
               end
             end
           end

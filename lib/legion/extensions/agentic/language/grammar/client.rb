@@ -12,15 +12,13 @@ module Legion
       module Language
         module Grammar
           class Client
-            include Runners::CognitiveGrammar
+            attr_reader :engine
+
+            include Legion::Extensions::Agentic::Language::Grammar::Runners::CognitiveGrammar
 
             def initialize(**)
-              @engine = Helpers::GrammarEngine.new
+              @engine = Legion::Extensions::Agentic::Language::Grammar::Helpers::GrammarEngine.new
             end
-
-            private
-
-            attr_reader :engine
           end
         end
       end

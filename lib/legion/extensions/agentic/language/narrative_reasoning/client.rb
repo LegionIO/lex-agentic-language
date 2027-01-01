@@ -11,15 +11,13 @@ module Legion
       module Language
         module NarrativeReasoning
           class Client
-            include Runners::NarrativeReasoning
+            attr_reader :narrative_engine
+
+            include Legion::Extensions::Agentic::Language::NarrativeReasoning::Runners::NarrativeReasoning
 
             def initialize(**)
-              @narrative_engine = Helpers::NarrativeEngine.new
+              @narrative_engine = Legion::Extensions::Agentic::Language::NarrativeReasoning::Helpers::NarrativeEngine.new
             end
-
-            private
-
-            attr_reader :narrative_engine
           end
         end
       end

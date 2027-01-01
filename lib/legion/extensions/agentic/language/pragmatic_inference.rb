@@ -11,6 +11,8 @@ module Legion
     module Agentic
       module Language
         module PragmaticInference
+          def self.remote_invocable?(**) = false
+          def self.mcp_tools?(**) = false
         end
       end
     end

@@ -53,6 +53,25 @@ RSpec.describe Legion::Extensions::Agentic::Language do
         expect(result[:preferences]).to contain_exactly(include(value: 'detailed', scope: 'standing'))
       end
 
+      it 'withholds an unresolved replacement without guessing its value or revoking an older preference' do
+        ['Actually, I take that back.', 'No, that depends on the audience.', 'Instead, let the context decide.',
+         'I will choose case by case instead.'].each do |replacement|
+          expect(parse(content: "I prefer short answers. #{replacement}")).to include(empty_evidence)
+        end
+      end
+
+      it 'keeps the unrelated setting when the corrected dimension is unknown' do
+        input = 'I prefer markdown. For code reviews, I prefer short answers. Actually, that depends on the author.'
+        expect(parse(content: input)[:preferences]).to eq(
+          [{ domain: 'format', value: 'markdown', operation: 'set', scope: 'standing' }]
+        )
+      end
+
+      it 'does not revive superseded wording or scan past an unparsed correction' do
+        input = 'I prefer short answers. Actually, I prefer detailed answers. No, neither works. I prefer markdown.'
+        expect(parse(content: input)).to include(empty_evidence)
+      end
+
       it 'keeps an exception independent of the default' do
         result = parse(content: 'I prefer short answers. This time, give me detailed answers.')
         expect(result[:preferences]).to contain_exactly(
@@ -157,6 +176,23 @@ RSpec.describe Legion::Extensions::Agentic::Language do
 
       it 'abstains when the same action receives conflicting outcome labels' do
         expect(parse(content: 'The rollback check helped. The rollback check was not helpful.')).to include(empty_evidence)
+      end
+
+      it 'withholds the earlier judgment if a revision cannot be classified' do
+        ['The rollback check helped. Actually, the rollback check was useless.',
+         'The rollback check saved time. Actually, the rollback check was a waste of time.',
+         'The rollback check did not help. Actually, I need to reassess it.'].each do |text|
+          expect(parse(content: text)).to eq(empty_evidence.merge(domain: 'release_review'))
+        end
+      end
+
+      it 'uses the corrected outcome once and retains independent evidence' do
+        first = 'I prefer short answers. The rollback check helped.'
+        result = parse(content: "#{first} Actually, the upgrade check did not help.")
+        expect(result[:preferences]).to contain_exactly(include(domain: 'verbosity', value: 'concise'))
+        expect(result[:signals]).to eq([{ domain: 'release_review', kind: 'rejected', focus: 'upgrade', scope: 'standing' }])
+        uncertain = parse(content: "#{first} Actually, it was inconclusive.")
+        expect(uncertain).to include(preferences: result[:preferences], signals: [])
       end
 
       it 'excludes an approach for the current turn without vetoing it for the future' do

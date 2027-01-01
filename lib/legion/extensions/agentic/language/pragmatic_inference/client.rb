@@ -11,15 +11,13 @@ module Legion
       module Language
         module PragmaticInference
           class Client
-            include Runners::PragmaticInference
+            attr_reader :engine
+
+            include Legion::Extensions::Agentic::Language::PragmaticInference::Runners::PragmaticInference
 
             def initialize(**)
-              @engine = Helpers::PragmaticEngine.new
+              @engine = Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::PragmaticEngine.new
             end
-
-            private
-
-            attr_reader :engine
           end
         end
       end

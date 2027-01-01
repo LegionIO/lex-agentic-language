@@ -1,6 +1,2 @@
 inherit_gem:
   rubocop-legion: config/lex.yml
-
-# Private helper methods in runners return nil/numeric guards, not Hash
-Legion/Extension/RunnerReturnHash:
-  Enabled: false

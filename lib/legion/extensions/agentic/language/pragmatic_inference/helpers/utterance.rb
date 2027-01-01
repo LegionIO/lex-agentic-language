@@ -24,7 +24,8 @@ module Legion
                           :confidence, :created_at
 
               def initialize(content:, speaker:, speech_act:, literal_meaning: nil,
-                             domain: nil, maxim_scores: {}, confidence: Constants::DEFAULT_CONFIDENCE)
+                             domain: nil, maxim_scores: {},
+                             confidence: Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::DEFAULT_CONFIDENCE, **)
                 @id             = SecureRandom.uuid
                 @content        = content
                 @speaker        = speaker
@@ -34,7 +35,7 @@ module Legion
                 @maxim_scores   = build_maxim_scores(maxim_scores)
                 @violations     = []
                 @implicatures   = []
-                @confidence     = confidence.clamp(Constants::CONFIDENCE_FLOOR, Constants::CONFIDENCE_CEILING)
+                @confidence     = confidence.clamp(Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::CONFIDENCE_FLOOR, Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::CONFIDENCE_CEILING)
                 @created_at     = Time.now.utc
               end
 
@@ -48,14 +49,14 @@ module Legion
                 @maxim_scores.select { |_maxim, score| score < 0.5 }.keys
               end
 
-              def add_implicature(meaning:)
-                return if @implicatures.size >= Constants::MAX_IMPLICATURES
+              def add_implicature(meaning:, **)
+                return if @implicatures.size >= Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::MAX_IMPLICATURES
 
                 @implicatures << { meaning: meaning, added_at: Time.now.utc }
               end
 
               def update_confidence(delta)
-                @confidence = (@confidence + delta).clamp(Constants::CONFIDENCE_FLOOR, Constants::CONFIDENCE_CEILING)
+                @confidence = (@confidence + delta).clamp(Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::CONFIDENCE_FLOOR, Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::CONFIDENCE_CEILING)
               end
 
               def to_h
@@ -76,12 +77,10 @@ module Legion
                 }
               end
 
-              private
-
               def build_maxim_scores(scores)
-                Constants::MAXIMS.to_h do |maxim|
-                  [maxim, (scores[maxim] || Constants::DEFAULT_CONFIDENCE).clamp(
-                    Constants::CONFIDENCE_FLOOR, Constants::CONFIDENCE_CEILING
+                Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::MAXIMS.to_h do |maxim|
+                  [maxim, (scores[maxim] || Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::DEFAULT_CONFIDENCE).clamp(
+                    Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::CONFIDENCE_FLOOR, Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::CONFIDENCE_CEILING
                   )]
                 end
               end

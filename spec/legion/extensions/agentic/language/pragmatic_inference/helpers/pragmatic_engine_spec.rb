@@ -6,7 +6,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::PragmaticInference::Helper
   let(:quality_violating_scores) { { quality: 0.1, quantity: 0.9, relevance: 0.8, manner: 0.9 } }
   let(:compliant_scores)         { { quality: 0.9, quantity: 0.8, relevance: 0.9, manner: 0.95 } }
 
-  def add_utterance(speaker: 'alice', speech_act: :assert, scores: compliant_scores)
+  def add_utterance(speaker: 'alice', speech_act: :assert, scores: compliant_scores, **)
     engine.analyze_utterance(
       content:      'test utterance',
       speaker:      speaker,

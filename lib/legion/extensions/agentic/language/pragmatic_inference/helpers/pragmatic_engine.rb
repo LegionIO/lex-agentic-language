@@ -15,10 +15,10 @@ module Legion
               end
 
               def analyze_utterance(content:, speaker:, speech_act:, literal_meaning: nil,
-                                    domain: nil, maxim_scores: {})
-                trim_utterances if @utterances.size >= Constants::MAX_UTTERANCES
+                                    domain: nil, maxim_scores: {}, **)
+                trim_utterances if @utterances.size >= Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::MAX_UTTERANCES
 
-                utterance = Utterance.new(
+                utterance = Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Utterance.new(
                   content:         content,
                   speaker:         speaker,
                   speech_act:      speech_act,
@@ -32,7 +32,7 @@ module Legion
                 utterance
               end
 
-              def detect_violations(utterance_id:)
+              def detect_violations(utterance_id:, **)
                 utterance = @utterances[utterance_id]
                 return [] unless utterance
 
@@ -49,7 +49,7 @@ module Legion
                 violations
               end
 
-              def generate_implicature(utterance_id:, inferred_meaning:)
+              def generate_implicature(utterance_id:, inferred_meaning:, **)
                 utterance = @utterances[utterance_id]
                 return nil unless utterance
 
@@ -58,11 +58,11 @@ module Legion
                 inferred_meaning
               end
 
-              def speaker_profile(speaker:)
+              def speaker_profile(speaker:, **)
                 speaker_utterances = by_speaker(speaker: speaker)
                 return { speaker: speaker, utterance_count: 0, compliance_by_maxim: {} } if speaker_utterances.empty?
 
-                compliance_by_maxim = Constants::MAXIMS.to_h do |maxim|
+                compliance_by_maxim = Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::MAXIMS.to_h do |maxim|
                   scores = speaker_utterances.map { |u| u.maxim_scores[maxim] }
                   mean = scores.sum / scores.size.to_f
                   [maxim, mean.round(3)]
@@ -76,11 +76,11 @@ module Legion
                 }
               end
 
-              def by_speech_act(speech_act:)
+              def by_speech_act(speech_act:, **)
                 @utterances.values.select { |u| u.speech_act == speech_act }
               end
 
-              def by_speaker(speaker:)
+              def by_speaker(speaker:, **)
                 @utterances.values.select { |u| u.speaker == speaker }
               end
 
@@ -104,16 +104,16 @@ module Legion
                 total / @utterances.size.to_f
               end
 
-              def reinforce(utterance_id:)
+              def reinforce(utterance_id:, **)
                 utterance = @utterances[utterance_id]
                 return unless utterance
 
-                utterance.update_confidence(Constants::REINFORCEMENT_RATE)
+                utterance.update_confidence(Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::REINFORCEMENT_RATE)
               end
 
               def decay_all
                 @utterances.each_value do |utterance|
-                  utterance.update_confidence(-Constants::DECAY_RATE)
+                  utterance.update_confidence(-Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::DECAY_RATE)
                 end
               end
 
@@ -131,8 +131,6 @@ module Legion
                 }
               end
 
-              private
-
               def classify_violation(score)
                 if score < 0.1
                   :violating
@@ -147,11 +145,11 @@ module Legion
 
               def record_history(utterance_id, event)
                 @history << { utterance_id: utterance_id, event: event, at: Time.now.utc }
-                @history.shift while @history.size > Constants::MAX_HISTORY
+                @history.shift while @history.size > Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::MAX_HISTORY
               end
 
               def trim_utterances
-                overflow = @utterances.size - Constants::MAX_UTTERANCES + 1
+                overflow = @utterances.size - Legion::Extensions::Agentic::Language::PragmaticInference::Helpers::Constants::MAX_UTTERANCES + 1
                 keys_to_remove = @utterances.keys.first(overflow)
                 keys_to_remove.each { |k| @utterances.delete(k) }
               end
