@@ -8,10 +8,9 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
 
   before do
     allow(Legion::LLM).to receive(:started?).and_return(true)
-    allow(Legion::LLM).to receive(:chat) do |message:, system:, caller:, tools:, tool_choice:, debate:, **|
+    allow(Legion::LLM).to receive(:chat) do |message:, system:, caller:, debate:, **options|
       expect(caller[:requested_by]).to include(type: :service)
-      expect(tools).to be_empty
-      expect(tool_choice).to eq(mode: :none)
+      expect(options.keys).not_to include(:tools, :tool_choice)
       expect(debate).to be(false)
       expect(system).to include('current contains evidence', 'past thoughts')
       expect(system).not_to include(question)
@@ -381,7 +380,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
       expect(turn.role).to eq(:user)
       expect(Legion::JSON.load(turn.text)).to include(current: evidence, previous_narrations: [question])
       expect(request.routing.slice(:model, :provider, :tier, :instance).compact).to be_empty
-      expect(request.tools_disabled?).to be(true)
+      expect(request.tool_choice).to eq(mode: :auto)
       expect(request.caller[:requested_by]).to include(type: :service)
       reply = Legion::LLM::Inference::Response.build(request_id: request.id, conversation_id: 'review', message: { role: :assistant, content: answer },
                                                      stop: { reason: :end_turn })

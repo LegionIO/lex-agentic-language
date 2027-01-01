@@ -3,6 +3,7 @@
 require 'legion/extensions/agentic/language/settings'
 require 'legion/extensions/agentic/language/version'
 require 'legion/llm'
+require 'legion/logging/helper'
 
 module Legion
   module Extensions
@@ -48,10 +49,10 @@ module Legion
                 return empty strings for all three fields. Never request permission or report an answer as fact.
               PROMPT
 
-              extend Legion::LLM::Helper
+              extend Legion::Logging::Helper
 
               class << self
-                def available?(**) = llm_connected?
+                def available?(**) = Legion::LLM.started?
 
                 def narrate(sections_data: {}, dream_prompt: nil, inquiry_bytes: nil, **)
                   return unless available?
@@ -76,9 +77,9 @@ module Legion
                   log.unknown "action=gaia_llm_call source=lex-agentic-language operation=#{operation} " \
                               "api=chat input_bytes=#{input_bytes || :unknown} system_bytes=#{system.bytesize}"
                   started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC) if prompt_bytes
-                  response = llm_chat(
-                    message: prompt, system: system, caller: caller, debate: false,
-                    tools: [], tool_choice: { mode: :none }, **options
+                  # The published helper cannot forward system, schema or token options.
+                  response = Legion::LLM.chat( # rubocop:disable Legion/HelperMigration/DirectLlm
+                    message: prompt, system: system, caller: caller, debate: false, **options
                   )
                   duration_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(2) if started
                   text, reason = narration_text(response: response)
@@ -122,7 +123,8 @@ module Legion
 
                 def narration_text(response:, **)
                   return [nil, :invalid_response] unless response.is_a?(Legion::LLM::Inference::Response)
-                  return [nil, :tool_calls] unless response.tools == []
+                  return [nil, :invalid_response] unless response.tools.is_a?(Array)
+                  return [nil, :tool_calls] if response.tools.any? { |call| !call.respond_to?(:result) || call.result.nil? }
 
                   stop = response.stop[:reason] if response.stop.is_a?(Hash)
                   return [nil, stop] if %i[max_tokens content_filter tool_use error].include?(stop)

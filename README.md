@@ -27,9 +27,11 @@ or later so default serialization excludes pretty-print whitespace.
 | `Language::ConceptualBlending` | Fauconnier & Turner — emergent blended structure from two input spaces |
 | `Language::ConceptualMetaphor` | Lakoff & Johnson — structural mappings between conceptual domains |
 
-Narration requires `legion-llm` 0.16.61 or later. Its native `llm_chat`
-helper returns the completed assistant message in one request. The host
-decides when to start inference. Tool calls and debate are disabled.
+Narration requires `legion-llm` 0.16.41 or later. Native `Legion::LLM.chat`
+returns the completed assistant message. The host decides when to start
+inference. The core LLM may offer and execute its registered tools during
+the request; Language accepts the final assistant text after completed tool
+rounds. Debate remains disabled.
 An active request propagates its original routing, provider or transport
 error to the job owner. When inference is offline, a dream can use the
 current question and proposed check with `source: :mechanical`.
@@ -64,7 +66,8 @@ Configure these keys under `extensions.agentic.language.narrator`.
 
 With `null` settings, Defense screens individual statements and reflections
 using its conversation limits. The narrator passes the selected material to
-`llm_chat` once. Legion LLM owns context checks and routing.
+`Legion::LLM.chat` once. Legion LLM owns context checks, routing and tool
+execution. Tool results remain tool observations, not human evidence.
 Set a positive byte limit to constrain the narrator further.
 The output reservation leaves the selected evidence intact. It does not
 pin a provider, instance, model or tier. Ordinary narration inherits the
@@ -174,7 +177,7 @@ array in `cognitive_state[:inquiry]`. This requires a verified identity and
 dream scope. A missing, ambiguous or screened-out hypothesis leaves the
 ordinary narration request unchanged.
 
-Language adds a JSON schema to the same `llm_chat` call. It asks for a
+Language adds a JSON schema to the same `Legion::LLM.chat` call. It asks for a
 neutral question in the person's language and a specific observation that
 could disprove the idea. The model can abstain by leaving the three proposal
 fields blank. Older replies containing plain prose still work.

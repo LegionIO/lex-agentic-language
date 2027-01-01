@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.62] - 2026-12-31
+
+### Changed
+- Send narration and dream inquiry through the published native Legion LLM chat API, retaining their scoped prompts, schema and output budgets.
+- Allow the core LLM to offer and execute registered tools during internal narration, and accept a completed assistant reply after tool rounds. Pending tool calls and incomplete replies remain unusable.
+
 ## [0.1.61] - 2026-12-31
 
 ### Changed

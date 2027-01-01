@@ -9,11 +9,6 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
   end
 
   describe '.available?' do
-    it 'uses the native LLM helper for readiness and chat' do
-      expect(described_class.method(:llm_connected?).owner).to eq(Legion::LLM::Helper)
-      expect(described_class.method(:llm_chat).owner).to eq(Legion::LLM::Helper)
-    end
-
     it 'follows the gateway lifecycle without starting inference' do
       allow(Legion::LLM).to receive(:started?).and_return(false, true, false)
       expect(Legion::LLM).not_to receive(:chat)
@@ -53,17 +48,21 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
       end
 
       it 'sends instructions with the prompt in one native request' do
-        allow(Legion::LLM).to receive(:chat).and_return(response(message: { content: 'native narrative' }))
+        request = nil
+        allow(Legion::LLM).to receive(:chat) do |**options|
+          request = options
+          response(message: { content: 'native narrative' })
+        end
 
         described_class.narrate(sections_data: sections_data)
 
         expected_caller = hash_including(class: described_class.name, mode: :narrator, extension: 'lex-agentic-language',
                                          operation: :narrate, requested_by: { type: :service, identity: 'gaia:mind', credential: :internal })
         expect(Legion::LLM).to have_received(:chat).once.with(hash_including(
-                                                                message: a_string_including('Valence'), system: described_class::SYSTEM_PROMPT, tools: [],
-                                                                tool_choice: { mode: :none }, debate: false,
+                                                                message: a_string_including('Valence'), system: described_class::SYSTEM_PROMPT, debate: false,
                                                                 caller: expected_caller
                                                               ))
+        expect(request.keys).not_to include(:tools, :tool_choice)
       end
     end
 
@@ -74,7 +73,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
       end
     end
 
-    it 'requires a completed assistant reply with no tool calls' do
+    it 'requires a completed assistant reply after any tool rounds' do
       message = { content: 'A partial observation.' }
       %i[end_turn stop_sequence].each do |reason|
         allow(Legion::LLM).to receive(:chat).and_return(response(message: message, stop: { reason: reason }))
@@ -89,6 +88,21 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
         allow(Legion::LLM).to receive(:chat).and_return(answer)
         expect(described_class.narrate(dream_prompt: 'Evidence')).to be_nil
       end
+    end
+
+    it 'accepts final assistant text after a completed native tool call' do
+      tool = Legion::Extensions::Llm::Canonical::ToolCall.build(name: 'legion.read', source: :registry,
+                                                                status: :success, result: { observation: 'present' })
+      allow(Legion::LLM).to receive(:chat).and_return(response(message: { content: 'The record is present.' }, tools: [tool]))
+
+      expect(described_class.narrate(dream_prompt: 'Current evidence')).to eq('The record is present.')
+    end
+
+    it 'does not treat a pending tool call as a final answer' do
+      tool = Legion::Extensions::Llm::Canonical::ToolCall.build(name: 'legion.read', source: :client)
+      allow(Legion::LLM).to receive(:chat).and_return(response(message: { content: 'Looking it up.' }, tools: [tool]))
+
+      expect(described_class.narrate(dream_prompt: 'Current evidence')).to be_nil
     end
 
     it 'can be called directly while the host gateway is stopped' do
@@ -109,7 +123,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
         described_class.narrate(sections_data: sections_data)
       end
       expect(requests.size).to eq(2)
-      expect(requests.first).to include(message: prompt, tokens: { max: 32_768 }, tools: [], tool_choice: { mode: :none }, debate: false)
+      expect(requests.first).to include(message: prompt, tokens: { max: 32_768 }, debate: false)
+      expect(requests.first.keys).not_to include(:tools, :tool_choice)
       expect(requests.first.slice(:model, :provider, :tier, :instance).compact).to be_empty
       expect(requests.last).not_to have_key(:tokens)
     end

@@ -25,10 +25,10 @@ RSpec.describe Legion::Extensions::Agentic::Language::Helpers::Dream, 'one tenta
     end
   end
 
-  def response(text:, reason: :end_turn, **)
+  def response(text:, reason: :end_turn, tools: [], **)
     Legion::LLM::Inference::Response.build(
       request_id: 'request', conversation_id: 'dream', message: { role: :assistant, content: text },
-      stop: { reason: reason }
+      stop: { reason: reason }, tools: tools
     )
   end
 
@@ -50,7 +50,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::Helpers::Dream, 'one tenta
     result = review(prior_fingerprints: { hypotheses: 'a' * 64 }, prior_narrations: ['¿Qué falta para el ensayo?'])
     expect(calls.size).to eq(1)
     request = calls.first
-    expect(request).to include(tools: [], tool_choice: { mode: :none }, debate: false)
+    expect(request).to include(debate: false)
+    expect(request.keys).not_to include(:tools, :tool_choice)
     expect(request[:caller][:requested_by]).to include(type: :service)
     expect(request[:system]).to include('neutral', 'language', 'countercheck', 'empty', 'when it applies')
     expect(request[:schema]).to include(type: 'object', additionalProperties: false)
@@ -70,7 +71,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Helpers::Dream, 'one tenta
     expect(Legion::LLM::Inference::Executor).to receive(:new).once.and_wrap_original do |constructor, request|
       expect(request.response_format[:type]).to eq(:json_schema)
       expect(request.response_format[:schema][:properties].keys).to contain_exactly(:objective, :countercheck, :narrative, :question)
-      expect(request.tools_disabled?).to be(true)
+      expect(request.tool_choice).to eq(mode: :auto)
       expect(request.routing.slice(:provider, :model, :instance, :tier).compact).to be_empty
       expect(request.messages.map(&:role)).to eq([:user])
       constructor.call(request).tap { |executor| expect(executor).to receive(:call).once.and_return(response(text: reply)) }
@@ -79,6 +80,16 @@ RSpec.describe Legion::Extensions::Agentic::Language::Helpers::Dream, 'one tenta
       expect(review).to include(success: true, narrative: narrative)
     end
     expect(entries.first[:inquiry]).to eq(idea)
+  end
+
+  it 'keeps a grounded inquiry after a completed native tool round' do
+    tool = Legion::Extensions::Llm::Canonical::ToolCall.build(name: 'legion.read', source: :registry,
+                                                              status: :success, result: { observation: 'present' })
+    allow(Legion::LLM).to receive(:chat).and_return(response(text: reply, tools: [tool]))
+
+    expect(review).to include(success: true, narrative: narrative)
+    expect(entries.first[:inquiry]).to eq(idea)
+    expect(entries.first[:fingerprints]).to eq(hypotheses: Digest::SHA256.hexdigest(Legion::JSON.dump([hypothesis])))
   end
 
   it 'withholds the schema for an absent, mismatched, ambiguous or unscoped cue' do

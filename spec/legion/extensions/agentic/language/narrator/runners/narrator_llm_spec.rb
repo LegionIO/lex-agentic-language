@@ -13,8 +13,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     completed = completed_response(content: 'I see a pattern.')
     expect(Legion::LLM).to receive(:chat).once.with(hash_including(
                                                       message: a_string_including('Valence'), system: a_string_including('narrator'),
-                                                      caller: hash_including(requested_by: hash_including(type: :service)), debate: false,
-                                                      tools: [], tool_choice: { mode: :none }
+                                                      caller: hash_including(requested_by: hash_including(type: :service)), debate: false
                                                     )).and_return(completed)
     result = client.narrate(tick_results: { emotional_evaluation: { valence: 0.6 } }, cognitive_state: {})
     expect(result).to include(narrative: 'I see a pattern.', source: :llm)
