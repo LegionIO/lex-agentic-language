@@ -124,7 +124,11 @@ module Legion
                 def narration_text(response:, **)
                   return [nil, :invalid_response] unless response.is_a?(Legion::LLM::Inference::Response)
                   return [nil, :invalid_response] unless response.tools.is_a?(Array)
-                  return [nil, :tool_calls] if response.tools.any? { |call| !call.respond_to?(:result) || call.result.nil? }
+
+                  completed_tools = response.tools.all? do |call|
+                    call.is_a?(Legion::Extensions::Llm::Canonical::ToolCall) && !call.result.nil?
+                  end
+                  return [nil, :tool_calls] unless completed_tools
 
                   stop = response.stop[:reason] if response.stop.is_a?(Hash)
                   return [nil, stop] if %i[max_tokens content_filter tool_use error].include?(stop)

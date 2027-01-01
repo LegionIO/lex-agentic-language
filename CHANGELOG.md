@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.63] - 2027-01-01
+
+### Fixed
+- Validate completed native tool records against the canonical typed contract before accepting narration.
+
 ## [0.1.62] - 2026-12-31
 
 ### Changed
