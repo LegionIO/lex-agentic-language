@@ -47,7 +47,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
         expect(result).to eq('I feel alert and curious about what lies ahead.')
       end
 
-      it 'sends instructions with the prompt in one native request' do
+      it 'sends canonical messages with instructions in one native request' do
         request = nil
         allow(Legion::LLM).to receive(:chat) do |**options|
           request = options
@@ -59,10 +59,11 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
         expected_caller = hash_including(class: described_class.name, mode: :narrator, extension: 'lex-agentic-language',
                                          operation: :narrate, requested_by: { type: :service, identity: 'gaia:mind', credential: :internal })
         expect(Legion::LLM).to have_received(:chat).once.with(hash_including(
-                                                                message: a_string_including('Valence'), system: described_class::SYSTEM_PROMPT, debate: false,
+                                                                messages: [hash_including(role: :user, content: a_string_including('Valence'))],
+                                                                system: described_class::SYSTEM_PROMPT, debate: false,
                                                                 caller: expected_caller
                                                               ))
-        expect(request.keys).not_to include(:tools, :tool_choice)
+        expect(request.keys).not_to include(:message, :schema, :tools, :tool_choice)
       end
     end
 
@@ -123,8 +124,9 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Helpers::LlmEnha
         described_class.narrate(sections_data: sections_data)
       end
       expect(requests.size).to eq(2)
-      expect(requests.first).to include(message: prompt, tokens: { max: 32_768 }, debate: false)
-      expect(requests.first.keys).not_to include(:tools, :tool_choice)
+      expect(requests.first).to include(messages: [{ role: :user, content: prompt }], system: described_class::DREAM_PROMPT,
+                                        tokens: { max: 32_768 }, debate: false)
+      expect(requests.first.keys).not_to include(:message, :schema, :tools, :tool_choice)
       expect(requests.first.slice(:model, :provider, :tier, :instance).compact).to be_empty
       expect(requests.last).not_to have_key(:tokens)
     end

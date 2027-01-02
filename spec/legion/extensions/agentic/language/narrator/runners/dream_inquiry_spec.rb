@@ -51,13 +51,13 @@ RSpec.describe Legion::Extensions::Agentic::Language::Helpers::Dream, 'one tenta
     expect(calls.size).to eq(1)
     request = calls.first
     expect(request).to include(debate: false)
-    expect(request.keys).not_to include(:tools, :tool_choice)
+    expect(request.keys).not_to include(:message, :schema, :tools, :tool_choice)
     expect(request[:caller][:requested_by]).to include(type: :service)
     expect(request[:system]).to include('neutral', 'language', 'countercheck', 'empty', 'when it applies')
-    expect(request[:schema]).to include(type: 'object', additionalProperties: false)
-    expect(request[:schema][:required]).to contain_exactly('narrative', 'objective', 'question', 'countercheck')
-    expect(Legion::JSON.load(request[:message])).to include(current: { hypotheses: [hypothesis] }, previous_narrations: ['¿Qué falta para el ensayo?'])
-    expect(request[:message].scan(hypothesis).length).to eq(1)
+    expect(request.fetch(:messages).size).to eq(1)
+    prompt = request.fetch(:messages).fetch(0).fetch(:content)
+    expect(Legion::JSON.load(prompt)).to include(current: { hypotheses: [hypothesis] }, previous_narrations: ['¿Qué falta para el ensayo?'])
+    expect(prompt.scan(hypothesis).length).to eq(1)
     expect(result).to include(success: true, source: :llm, narrative: narrative)
     expect(result).not_to have_key(:inquiry)
     expect(entries.first[:inquiry]).to eq(idea)
@@ -66,14 +66,15 @@ RSpec.describe Legion::Extensions::Agentic::Language::Helpers::Dream, 'one tenta
     expect(entries.first[:fingerprints]).to eq(hypotheses: Digest::SHA256.hexdigest(Legion::JSON.dump([hypothesis])))
   end
 
-  it 'uses native canonical schema selection and keeps the full scoped request free of routing overrides' do
+  it 'uses native canonical text chat and keeps the bounded inquiry request free of routing overrides' do
     allow(Legion::LLM).to receive(:chat).and_call_original
     expect(Legion::LLM::Inference::Executor).to receive(:new).once.and_wrap_original do |constructor, request|
-      expect(request.response_format[:type]).to eq(:json_schema)
-      expect(request.response_format[:schema][:properties].keys).to contain_exactly(:objective, :countercheck, :narrative, :question)
+      expect(request.response_format).to eq(type: :text)
       expect(request.tool_choice).to eq(mode: :auto)
       expect(request.routing.slice(:provider, :model, :instance, :tier).compact).to be_empty
       expect(request.messages.map(&:role)).to eq([:user])
+      expect(request.messages.first.content).to include(hypothesis)
+      expect(request.system).to include('neutral', 'countercheck')
       constructor.call(request).tap { |executor| expect(executor).to receive(:call).once.and_return(response(text: reply)) }
     end
     Legion::Settings.with_overlay(llm: { default_provider: 'offline' }) do
@@ -92,7 +93,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Helpers::Dream, 'one tenta
     expect(entries.first[:fingerprints]).to eq(hypotheses: Digest::SHA256.hexdigest(Legion::JSON.dump([hypothesis])))
   end
 
-  it 'withholds the schema for an absent, mismatched, ambiguous or unscoped cue' do
+  it 'does not request structured output for an absent, mismatched, ambiguous or unscoped cue' do
     allow(Legion::LLM).to receive(:chat) do |**options|
       calls << options
       response(text: "Visible thought #{calls.size}.")
@@ -110,6 +111,33 @@ RSpec.describe Legion::Extensions::Agentic::Language::Helpers::Dream, 'one tenta
     expect(calls.size).to eq(13)
     expect(calls.map(&:keys).flatten).not_to include(:schema)
     expect(entries).to all(satisfy { |entry| !entry.key?(:inquiry) })
+  end
+
+  it 'avoids structured-output too_early with one text-capable source-bearing request' do
+    occurrence = {
+      field: :hypotheses, text: hypothesis,
+      origins: [{ kind: 'wonder', wonder_id: 'wonder-1', domain: 'music', source_trace_ids: ['trace-1'] }]
+    }
+    preview = described_class.project(tick_results: {}, evidence: { hypotheses: [hypothesis] },
+                                      source_occurrences: [occurrence], include_sources: true)
+    rejection = Struct.new(:kind, :reason).new(:too_early, 'structured capability initializing')
+    allow(Legion::LLM).to receive(:chat) do |**options|
+      raise Legion::LLM::Errors::RoutingRejected.new(rejection: rejection) if options.key?(:schema)
+
+      calls << options
+      response(text: reply)
+    end
+
+    result = review(source_occurrences: [occurrence])
+
+    expect(calls.size).to eq(1)
+    request = calls.fetch(0)
+    expect(request.keys).not_to include(:message, :schema, :tools, :tool_choice)
+    expect(request.fetch(:messages)).to match([hash_including(role: :user, content: a_string_including(hypothesis))])
+    expect(request.fetch(:messages).first.fetch(:content)).not_to include('wonder-1', 'trace-1')
+    expect(preview).to eq(current: { hypotheses: [hypothesis] }, source_occurrences: [occurrence])
+    expect(result).to include(success: true, source: :llm, narrative: narrative)
+    expect(entries.first[:inquiry]).to eq(idea)
   end
 
   it 'keeps a complete ordinary answer and allows an explicit abstention without another model call' do

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.64] - 2027-01-02
+
+### Fixed
+- Send Dream inquiries as canonical text-capable native chat messages and validate their bounded JSON proposal locally, avoiding an unavailable structured-output routing requirement while preserving eligible tool rounds and source carriage.
+
 ## [0.1.63] - 2027-01-01
 
 ### Fixed

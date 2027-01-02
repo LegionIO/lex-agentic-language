@@ -12,7 +12,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
     allow(Legion::LLM).to receive(:started?).and_return(true)
     completed = completed_response(content: 'I see a pattern.')
     expect(Legion::LLM).to receive(:chat).once.with(hash_including(
-                                                      message: a_string_including('Valence'), system: a_string_including('narrator'),
+                                                      messages: [hash_including(role: :user, content: a_string_including('Valence'))],
+                                                      system: a_string_including('narrator'),
                                                       caller: hash_including(requested_by: hash_including(type: :service)), debate: false
                                                     )).and_return(completed)
     result = client.narrate(tick_results: { emotional_evaluation: { valence: 0.6 } }, cognitive_state: {})
@@ -35,10 +36,13 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
         expect(idle[:sections][:memory]).to include('in cognitive distress')
         expect(Legion::LLM).not_to have_received(:chat)
 
+        expected_prompt = a_string_including(
+          'Valence: 0.0', 'Arousal: 0', 'Intensity: 0.6', 'Confidence: 0.8', 'Health: 0', 'Cognitive health: 0.25'
+        )
         client.narrate(tick_results: { emotional_evaluation: { valence: 0.0 } })
         expect(Legion::LLM).to have_received(:chat).once.with(hash_including(
-                                                                message: a_string_including('Valence: 0.0', 'Arousal: 0', 'Intensity: 0.6', 'Confidence: 0.8',
-                                                                                            'Health: 0', 'Cognitive health: 0.25')
+                                                                messages: [hash_including(role:    :user,
+                                                                                          content: expected_prompt)]
                                                               ))
       end
     end
@@ -91,7 +95,9 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
 
     it 'narrates an explicitly observed zero rather than treating it as missing input' do
       answer = completed_response(content: 'A quiet moment.')
-      expect(Legion::LLM).to receive(:chat).with(hash_including(message: include('Valence: 0.0'))).and_return(answer)
+      expect(Legion::LLM).to receive(:chat).with(hash_including(
+                                                   messages: [hash_including(role: :user, content: include('Valence: 0.0'))]
+                                                 )).and_return(answer)
 
       result = client.narrate(
         tick_results:    { emotional_evaluation: { valence: 0.0 } },

@@ -8,13 +8,14 @@ RSpec.describe Legion::Extensions::Agentic::Language::Narrator::Runners::Narrato
 
   before do
     allow(Legion::LLM).to receive(:started?).and_return(true)
-    allow(Legion::LLM).to receive(:chat) do |message:, system:, caller:, debate:, **options|
+    allow(Legion::LLM).to receive(:chat) do |messages:, system:, caller:, debate:, **options|
       expect(caller[:requested_by]).to include(type: :service)
       expect(options.keys).not_to include(:tools, :tool_choice)
       expect(debate).to be(false)
       expect(system).to include('current contains evidence', 'past thoughts')
       expect(system).not_to include(question)
-      prompts << Legion::JSON.load(message)
+      expect(messages).to match([hash_including(role: :user, content: a_string_including('current'))])
+      prompts << Legion::JSON.load(messages.fetch(0).fetch(:content))
       Legion::LLM::Inference::Response.build(request_id: 'request', conversation_id: 'dialogue', message: { role: :assistant, content: replies.shift },
                                              stop: { reason: :end_turn })
     end
