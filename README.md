@@ -5,10 +5,10 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.61
+**Version**: 0.1.63
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
-All nine consolidated components default to local execution and tool discovery is disabled. The existing inner-speech timer remains available locally. Runner discovery contains the original business operations only; linguistic and journal helpers are separate from those operation lists. Existing positional calls remain supported, and keyword APIs accept extra context. Grammar, Frame Semantics and Language results now include `success` alongside their existing data fields.
+All nine consolidated components default to local execution and do not expose their own runners through tool discovery. This does not suppress ordinary eligible tools from native `Legion::LLM.chat` narration. The existing inner-speech timer remains available locally. Runner discovery contains the original business operations only; linguistic and journal helpers are separate from those operation lists. Existing positional calls remain supported, and keyword APIs accept extra context. Grammar, Frame Semantics and Language results now include `success` alongside their existing data fields.
 
 Request budgets use compact JSON. Language requires `legion-json` 1.3.3
 or later so default serialization excludes pretty-print whitespace.
