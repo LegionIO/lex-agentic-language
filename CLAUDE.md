@@ -32,8 +32,11 @@ Pragmatic inference represents an external speaker's utterance separately.
   authentication, project membership, consent and durable state.
 - Keep one `Legion::Extensions::Agentic::Language::PartnerInsights` per turn.
   Learn from its reviewed result. Never log raw requests or evidence.
-- The narrator uses the native LLM helper when the service is running. It
-  sends no tools and requests no debate. Preserve mechanical narration offline.
+- The narrator calls public native `Legion::LLM.chat` when the service is
+  running. Do not impose `tools: []` or `tool_choice: none`: the core LLM may
+  use eligible registered tools, and Language accepts only a final assistant
+  reply after completed tool rounds. Debate remains disabled. Preserve
+  mechanical narration offline.
 - Keep the same verified identity and project scope for recording and reading.
   The host may defer the journal write until it rechecks the owner and evidence.
 
