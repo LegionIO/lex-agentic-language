@@ -54,7 +54,8 @@ RSpec.describe Legion::Extensions::Agentic::Language::Helpers::Dream, 'one tenta
     expect(request.keys).not_to include(:message, :schema, :tools, :tool_choice)
     expect(request[:caller][:requested_by]).to include(type: :service)
     expect(request[:system]).to include('neutral', 'language', 'countercheck', 'empty', 'when it applies')
-    prompt = request.fetch(:messages).sole.fetch(:content)
+    expect(request.fetch(:messages).size).to eq(1)
+    prompt = request.fetch(:messages).fetch(0).fetch(:content)
     expect(Legion::JSON.load(prompt)).to include(current: { hypotheses: [hypothesis] }, previous_narrations: ['¿Qué falta para el ensayo?'])
     expect(prompt.scan(hypothesis).length).to eq(1)
     expect(result).to include(success: true, source: :llm, narrative: narrative)
@@ -130,7 +131,7 @@ RSpec.describe Legion::Extensions::Agentic::Language::Helpers::Dream, 'one tenta
     result = review(source_occurrences: [occurrence])
 
     expect(calls.size).to eq(1)
-    request = calls.sole
+    request = calls.fetch(0)
     expect(request.keys).not_to include(:message, :schema, :tools, :tool_choice)
     expect(request.fetch(:messages)).to match([hash_including(role: :user, content: a_string_including(hypothesis))])
     expect(request.fetch(:messages).first.fetch(:content)).not_to include('wonder-1', 'trace-1')

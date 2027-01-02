@@ -250,8 +250,9 @@ RSpec.describe Legion::Extensions::Agentic::Language, 'decision logging' do
 
     it 'emits one native marker before each regular and queued dream call with the exact UTF-8 sizes' do
       expected = []
-      allow(Legion::LLM).to receive(:chat) do |message:, system:, **|
+      allow(Legion::LLM).to receive(:chat) do |messages:, system:, **|
         name = expected.empty? ? :narration : :dream_narration
+        message = messages.fetch(0).fetch(:content)
         expected << "action=gaia_llm_call source=lex-agentic-language operation=#{name} api=chat " \
                     "input_bytes=#{message.bytesize} system_bytes=#{system.bytesize}"
         expect(messages(:unknown)).to eq(expected)
