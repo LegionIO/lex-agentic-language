@@ -79,7 +79,7 @@ module Legion
                   started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC) if prompt_bytes
                   # The published helper cannot forward system, schema or token options.
                   response = Legion::LLM.chat( # rubocop:disable Legion/HelperMigration/DirectLlm
-                    message: prompt, system: system, caller: caller, debate: false, **options
+                    messages: [{ role: :user, content: prompt }], system: system, caller: caller, debate: false, **options
                   )
                   duration_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started) * 1000).round(2) if started
                   text, reason = narration_text(response: response)
@@ -109,11 +109,9 @@ module Legion
                   end
                   return [DREAM_PROMPT, options] unless inquiry_bytes
 
-                  properties = { narrative: { type: 'string' } }
-                  %i[objective question countercheck].each do |field|
-                    properties[field] = { type: 'string', maxLength: inquiry_bytes }
-                  end
-                  options[:schema] = { type: 'object', properties: properties, required: properties.keys.map(&:to_s), additionalProperties: false }
+                  # Do not request provider-structured output here. The public
+                  # text-capable chat path keeps eligible tools available; the
+                  # Dream owner validates the bounded JSON proposal locally.
                   [
                     DREAM_PROMPT + format(
                       INQUIRY_PROMPT, bytes: inquiry_bytes

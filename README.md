@@ -5,7 +5,7 @@ Domain consolidation gem for language processing and communication. Bundles 9 su
 ## Overview
 
 **Gem**: `lex-agentic-language`
-**Version**: 0.1.63
+**Version**: 0.1.64
 **Namespace**: `Legion::Extensions::Agentic::Language`
 
 All nine consolidated components default to local execution and do not expose their own runners through tool discovery. This does not suppress ordinary eligible tools from native `Legion::LLM.chat` narration. The existing inner-speech timer remains available locally. Runner discovery contains the original business operations only; linguistic and journal helpers are separate from those operation lists. Existing positional calls remain supported, and keyword APIs accept extra context. Grammar, Frame Semantics and Language results now include `success` alongside their existing data fields.
@@ -177,10 +177,11 @@ array in `cognitive_state[:inquiry]`. This requires a verified identity and
 dream scope. A missing, ambiguous or screened-out hypothesis leaves the
 ordinary narration request unchanged.
 
-Language adds a JSON schema to the same `Legion::LLM.chat` call. It asks for a
-neutral question in the person's language and a specific observation that
-could disprove the idea. The model can abstain by leaving the three proposal
-fields blank. Older replies containing plain prose still work.
+Language asks for one JSON object through the same text-capable
+`Legion::LLM.chat` call, then validates the bounded proposal locally. It asks
+for a neutral question in the person's language and a specific observation
+that could disprove the idea. The model can abstain by leaving the three
+proposal fields blank. Older replies containing plain prose still work.
 
 When a proposal passes screening, the host's journal callback receives
 `entry[:inquiry]` with `objective`, `question` and `countercheck`. The
